@@ -14,6 +14,9 @@ from autochess_catalog import (
     CHAR_DATA_BY_SERIAL,
     POOL_COUNTS,
     POOL_COUNTS_8P,
+    HALF_HS_FIVE_COST_SERIALS,
+    HALF_HS_FIVE_COST_SWAP_SERIALS,
+    HALF_HS_REPRICED_SERIALS,
     PVE_WAVES,
     UNIT_CATALOG,
     apply_autochess_modifiers,
@@ -388,19 +391,24 @@ class AutoChessMatch:
                 break
             add = min(gained, delta)
             if ruleset == 'half_hs' and cost_tier == 6:
-                cost_tier = 4
+                cost_tier = 5
             boosted[cost_tier] = boosted.get(cost_tier, 0) + add
             gained -= add
         return boosted
+
+    def _shop_odds_for(self, cmd):
+        lvl = cmd['level']
+        odds = get_level_table(self.ruleset)[lvl]['odds']
+        if 'aug_reroll' in cmd.get('augments', []):
+            return self._apply_reroll_odds_boost(odds, lvl, self.ruleset)
+        return odds
 
     def _roll_shop_for(self, cid, free=False):
         cmd = self.commanders[cid]
         if cmd.get('eliminated'):
             return False
         lvl = cmd['level']
-        odds = dict(get_level_table(self.ruleset)[lvl]['odds'])
-        if any(a == 'aug_reroll' for a in cmd.get('augments', [])):
-            odds = self._apply_reroll_odds_boost(odds, lvl, self.ruleset)
+        odds = self._shop_odds_for(cmd)
         temp_pool = dict(self.pool)
         slots = []
         for _ in range(5):
@@ -410,7 +418,10 @@ class AutoChessMatch:
                 if w > 0 and any(temp_pool.get(s, 0) > 0 for s in UNIT_CATALOG if get_unit_cost(s, self.ruleset) == cost)
             ]
             if not avail_costs:
-                avail_all = [s for s, cnt in temp_pool.items() if cnt > 0]
+                avail_all = [
+                    serial for serial, count in temp_pool.items()
+                    if count > 0 and self._shop_unit_unlocked(serial, lvl)
+                ]
                 if not avail_all:
                     slots.append(None)
                     continue
@@ -428,6 +439,58 @@ class AutoChessMatch:
         cmd['shop'] = slots
         cmd['shop_locked'] = False
         return True
+
+    def _shop_unit_unlocked(self, serial, level):
+        return self.ruleset != 'half_hs' or serial not in HALF_HS_FIVE_COST_SERIALS or level >= 5
+
+    def _owned_copies(self, serial):
+        return sum(
+            3 ** (unit['star'] - 1)
+            for commander in self.commanders.values() for unit in commander['units']
+            if unit['serial'] == serial
+        )
+
+    def _return_unit_to_pool(self, unit):
+        serial = unit['serial']
+        cost = get_unit_cost(serial, self.ruleset)
+        default_counts = POOL_COUNTS_8P if self.mode == 'ranked' else POOL_COUNTS
+        cap = self.pool_counts.get(cost, default_counts.get(cost, 9))
+        if (
+            (self.ruleset == 'half_hs' and serial in (
+                HALF_HS_FIVE_COST_SERIALS + HALF_HS_FIVE_COST_SWAP_SERIALS + HALF_HS_REPRICED_SERIALS
+            ))
+            or (self.ruleset == 'standard' and serial == 'Y6')
+        ):
+            cap = max(0, cap - self._owned_copies(serial))
+        self.pool[serial] = min(cap, self.pool.get(serial, 0) + 3 ** (unit['star'] - 1))
+
+    def _migrate_half_hs_five_cost(self):
+        for serial in ('Y6', 'Y14'):
+            cap = self.pool_counts[get_unit_cost(serial, self.ruleset)]
+            free_copies = max(0, cap - self._owned_copies(serial))
+            self.pool[serial] = min(self.pool.get(serial, free_copies), free_copies)
+        for commander in self.commanders.values():
+            commander['shop'] = [
+                slot if not slot or slot.get('bought') or self._shop_unit_unlocked(slot['serial'], commander['level'])
+                else None
+                for slot in commander['shop']
+            ]
+
+    def _migrate_half_hs_cost_swaps(self, serials):
+        for serial in serials:
+            cap = self.pool_counts[get_unit_cost(serial, self.ruleset)]
+            self.pool[serial] = max(0, cap - self._owned_copies(serial))
+        for commander in self.commanders.values():
+            odds = self._shop_odds_for(commander)
+            blocked_serials = {
+                serial for serial in serials
+                if not self._shop_unit_unlocked(serial, commander['level'])
+                or not odds[get_unit_cost(serial, self.ruleset)]
+            }
+            commander['shop'] = [
+                None if slot and slot['serial'] in blocked_serials and not slot.get('bought') else slot
+                for slot in commander['shop']
+            ]
 
     def _upgrade_hints_for(self, cid):
         cmd = self.commanders[cid]
@@ -490,6 +553,8 @@ class AutoChessMatch:
         if not slot or slot.get('bought'):
             return False, '该栏位已售空'
         serial = slot['serial']
+        if not self._shop_unit_unlocked(serial, cmd['level']):
+            return False, '达到 5 级后可购买该棋子'
         cost = get_unit_cost(serial, self.ruleset)
         if cmd['gold'] < cost:
             return False, '金币不足'
@@ -537,11 +602,8 @@ class AutoChessMatch:
         cost = get_unit_cost(serial, self.ruleset)
         star = unit['star']
         refund = cost if star == 1 else max(cost, int(round(cost * (3 ** (star - 1)) * 0.7)))
-        copies = 3 ** (star - 1)
-        default_pc = POOL_COUNTS_8P if self.mode == 'ranked' else POOL_COUNTS
-        cap = self.pool_counts.get(cost, default_pc.get(cost, 9))
-        self.pool[serial] = min(cap, self.pool.get(serial, 0) + copies)
         cmd['units'] = [u for u in cmd['units'] if u['id'] != unit_id]
+        self._return_unit_to_pool(unit)
         cmd['gold'] += refund
         return True, f'出售 {UNIT_CATALOG[serial]["name"]} {star}★，返还 {refund}G'
 
@@ -823,17 +885,17 @@ class AutoChessMatch:
         eng._tactics_rng = random.Random(int(seed) ^ 0x5A5A)
         return eng
 
-    def _run_headless_bout(self, left_cfg, right_cfg, preset_id, seed):
+    def _run_headless_bout(self, left_cfg, right_cfg, preset_id, seed, *, max_steps=260):
         eng = self._build_battle_engine(left_cfg, right_cfg, preset_id, seed)
         steps = 0
-        while steps < 260:
+        while max_steps is None or steps < max_steps:
             steps += 1
             state = eng._get_state() or {}
             if state.get('phase') != 'active':
                 break
             if state.get('round', 1) > eng.max_rounds:
                 break
-            self._advance_one_engine_turn(eng)
+            self._advance_one_engine_turn(eng, capture_frame=False)
         return self._extract_bout_outcome(eng)
 
     def _capture_eng_units(self, eng):
@@ -909,14 +971,50 @@ class AutoChessMatch:
         nf['vfx_events'] = mir_vfx
         return nf
 
-    def _advance_one_engine_turn(self, eng):
+    def _advance_summon_turn(self, eng, uid, battle_round):
+        """Spend the shared actions for the current summon initiative slot."""
+        group_key = eng._summon_group_key(uid)
+        lines = []
+        while True:
+            batch = eng._execute_summon_group_action(
+                group_key, lambda member_uid: (eng._summon_attack(member_uid), False, None),
+            )
+            lines.extend(batch.get('lines') or [])
+            state = eng._get_state() or {}
+            if state.get('phase') != 'active':
+                break
+            if not getattr(eng, '_battle_result', None):
+                eng._check_and_mark_end(state)
+            if getattr(eng, '_battle_result', None) or batch.get('halted'):
+                break
+
+            eng._reconcile_summon_groups()
+            state = eng._get_state() or {}
+            initiative = eng._get_initiative()
+            if state.get('phase') != 'active' or state.get('round', 1) != battle_round or not initiative:
+                break
+            active_uid = initiative[min(state.get('activeIndex', 0), len(initiative) - 1)]['userId']
+            if eng._summon_group_key(active_uid) != group_key:
+                break
+            if not batch.get('action_spent') or batch.get('remaining', 0) <= 0:
+                eng._end_turn(active_uid)
+                break
+        return lines
+
+    def _advance_one_engine_turn(self, eng, *, capture_frame=True):
         """Advance a single unit's turn on FullBattleEngine cleanly and emit move/VFX events."""
         eng._reconcile_summon_groups()
         state = eng._get_state() or {}
         il = eng._get_initiative()
         if state.get('phase') != 'active' or not il:
-            eng._check_and_mark_end(state)
+            if not getattr(eng, '_battle_result', None):
+                eng._check_and_mark_end(state)
             return None
+
+        battle_round = state.get('round', 1)
+        if getattr(eng, '_autochess_movement_round', None) != battle_round:
+            eng._moved_this_turn = set()
+            eng._autochess_movement_round = battle_round
 
         idx = min(state.get('activeIndex', 0), len(il) - 1)
         entry = il[idx]
@@ -935,7 +1033,7 @@ class AutoChessMatch:
         if entry.get('actionIdx', 0) == 0:
             eng._sync_initiative_slots(uid)
 
-        before_units = self._capture_eng_units(eng)
+        before_units = self._capture_eng_units(eng) if capture_frame else {}
         actor_before = before_units.get(base, {})
         actor_coord_start = actor_before.get('coord', entry.get('coord', ''))
         actor_serial = actor_before.get('serial', '')
@@ -946,12 +1044,9 @@ class AutoChessMatch:
         reason = ''
         last_cmd = ''
         if entry.get('isSummon', False):
-            gkey = eng._summon_group_key(uid)
-            r = eng._execute_summon_group_action(gkey, lambda m_uid: (eng._summon_attack(m_uid), False, None))
-            actions_log.extend(r.get('lines') or [])
+            actions_log = self._advance_summon_turn(eng, uid, battle_round)
             reason = f'召唤物 {entry.get("name", uid)} 自动攻击'
             last_cmd = 'summon_att'
-            eng._end_turn(uid)
         else:
             eng._ai_failed_commands = set()
             failures = 0
@@ -981,13 +1076,12 @@ class AutoChessMatch:
                     eng._ai_failed_commands.clear()
                     failures = 0
                     if cmd.startswith('.a m '):
-                        if not hasattr(eng, '_moved_this_turn'):
-                            eng._moved_this_turn = set()
                         eng._moved_this_turn.add(base)
-                        cur_entry = eng._unit_il_entry(base, eng._get_initiative())
-                        if cur_entry and cur_entry.get('coord'):
-                            if not move_path or move_path[-1] != cur_entry['coord']:
-                                move_path.append(cur_entry['coord'])
+                        if capture_frame:
+                            cur_entry = eng._unit_il_entry(base, eng._get_initiative())
+                            if cur_entry and cur_entry.get('coord'):
+                                if not move_path or move_path[-1] != cur_entry['coord']:
+                                    move_path.append(cur_entry['coord'])
                 else:
                     failures += 1
                     eng._ai_failed_commands.add(cmd)
@@ -997,6 +1091,11 @@ class AutoChessMatch:
             else:
                 eng._end_turn(uid)
 
+        if not getattr(eng, '_battle_result', None):
+            eng._check_and_mark_end(eng._get_state() or {})
+
+        if not capture_frame:
+            return None
         after_units = self._capture_eng_units(eng)
         vfx_events = []
 
@@ -1090,13 +1189,6 @@ class AutoChessMatch:
                 'vfx_kind': vfx_kind,
                 'popups': popups,
             })
-
-        end_res = eng._check_battle_end()
-        if end_res:
-            eng._battle_result = end_res
-            st = eng._get_state() or {}
-            st['phase'] = 'ended'
-            eng._set_state(st)
 
         return {
             'round': (eng._get_state() or {}).get('round', 1),
@@ -1212,6 +1304,17 @@ class AutoChessMatch:
             'mvp': mvp,
         }
 
+    def _pve_wave(self):
+        wave = PVE_WAVES[min(self.round_num - 1, len(PVE_WAVES) - 1)]
+        return {
+            'id': 'PVE_WAVE',
+            'name': f'第{wave["wave"]}波 · {wave["name"]}',
+            'units': [
+                {'serial': serial, 'star': star, 'stance': 'balanced', 'coord': None}
+                for serial, star in wave['units']
+            ],
+        }
+
     def start_combat(self, auto_pick_pending=False):
         if self.phase != 'prep':
             return False, '当前非备战阶段'
@@ -1244,15 +1347,21 @@ class AutoChessMatch:
                 left_cmd, right_cmd = self.commanders[a_id], self.commanders[b_id]
                 left_tac = (left_cmd.get('ai_profile') or {}).get('tactics_profile')
                 right_tac = (right_cmd.get('ai_profile') or {}).get('tactics_profile')
-                if left_cmd.get('is_human') or right_cmd.get('is_human'):
+                human_bout = left_cmd.get('is_human') or right_cmd.get('is_human')
+                if self.mode != 'pvp_room' or human_bout:
+                    bout_seed = (
+                        self.seed + self.round_num * 1009 + idx * 97 if human_bout
+                        else self.seed + self.round_num * 37 + idx * 53
+                    )
                     eng = self._build_battle_engine(
                         {'units': copy.deepcopy(self.board_units(a_id)), 'augments': list(left_cmd['augments']), 'tactics_profile': left_tac},
                         {'units': copy.deepcopy(self.board_units(b_id)), 'augments': list(right_cmd['augments']), 'tactics_profile': right_tac},
                         self.arena_preset,
-                        self.seed + self.round_num * 1009 + idx * 97,
+                        bout_seed,
                     )
                     init_snap = self._engine_snapshot(eng)
                     init_frame = {
+                        'seq': 0,
                         'round': 1,
                         'actor_uid': None,
                         'actor_name': '战斗开始',
@@ -1283,24 +1392,21 @@ class AutoChessMatch:
                     other_outcomes.append((a_id, b_id, is_ghost, out))
         else:
             p1 = self.commanders[self.player_id]
-            wave = PVE_WAVES[min(self.round_num - 1, len(PVE_WAVES) - 1)]
-            opp_units = [
-                {'serial': s, 'star': st, 'stance': 'balanced', 'coord': None}
-                for s, st in wave['units']
-            ]
+            wave = self._pve_wave()
             eng = self._build_battle_engine(
                 {'units': copy.deepcopy(self.board_units(self.player_id)), 'augments': list(p1['augments'])},
-                {'units': opp_units, 'augments': []},
+                {'units': wave['units'], 'augments': []},
                 self.arena_preset,
                 self.seed + self.round_num * 1009,
             )
             init_frame = {
+                'seq': 0,
                 'round': 1,
                 'actor_uid': None,
                 'actor_name': '战斗开始',
                 'team': 'Y',
                 'cmd': '',
-                'reason': f'VS 第{wave["wave"]}波 · {wave["name"]}',
+                'reason': f'VS {wave["name"]}',
                 'lines': [f'双方进入【{ARENA_PRESETS[self.arena_preset]["name"]}】准备接战'],
                 'vfx_events': [],
                 'snapshot': self._engine_snapshot(eng),
@@ -1308,8 +1414,8 @@ class AutoChessMatch:
             live_bouts.append({
                 'bout_id': 'b_0',
                 'left_cid': self.player_id,
-                'right_cid': f'WAVE_{wave["wave"]}',
-                'right_name': f'第{wave["wave"]}波 · {wave["name"]}',
+                'right_cid': wave['id'],
+                'right_name': wave['name'],
                 'is_ghost': False,
                 'engine': eng,
                 'frames': [init_frame],
@@ -1334,16 +1440,16 @@ class AutoChessMatch:
         self.logs.append(f'第 {self.round_num} 回合开战（共 {len(live_bouts)} 组实况对桌）')
         return True, '战斗开始'
 
-    def _bout_for_viewer(self, target_cid):
+    def _bout_for_viewer(self, target_cid, *, fallback=True):
         for b in self._live_bouts:
             if b['left_cid'] == target_cid:
                 return b
         for b in self._live_bouts:
             if b['right_cid'] == target_cid and not b.get('is_ghost'):
                 return b
-        return self._live_bouts[0] if self._live_bouts else None
+        return self._live_bouts[0] if fallback and self._live_bouts else None
 
-    def step_combat(self, steps=1):
+    def step_combat(self, steps=1, *, include_state=True):
         if self.phase != 'combat' or not self._live_bouts:
             return {'done': self.phase != 'combat', 'frames': []}
         new_frames = []
@@ -1364,6 +1470,7 @@ class AutoChessMatch:
                 any_active = True
                 frame = self._advance_one_engine_turn(eng)
                 if frame is not None:
+                    frame['seq'] = b['frames'][-1]['seq'] + 1
                     b['frames'].append(frame)
                     if len(b['frames']) > 220:
                         b['frames'] = b['frames'][-220:]
@@ -1387,7 +1494,10 @@ class AutoChessMatch:
         ended = all(b['done'] for b in self._live_bouts)
         if ended:
             self._finalize_round()
-        return {'done': ended, 'frames': new_frames, 'state': self.to_public_dict()}
+        result = {'done': ended, 'frames': new_frames}
+        if include_state:
+            result['state'] = self.to_public_dict()
+        return result
 
     def resolve_combat(self):
         if self.phase == 'prep':
@@ -1398,7 +1508,8 @@ class AutoChessMatch:
             return True, '本回合战斗已结束'
         if self.phase != 'combat' or not self._live_bouts:
             return False, '当前无进行中的战斗'
-        self.step_combat(steps=260)
+        while self.phase == 'combat':
+            self.step_combat(steps=260, include_state=False)
         return True, '战斗结算完成'
 
     def _apply_combat_hp_and_streak(self, cid, won, surviving_enemy_units, is_ghost_victim=False, defer_eliminate=False):
@@ -1428,14 +1539,10 @@ class AutoChessMatch:
         cmd['eliminated'] = True
         alive_left = sum(1 for c in self.commanders.values() if not c.get('eliminated'))
         cmd['placement'] = alive_left + 1
-        # Return all units back to shared pool
-        default_pc = POOL_COUNTS_8P if self.mode == 'ranked' else POOL_COUNTS
-        for u in cmd['units']:
-            s = u['serial']
-            cost = get_unit_cost(s, self.ruleset)
-            cap = self.pool_counts.get(cost, default_pc.get(cost, 9))
-            self.pool[s] = min(cap, self.pool.get(s, 0) + (3 ** (u['star'] - 1)))
+        units = cmd['units']
         cmd['units'] = []
+        for unit in units:
+            self._return_unit_to_pool(unit)
         self.logs.append(f'💀 {cmd["name"]} 被淘汰（第 {cmd["placement"]} 名）')
 
     def _grant_round_income(self, cid):
@@ -1504,7 +1611,13 @@ class AutoChessMatch:
                 },
             }
 
-            if self.mode != 'pve12' and not is_ghost and b_id in self.commanders:
+            if self.mode == 'pve12':
+                last_snapshots[b_id] = {
+                    'frames': [self._mirror_frame_for_right(f) for f in b['frames'][-40:]],
+                    'opponent_name': self.commanders[a_id]['name'],
+                    'token_overrides': {'Y': {}, 'X': dict(self.commanders[a_id].get('token_overrides') or {})},
+                }
+            elif not is_ghost and b_id in self.commanders:
                 b_dmg = self._apply_combat_hp_and_streak(b_id, not left_won, outcome['surviving_y'], defer_eliminate=True)
                 if not left_won:
                     self.commanders[b_id]['gold'] += 1
@@ -1711,7 +1824,7 @@ class AutoChessMatch:
         if action == 'start_combat':
             return self.start_combat()
         if action == 'step_combat':
-            res = self.step_combat(int(payload.get('steps', 1)))
+            res = self.step_combat(int(payload.get('steps', 1)), include_state=False)
             return True, f'步进 {len(res["frames"])} 帧'
         if action == 'skip_combat':
             if self.mode == 'pvp_room':
@@ -1790,7 +1903,38 @@ class AutoChessMatch:
             for c in standings
         ]
 
-        watch_cid = spectate_cid if spectate_cid in self.commanders else vcid
+        wave = self._pve_wave() if self.mode == 'pve12' else None
+        is_wave = wave is not None and spectate_cid == wave['id']
+        watched = self.commanders.get(spectate_cid) if isinstance(spectate_cid, str) else None
+        if self.mode != 'pvp_room' and self.phase == 'prep' and watched and watched.get('eliminated'):
+            watched = None
+        watch_cid = wave['id'] if is_wave else watched['id'] if watched else vcid
+
+        lineup = None
+        if self.mode != 'pvp_room' and watch_cid != vcid:
+            if is_wave:
+                formation = plan_formation(
+                    'X',
+                    [{'uid': f"X_{idx}_{unit['serial']}", 'role': catalog_units[unit['serial']]['role'],
+                      'stance': unit['stance']} for idx, unit in enumerate(wave['units'])],
+                    md,
+                )
+                board = []
+                for idx, unit in enumerate(wave['units']):
+                    coord = formation.get(f"X_{idx}_{unit['serial']}")
+                    board.append(dict(
+                        unit, id=f'{watch_cid}_{idx}', location='board', bench_idx=None,
+                        coord=self._mirror_coord(coord, md['width']) if coord else None,
+                    ))
+            else:
+                board = self.board_units(watch_cid)
+            lineup = {
+                'id': watch_cid,
+                'name': wave['name'] if is_wave else watched['name'],
+                'board': [dict(unit, **catalog_units[unit['serial']]) for unit in board],
+                'synergies': list(compute_active_synergies(board).values()),
+            }
+
         bout_frames = []
         live_snapshot = None
         opponent_name = ''
@@ -1800,7 +1944,7 @@ class AutoChessMatch:
         }
 
         if self._live_bouts:
-            tb = self._bout_for_viewer(watch_cid)
+            tb = self._bout_for_viewer(watch_cid, fallback=self.mode == 'pvp_room')
             if tb:
                 left_id = tb['left_cid']
                 right_id = tb['right_cid']
@@ -1827,12 +1971,12 @@ class AutoChessMatch:
                     }
         else:
             cached = getattr(self, '_last_round_snapshots', {}).get(watch_cid)
-            if cached:
+            if cached and self.phase != 'prep':
                 bout_frames = list(cached.get('frames', []))[-40:]
                 live_snapshot = bout_frames[-1].get('snapshot') if bout_frames else None
                 opponent_name = cached.get('opponent_name', '')
                 bout_token_overrides = cached.get('token_overrides') or bout_token_overrides
-            elif self.combat_frames:
+            elif watch_cid == vcid and self.combat_frames and self.phase != 'prep':
                 bout_frames = self.combat_frames[-40:]
                 live_snapshot = bout_frames[-1].get('snapshot')
 
@@ -1851,6 +1995,8 @@ class AutoChessMatch:
             'phase': self.phase,
             'winner_id': self.winner_id,
             'watching_cid': watch_cid,
+            'lineup': lineup,
+            'pve_wave': {'id': wave['id'], 'name': wave['name']} if wave else None,
             'opponent_name': opponent_name,
             'bout_token_overrides': bout_token_overrides,
             'map': md,
@@ -1898,6 +2044,13 @@ class AutoChessMatch:
             'ranked_tier': getattr(self, 'ranked_tier', 'bronze'),
             'ranked_settlement': copy.deepcopy(getattr(self, 'ranked_settlement', None)),
             'pool_counts': {str(k): int(v) for k, v in getattr(self, 'pool_counts', POOL_COUNTS).items()},
+            **({
+                'half_hs_five_cost': True,
+                'half_hs_cost_swaps': True,
+                'half_hs_five_cost_swap': True,
+            } if self.ruleset == 'half_hs' else {
+                'standard_y6_four_cost': True,
+            }),
             'arena_preset': self.arena_preset,
             'fill_bots': self.fill_bots,
             'prep_duration': self.prep_duration,
@@ -1944,6 +2097,15 @@ class AutoChessMatch:
         for serial in ('Y18', 'Y19'):
             obj.pool.setdefault(serial, obj.pool_counts[get_unit_cost(serial, obj.ruleset)])
         obj.commanders = copy.deepcopy(data.get('commanders', {}))
+        if obj.ruleset == 'half_hs':
+            if not data.get('half_hs_five_cost'):
+                obj._migrate_half_hs_five_cost()
+            if not data.get('half_hs_cost_swaps'):
+                obj._migrate_half_hs_cost_swaps(HALF_HS_REPRICED_SERIALS)
+            if not data.get('half_hs_five_cost_swap'):
+                obj._migrate_half_hs_cost_swaps(HALF_HS_FIVE_COST_SWAP_SERIALS)
+        elif not data.get('standard_y6_four_cost'):
+            obj._migrate_half_hs_cost_swaps(('Y6',))
         obj.player_id = 'P1'
         obj.logs = list(data.get('logs', []))
         obj.combat_frames = []

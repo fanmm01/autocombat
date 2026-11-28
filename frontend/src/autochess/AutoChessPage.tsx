@@ -167,7 +167,7 @@ export function AutoChessPage({
   const [notice, setNotice] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [autoPlay, setAutoPlay] = useState(true);
-  const [speed, setSpeed] = useState(1);
+  const [speedOverride, setSpeedOverride] = useState<number | null>(null);
   const [now, setNow] = useState(Date.now);
   const [wikiTarget, setWikiTarget] = useState<AutoChessWikiTarget | null>(null);
   const [nameDraft, setNameDraft] = useState(playerName);
@@ -179,9 +179,17 @@ export function AutoChessPage({
   const hoverWiki = useHoverWiki();
   const inFlight = useRef(false);
   const resolveAfterStep = useRef(false);
+  const soloView = useRef<{
+    id: string;
+    target: string | null;
+    confirmed: string | null;
+    pending: boolean;
+  } | null>(null);
+  const roomView = useRef<string | null>(null);
 
   const activeMatch = room?.match ?? match;
   const viewRuleset = activeMatch ? activeMatch.ruleset ?? 'standard' : ruleset;
+  const speed = speedOverride ?? (activeMatch?.ruleset === 'half_hs' ? 2 : 1);
   const catalog = (loadedCatalog?.ruleset ?? 'standard') === viewRuleset ? loadedCatalog : null;
   const halfHsLobby = ruleset === 'half_hs';
 
@@ -252,6 +260,7 @@ export function AutoChessPage({
     if (!account) {
       setRoom(null);
       setRooms([]);
+      roomView.current = null;
       setSpectateCid(null);
     }
   }, [account]);
@@ -273,7 +282,8 @@ export function AutoChessPage({
       try {
         const nextRoom = JSON.parse((ev as MessageEvent<string>).data) as AutoChessRoomState;
         setRoom(prev => {
-          if (prev?.status === 'waiting' && nextRoom.status === 'playing') {
+          if (prev?.code !== nextRoom.code || roomView.current !== spectateCid) return prev;
+          if (prev.status === 'waiting' && nextRoom.status === 'playing') {
             setNotice('多人联机对局已开启！');
           }
           return nextRoom;
@@ -293,7 +303,7 @@ export function AutoChessPage({
     const frames = activeMatch.combat_frames || [];
     const last = frames[frames.length - 1];
     const sig = last
-      ? `${activeMatch.id}-${activeMatch.round_num}-${frames.length}-${last.actor_uid || ''}-${last.cmd}`
+      ? `${activeMatch.id}-${activeMatch.round_num}-${activeMatch.watching_cid}-${last.seq ?? frames.length}-${last.actor_uid || ''}-${last.cmd}`
       : `${activeMatch.id}-${activeMatch.round_num}-none`;
     if (sig !== lastFrameSigRef.current) {
       lastFrameSigRef.current = sig;
@@ -351,19 +361,57 @@ export function AutoChessPage({
     return () => window.clearTimeout(timer);
   }, [activeMatch, busy, remaining, autoPlay, speed, isPvpRoom]);
 
+  const flushSoloSpectate = async () => {
+    const view = soloView.current;
+    if (!view?.pending || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      while (soloView.current === view && view.pending) {
+        const target = view.target;
+        view.pending = false;
+        try {
+          const next = await getAutoChessMatch(view.id, playerName, target);
+          if (soloView.current !== view || target !== view.target) continue;
+          view.pending = false;
+          view.confirmed = next.watching_cid === next.player.id ? null : next.watching_cid ?? null;
+          view.target = view.confirmed;
+          setMatch(current => current?.id === view.id ? next : current);
+        } catch (error) {
+          if (soloView.current === view && target === view.target) {
+            view.pending = false;
+            view.target = view.confirmed;
+            onError((error as Error).message);
+          }
+        }
+      }
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  };
+
   const act = async (action: string, payload: Record<string, unknown> = {}, silent = false) => {
     if (!activeMatch || inFlight.current) return;
     inFlight.current = true;
     if (action !== 'step_combat') setBusy(true);
     try {
       if (room) {
-        const res = await sendRoomAction(room.code, action, payload, spectateCid);
-        setRoom(res.room);
+        const target = roomView.current;
+        const res = await sendRoomAction(room.code, action, payload, target);
+        setRoom(current => current?.code === room.code && target === roomView.current ? res.room : current);
         if (res.message && (!silent || !res.ok)) setNotice(res.message);
       } else if (match) {
-        let res = await sendAutoChessAction(match.id, action, payload, playerName);
+        const view = soloView.current;
+        const target = view?.target;
+        let res = await sendAutoChessAction(match.id, action, payload, playerName, target);
         if (action === 'step_combat' && resolveAfterStep.current && res.match.phase === 'combat') {
-          res = await sendAutoChessAction(match.id, 'resolve_combat', {}, playerName);
+          res = await sendAutoChessAction(match.id, 'resolve_combat', {}, playerName, target);
+        }
+        if (view && soloView.current !== view) return;
+        if (view) {
+          view.confirmed = res.match.watching_cid === res.match.player.id ? null : res.match.watching_cid ?? null;
+          if (!view.pending) view.target = view.confirmed;
         }
         setMatch(current => (current?.id === match.id ? res.match : current));
         if (res.account) onAccountUpdate?.(res.account);
@@ -381,6 +429,7 @@ export function AutoChessPage({
       resolveAfterStep.current = false;
       inFlight.current = false;
       setBusy(false);
+      void flushSoloSpectate();
     }
   };
 
@@ -394,6 +443,13 @@ export function AutoChessPage({
     void act('resolve_combat');
   };
 
+  const enterSoloMatch = (next: AutoChessMatchState) => {
+    soloView.current = { id: next.id, target: null, confirmed: null, pending: false };
+    setSpeedOverride(null);
+    setRoom(null);
+    setMatch(next);
+  };
+
   const handleCreate = async () => {
     setBusy(true);
     try {
@@ -403,8 +459,7 @@ export function AutoChessPage({
         arena_preset: arenaPreset,
         player_name: playerName || '指挥官',
       });
-      setRoom(null);
-      setMatch(created);
+      enterSoloMatch(created);
       setRankedSettlement(null);
       setConfirmSurrender(false);
       setAutoPlay(true);
@@ -426,8 +481,7 @@ export function AutoChessPage({
     setBusy(true);
     try {
       const res = await createRankedMatch({ arena_preset: rankedArena, ruleset: viewRuleset });
-      setRoom(null);
-      setMatch(res.match);
+      enterSoloMatch(res.match);
       setRankedSettlement(null);
       setConfirmSurrender(false);
       setAutoPlay(true);
@@ -445,8 +499,7 @@ export function AutoChessPage({
     setBusy(true);
     try {
       const loaded = await getAutoChessMatch(id, playerName);
-      setRoom(null);
-      setMatch(loaded);
+      enterSoloMatch(loaded);
       onRulesetChange(loaded.ruleset ?? 'standard');
       setRankedSettlement(null);
       setConfirmSurrender(false);
@@ -486,7 +539,9 @@ export function AutoChessPage({
         fill_bots: roomFillBots,
         prep_duration: roomPrepSec,
       });
+      soloView.current = null;
       setMatch(null);
+      roomView.current = null;
       setSpectateCid(null);
       setRoom(created);
       setSelectedId(null);
@@ -509,7 +564,9 @@ export function AutoChessPage({
     setBusy(true);
     try {
       const joined = await joinRoom(code);
+      soloView.current = null;
       setMatch(null);
+      roomView.current = null;
       setSpectateCid(null);
       setRoom(joined);
       setSelectedId(null);
@@ -542,14 +599,24 @@ export function AutoChessPage({
   };
 
   const handleSpectate = async (cid: string | null) => {
-    if (!room) return;
-    const target = cid === room.my_commander_id ? null : cid;
-    setSpectateCid(target);
-    try {
-      const nextRoom = await getRoom(room.code, target);
-      setRoom(nextRoom);
-    } catch {
-      // SSE will update shortly
+    if (!activeMatch) return;
+    const target = cid === activeMatch.player.id ? null : cid;
+    setSelectedId(null);
+    if (room) {
+      roomView.current = target;
+      setSpectateCid(target);
+      try {
+        const nextRoom = await getRoom(room.code, target);
+        setRoom(current => current?.code === room.code && target === roomView.current ? nextRoom : current);
+      } catch {
+        // The room stream refreshes the view while the connection is available.
+      }
+    } else {
+      const view = soloView.current;
+      if (!view || view.id !== activeMatch.id || target === view.target) return;
+      view.target = target;
+      view.pending = true;
+      await flushSoloSpectate();
     }
   };
 
@@ -593,7 +660,7 @@ export function AutoChessPage({
       let url = '';
       if (inCombat && activeMatch?.bout_token_overrides?.[team]?.[serial]) {
         url = activeMatch.bout_token_overrides[team][serial];
-      } else if (team === 'Y') {
+      } else if (team === 'Y' && (!inCombat || activeMatch?.watching_cid === activeMatch?.player.id)) {
         const mine = account ? account.token_overrides : guestTokens;
         if (mine?.[serial]) url = mine[serial];
       }
@@ -606,7 +673,7 @@ export function AutoChessPage({
         isSvg: url.toLowerCase().endsWith('.svg'),
       };
     },
-    [account, activeMatch?.bout_token_overrides, catalogBySerial, guestTokens],
+    [account, activeMatch?.bout_token_overrides, activeMatch?.watching_cid, activeMatch?.player.id, catalogBySerial, guestTokens],
   );
 
   const renderMiniToken = (serial: string, name: string, team: 'Y' | 'X' = 'Y') => {
@@ -1448,7 +1515,7 @@ export function AutoChessPage({
   };
 
   const onBoardCellClick = (coord: string, unitAtCoord: AutoChessOwnedUnit | undefined) => {
-    if (activeMatch.phase !== 'prep') return;
+    if (activeMatch.phase !== 'prep' || activeMatch.lineup) return;
     if (unitAtCoord) {
       if (selectedOwned && selectedOwned.id !== unitAtCoord.id) {
         void act('swap', { unit_a: selectedOwned.id, unit_b: unitAtCoord.id });
@@ -1482,7 +1549,7 @@ export function AutoChessPage({
     const coreBg = team === 'Y' ? '#1e1940' : '#3d1514';
     const hpColor = team === 'Y' ? '#22c55e' : '#ef4444';
     const r = isSummon ? cellSize * 0.27 : cellSize * 0.33;
-    const resolved = serial ? resolveTokenUrl(serial, team, activeMatch.phase !== 'prep') : null;
+    const resolved = serial ? resolveTokenUrl(serial, team, activeMatch.phase !== 'prep' || Boolean(activeMatch.lineup)) : null;
     const cleanLabel = label.replace(/★+|\s+/g, '');
     const shortLabel = cleanLabel.slice(0, 5);
     const pillW = Math.max(30, shortLabel.length * 10 + 10);
@@ -1588,21 +1655,23 @@ export function AutoChessPage({
   const benchSlots: (AutoChessOwnedUnit | null)[] = Array.from({ length: 12 }, (_, i) =>
     p.bench.find(u => u.bench_idx === i) || null,
   );
-  const watchingOther = Boolean(isPvpRoom && spectateCid && room?.my_commander_id && spectateCid !== room.my_commander_id);
-  const watchingCommander = watchingOther
-    ? activeMatch.commanders.find(c => c.id === spectateCid)
-    : null;
+  const watchingOther = Boolean(activeMatch.watching_cid && activeMatch.watching_cid !== p.id);
+  const watchingName = activeMatch.lineup?.name ??
+    activeMatch.commanders.find(c => c.id === activeMatch.watching_cid)?.name;
+  const displayBoard = activeMatch.lineup?.board ?? p.board;
+  const canEditBoard = activeMatch.phase === 'prep' && !activeMatch.lineup;
+  const displaySynergies = activeMatch.lineup?.synergies ?? p.synergies;
 
   const synergyPanel = (
     <section className="panel ac-synergy-panel" style={{ padding: 12 }}>
-      <h4 style={{ margin: '0 0 8px' }}>羁绊共鸣 ({p.board.length} 棋子)</h4>
+      <h4 style={{ margin: '0 0 8px' }}>羁绊共鸣 ({displayBoard.length} 棋子)</h4>
       <div className="ac-syn-list">
-        {p.synergies.length === 0 ? (
+        {displaySynergies.length === 0 ? (
           <p className="muted" style={{ fontSize: '0.8rem', margin: 0 }}>
-            上阵棋子即可激活对应双轴羁绊。
+            {activeMatch.lineup ? '当前阵容暂无羁绊' : '上阵棋子即可激活对应双轴羁绊。'}
           </p>
         ) : (
-          [...p.synergies]
+          [...displaySynergies]
             .sort((a, b) => (b.active_tier ? 1 : 0) - (a.active_tier ? 1 : 0) || b.count - a.count)
             .map(s => (
               <div key={s.id} className={'ac-syn-row ' + (s.active_tier ? 'lit' : '')} title={s.desc}>
@@ -1619,7 +1688,7 @@ export function AutoChessPage({
             ))
         )}
       </div>
-      {p.augments.length > 0 && (
+      {!activeMatch.lineup && p.augments.length > 0 && (
         <div style={{ marginTop: 10 }}>
           <strong style={{ fontSize: '0.8rem' }}>已选星序祝福</strong>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 4 }}>
@@ -1643,7 +1712,9 @@ export function AutoChessPage({
             className="button subtle"
             onClick={() => {
               setRoom(null);
+              soloView.current = null;
               setMatch(null);
+              roomView.current = null;
               setSpectateCid(null);
               void refreshLobby();
             }}
@@ -1753,7 +1824,7 @@ export function AutoChessPage({
         <div className="ac-intent-bar">
           <span>
             <Eye size={14} style={{ verticalAlign: '-2px', marginRight: 6 }} />
-            正在观战其他席位：{watchingCommander?.name || spectateCid}
+            {activeMatch.phase === 'prep' ? '查看阵容' : '观战中'} · {watchingName || activeMatch.watching_cid}
           </span>
           <button type="button" className="button primary compact-button" onClick={() => void handleSpectate(null)}>
             切回自己视角
@@ -1792,20 +1863,30 @@ export function AutoChessPage({
               {activeMatch.mode === 'pvp_room'
                 ? '联机战绩榜 (点击观战)'
                 : activeMatch.mode === 'ranked'
-                ? '8人排位战绩榜'
+                ? '8 人排位榜（点击查看 / 观战）'
                 : activeMatch.mode === 'lobby4'
-                ? '4人战绩榜'
-                : '指挥官状态'}
+                ? '4 人战绩榜（点击查看 / 观战）'
+                : '指挥官与当前波次'}
             </h4>
             <div className={'ac-standings ' + (activeMatch.commanders.length > 4 ? 'ac-standings-8p' : '')}>
               {activeMatch.commanders.map(c => {
-                const isMe = isPvpRoom ? c.id === room?.my_commander_id : c.is_human;
-                const canSpectate = isPvpRoom && activeMatch.phase !== 'prep' && !c.eliminated;
+                const isMe = c.id === p.id;
+                const canSpectate = activeMatch.phase !== 'finished' && (!isPvpRoom || activeMatch.phase !== 'prep') &&
+                  (!c.eliminated || isMe);
                 const activeWatch = activeMatch.watching_cid === c.id;
                 return (
                   <div
                     key={c.id}
-                    onClick={() => canSpectate && void handleSpectate(c.id)}
+                    onClick={canSpectate ? () => void handleSpectate(c.id) : undefined}
+                    onKeyDown={canSpectate ? event => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        void handleSpectate(c.id);
+                      }
+                    } : undefined}
+                    role={canSpectate ? 'button' : undefined}
+                    tabIndex={canSpectate ? 0 : undefined}
+                    aria-pressed={canSpectate ? activeWatch : undefined}
                     style={{ cursor: canSpectate ? 'pointer' : 'default' }}
                     className={
                       'ac-cmd-row ' +
@@ -1836,6 +1917,16 @@ export function AutoChessPage({
                   </div>
                 );
               })}
+              {activeMatch.pve_wave && activeMatch.phase !== 'finished' && (
+                <button
+                  type="button"
+                  className={`button ${activeMatch.watching_cid === activeMatch.pve_wave.id ? 'primary' : 'subtle'}`}
+                  aria-pressed={activeMatch.watching_cid === activeMatch.pve_wave.id}
+                  onClick={() => void handleSpectate(activeMatch.pve_wave!.id)}
+                >
+                  {activeMatch.pve_wave.name}
+                </button>
+              )}
             </div>
           </section>
 
@@ -1878,7 +1969,7 @@ export function AutoChessPage({
                     <span>布局剩余 {remaining} 秒</span>
                     <button
                       className="button subtle"
-                      disabled={busy || !p.board.length}
+                      disabled={busy || !canEditBoard || !p.board.length}
                       onClick={() => void act('auto_arrange')}
                     >
                       <Wand2 size={14} /> 一键布阵
@@ -1904,7 +1995,7 @@ export function AutoChessPage({
                 )}
                 {activeMatch.phase === 'combat' && !isPvpRoom && (
                   <>
-                    <button className="button subtle" onClick={() => setSpeed(v => (v === 8 ? 1 : v * 2))}>
+                    <button className="button subtle" onClick={() => setSpeedOverride(speed === 8 ? 1 : speed * 2)}>
                       <FastForward size={14} /> 倍率调节 {speed}x
                     </button>
                     <button className="button subtle" onClick={() => setAutoPlay(v => !v)}>
@@ -2033,9 +2124,9 @@ export function AutoChessPage({
                     const x = padL + c * cellSize;
                     const y = padT + r * cellSize;
                     const t = terrain[coord];
-                    const isDeployY = activeMatch.phase === 'prep' && deployColsY.has(c) && t !== 'wall';
+                    const isDeployY = canEditBoard && deployColsY.has(c) && t !== 'wall';
                     const inSelectedRange =
-                      activeMatch.phase === 'prep' &&
+                      canEditBoard &&
                       selectedOrigin !== null &&
                       selectedOwned !== null &&
                       Math.max(Math.abs(selectedOrigin[0] - c), Math.abs(selectedOrigin[1] - r)) <=
@@ -2048,7 +2139,7 @@ export function AutoChessPage({
                     else if (isDeployY) fill = (c + r) % 2 === 0 ? '#f3efff' : '#ebe4ff';
 
                     const prepUnit =
-                      activeMatch.phase === 'prep' ? p.board.find(u => u.coord === coord) : undefined;
+                      canEditBoard ? p.board.find(u => u.coord === coord) : undefined;
                     return (
                       <g
                         key={coord}
@@ -2082,8 +2173,8 @@ export function AutoChessPage({
                 )}
 
                 {/* Prep phase player pieces with smooth glide & star-up burst */}
-                {activeMatch.phase === 'prep' &&
-                  p.board.map(u => {
+                {(activeMatch.phase === 'prep' || (activeMatch.lineup && !activeMatch.live_snapshot)) &&
+                  displayBoard.map(u => {
                     const pt = u.coord ? parseCoordStr(u.coord) : null;
                     if (!pt) return null;
                     const cx = padL + pt[0] * cellSize + cellSize / 2;
@@ -2099,7 +2190,8 @@ export function AutoChessPage({
                         onClick={e => {
                           e.stopPropagation();
                           hoverWiki.closeNow();
-                          onBoardCellClick(u.coord!, u);
+                          if (canEditBoard) onBoardCellClick(u.coord!, u);
+                          else setWikiTarget({ tab: 'units', serial: u.serial });
                         }}
                       >
                         {renderUnitToken(
@@ -2110,10 +2202,10 @@ export function AutoChessPage({
                           1,
                           0,
                           u.serial === 'Y5' || u.serial === 'Y13',
-                          selectedId === u.id,
+                          canEditBoard && selectedId === u.id,
                           false,
                           false,
-                          starUpIds[u.id] ? 'ac-token-starup' : '',
+                          canEditBoard && starUpIds[u.id] ? 'ac-token-starup' : '',
                         )}
                       </g>
                     );
@@ -2579,6 +2671,7 @@ export function AutoChessPage({
         onBackToLobby={() => {
           setRankedSettlement(null);
           setRoom(null);
+          soloView.current = null;
           setMatch(null);
           void refreshLobby();
         }}

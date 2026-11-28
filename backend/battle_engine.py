@@ -9096,10 +9096,13 @@ class CombatEngine:
         pulse_id = str(pulse_id if pulse_id is not None else (self._get_state() or {}).get('round', 1))
         healed = eff.setdefault('healedTargets', {'hp': {}, 'mp': {}})
         spell_name = eff.get('spellName', '')
+        src_base = self._resolve_uid(eff.get('sourceUserId') or '') if getattr(self, 'autochess_mode', False) else ''
+        src_mods = (getattr(self, '_autochess_unit_mods', {}) or {}).get(src_base, {}) if src_base else {}
         for kind, key in (('hp', 'tickHealHp'), ('mp', 'tickHealMp')):
             dice = eff.get(key)
             if not dice:
                 continue
+            zone_mult = float(src_mods.get(f'zone_heal_{kind}_mult', 1.0) or 1.0)
             done = healed.setdefault(kind, {})
             for uid, entry in self._zone_heal_targets(eff, il, kind):
                 if dying_only and not self._is_dying(uid):
@@ -9108,12 +9111,12 @@ class CombatEngine:
                     continue
                 amount = roll_dice(dice)
                 if kind == 'hp':
-                    amount = int(amount * self._get_buff_heal_pct(uid, 'hp'))
+                    amount = int(amount * zone_mult * self._get_buff_heal_pct(uid, 'hp'))
                     amount += self._get_buff_heal_flat(uid, 'hp')
                     outcome = self._apply_hp_heal_amount(uid, amount, allow_dying=allow_dying, healer_uid=eff.get('sourceUserId'))
                     actual, absorbed = outcome['applied'], outcome['absorbed_excess']
                 else:
-                    amount = int(amount * self._get_buff_heal_pct(uid, 'mp'))
+                    amount = int(amount * zone_mult * self._get_buff_heal_pct(uid, 'mp'))
                     amount += self._get_buff_heal_flat(uid, 'mp')
                     actual = self._restore_resource(uid, amount)
                     absorbed = 0
@@ -9143,11 +9146,12 @@ class CombatEngine:
         item = ITEM_TEMPLATES[item_name]
         meta = metadata or {}
         maker = self._resolve_uid(meta.get('sourceUserId'))
-        cake_star = self._autochess_unit_mods.get(maker, {}).get('cake_star', 0) if self.autochess_mode else 0
+        maker_mods = self._autochess_unit_mods.get(maker, {}) if self.autochess_mode else {}
+        cake_star = maker_mods.get('cake_star', 0)
         recovery_mult = 1.0
         if cake_star:
             from autochess_catalog import BIHAMI_CAKE_SCALING
-            cake = BIHAMI_CAKE_SCALING[cake_star]
+            cake = maker_mods.get('cake_scaling') or BIHAMI_CAKE_SCALING[cake_star]
             if item_name in ('蛋糕HP', '蛋糕MP'):
                 skill = '闪避' if item_name == '蛋糕HP' else '斗殴'
                 item = dict(item, 技能加减值=f"{skill}+{cake['combat_bonus']}", buff持续回合=cake['combat_rounds'])

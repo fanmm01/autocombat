@@ -3,13 +3,13 @@
 
 Evaluates every unit in ``autochess_catalog.UNIT_CATALOG`` across 1★/2★/3★ tiers
 over three spatial arena presets (``autochess_standard``, ``autochess_compact``,
-``autochess_citadel``) using mixed-star and same-star 2v2/3v3 bouts with active
+``autochess_citadel``) using mixed-star and same-star 2v2/3v3/5v5 bouts with active
 synergies, tactical formation, and opening shields.
 
 Composite Power Formula (0-100, roster-wide mean anchored at ~50.0):
     Power = 100.0 * (0.65 * sigmoid(BT_theta) + 0.25 * MixWR + 0.10 * PeerWR)
 where BT_theta is fitted via L2-regularized team Bradley-Terry logistic regression
-on all mixed-star bouts and zero-centered across all unit-star tiers.
+on all mixed-star and same-star bouts and zero-centered across all unit-star tiers.
 
 Examples:
     python scripts/analysis/autochess_power_rating.py --workers 4
@@ -25,241 +25,154 @@ import math
 import os
 import random
 import sys
+from collections import Counter
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 _BACKEND = os.path.join(_ROOT, 'backend')
 if _BACKEND not in sys.path:
     sys.path.insert(0, _BACKEND)
 
-from ai_battle import AIController, BattleEngine, DisplayLevel
-from ai_tactics import plan_formation
-from arena_presets import build_arena_map
 import autochess_catalog as ac
+from autochess_match import AutoChessMatch
 
 PRESETS = ('autochess_standard', 'autochess_compact', 'autochess_citadel')
+TEAM_SIZES = (2, 3, 5)
+STARS = (1, 2, 3)
 
 
-def _ensure_backend_path():
-    if _BACKEND not in sys.path:
-        sys.path.insert(0, _BACKEND)
+def _fixtures(serials, count, seed, star=None, focus=None):
+    """Schedule mirrored pairs before partitioning the work across processes."""
+    rng = random.Random(seed)
+    strata = [(preset, size) for preset in PRESETS for size in TEAM_SIZES]
+    rng.shuffle(strata)
+    appearances = {stratum: Counter() for stratum in strata}
+    tier_appearances = {stratum: Counter() for stratum in strata}
+    for index in range(0, count, 2):
+        stratum = strata[(index // 2) % len(strata)]
+        preset, size = stratum
+        played = appearances[stratum]
+        played_tiers = tier_appearances[stratum]
+        choices = [serial for serial in serials if not focus or serial != focus[0]]
+        rng.shuffle(choices)
+        picks = sorted(choices, key=played.__getitem__)[:2 * size - bool(focus)]
+        if focus:
+            picks.append(focus[0])
+        rng.shuffle(picks)
+        units = []
+        for serial in picks:
+            unit_star = star
+            if focus and serial == focus[0]:
+                unit_star = focus[1]
+            if unit_star is None:
+                unit_star = min(rng.sample(STARS, len(STARS)), key=lambda level: played_tiers[serial, level])
+            units.append((serial, unit_star))
+            played[serial] += 1
+            played_tiers[serial, unit_star] += 1
+        left, right = units[:size], units[size:]
+        bout_seed = rng.getrandbits(64)
+        yield preset, star, left, right, bout_seed
+        if index + 1 < count:
+            yield preset, star, right, left, bout_seed
 
 
-def _run_bout(preset, y_cfgs, x_cfgs, bout_seed, ruleset='standard'):
-    """Simulate a single Auto-Chess spatial bout under autochess_mode=True."""
-    random.seed(bout_seed)
-    md = build_arena_map(preset)
-    eng = BattleEngine(display_level=DisplayLevel.WINLOSS, delay=0, quiet=True, max_rounds=22)
-    y_uids, y_sh = ac.apply_autochess_modifiers(eng, 'Y', y_cfgs, ac.compute_active_synergies(y_cfgs), ruleset=ruleset)
-    x_uids, x_sh = ac.apply_autochess_modifiers(eng, 'X', x_cfgs, ac.compute_active_synergies(x_cfgs), ruleset=ruleset)
-    ai_map = {c['uid']: AIController(c['uid'], ac.CHAR_DATA_BY_SERIAL[c['serial']], 'Y') for c in y_cfgs}
-    ai_map.update({c['uid']: AIController(c['uid'], ac.CHAR_DATA_BY_SERIAL[c['serial']], 'X') for c in x_cfgs})
-
-    coords = {}
-    coords.update(plan_formation('Y', [{'uid': c['uid'], 'role': ac.UNIT_CATALOG[c['serial']]['role']} for c in y_cfgs], md))
-    coords.update(plan_formation('X', [{'uid': c['uid'], 'role': ac.UNIT_CATALOG[c['serial']]['role']} for c in x_cfgs], md))
-    eng.setup_battle(
-        y_uids, x_uids,
-        arena_preset=preset,
-        autochess_mode=True,
-        overtime_start_round=15,
-        initial_coords=coords,
-        track_stats=True,
-    )
-    shields = dict(y_sh)
-    shields.update(x_sh)
-    ac.apply_opening_shields(eng, shields)
-    random.seed(bout_seed)
-    res = eng.run_battle(ai_map)
-    return eng, res
-
-
-def _record_unit_stats(eng, res, y_cfgs, x_cfgs, stats, star_override=None):
-    """Accumulate [games, wins, damage_dealt, healing_done] per unit key."""
-    bst = getattr(eng, '_battle_stats', {}) or {}
-    winner = res.get('winner')
-    for side, cfgs in (('Y', y_cfgs), ('X', x_cfgs)):
-        for cfg in cfgs:
-            key = cfg['serial'] if star_override is not None else f"{cfg['serial']}:{cfg['star']}"
-            row = stats[key]
-            st = bst.get(eng._resolve_uid(cfg['uid']), {})
-            row[0] += 1
-            if winner == side:
-                row[1] += 1
-            row[2] += int(st.get('damage_dealt', 0) or 0)
-            row[3] += int(st.get('healing_done', 0) or 0)
+def _run_shard(task):
+    ruleset, fixtures = task
+    match = AutoChessMatch(seed=0, ruleset=ruleset)
+    results = []
+    for preset, star, left, right, bout_seed in fixtures:
+        random.seed(bout_seed)
+        left_units = [{'serial': serial, 'star': level} for serial, level in left]
+        right_units = [{'serial': serial, 'star': level} for serial, level in right]
+        outcome = match._run_headless_bout(
+            {'units': left_units}, {'units': right_units}, preset, bout_seed, max_steps=None,
+        )
+        telemetry = {row['uid']: row for row in outcome['telemetry']}
+        winner = outcome['winner']
+        scores = []
+        for team, units in (('Y', left), ('X', right)):
+            for index, (serial, level) in enumerate(units):
+                row = telemetry[f'{team}_{index}_{serial}']
+                points = 0.5 if winner not in ('Y', 'X') else int(winner == team)
+                scores.append((f'{serial}:{level}', points, row['dmg_dealt'], row['heal_done']))
+        result = (
+            tuple(f'{serial}:{level}' for serial, level in left),
+            tuple(f'{serial}:{level}' for serial, level in right),
+            1.0 if winner == 'Y' else 0.0 if winner == 'X' else 0.5,
+        )
+        results.append((preset, star, result, scores, outcome['rounds'], outcome['timeout']))
+    return results
 
 
-def _run_mixed_shard(task):
-    """Worker entrypoint: simulate mixed-star 2v2/3v3 bouts for one RNG shard."""
-    _ensure_backend_path()
-    shard_seed, count, start_idx, serials, ruleset = task
-    rng = random.Random(shard_seed)
-    bouts = []
-    stats = {f'{s}:{st}': [0, 0, 0, 0] for s in serials for st in (1, 2, 3)}
-    rounds_sum = 0
-    timeouts = 0
-    for offset in range(count):
-        i = start_idx + offset
-        preset = PRESETS[i % len(PRESETS)]
-        sz = 2 if i % 2 == 0 else 3
-        pick = rng.sample(serials, sz * 2)
-        y_cfgs = [{'uid': f'Y{k}_{s}', 'serial': s, 'star': rng.randint(1, 3)} for k, s in enumerate(pick[:sz])]
-        x_cfgs = [{'uid': f'X{k}_{s}', 'serial': s, 'star': rng.randint(1, 3)} for k, s in enumerate(pick[sz:])]
-        bseed = rng.randint(1, 10**8)
-        eng, res = _run_bout(preset, y_cfgs, x_cfgs, bseed, ruleset)
-        rounds_sum += int(res.get('rounds', 0) or 0)
-        if res.get('timeout'):
-            timeouts += 1
-        w = 1 if res.get('winner') == 'Y' else (0 if res.get('winner') == 'X' else -1)
-        if w in (0, 1):
-            bouts.append(([f"{c['serial']}:{c['star']}" for c in y_cfgs],
-                          [f"{c['serial']}:{c['star']}" for c in x_cfgs], w))
-        _record_unit_stats(eng, res, y_cfgs, x_cfgs, stats)
-    return {'stats': stats, 'bouts': bouts, 'rounds': rounds_sum, 'timeouts': timeouts, 'total': count}
-
-
-def _run_peer_shard(task):
-    """Worker entrypoint: simulate same-star 2v2/3v3 bouts at a fixed star level."""
-    _ensure_backend_path()
-    shard_seed, star, count, serials, ruleset = task
-    rng = random.Random(shard_seed)
-    stats = {s: [0, 0, 0, 0] for s in serials}
-    rounds_sum = 0
-    timeouts = 0
-    for i in range(count):
-        preset = PRESETS[i % len(PRESETS)]
-        sz = 2 if i % 2 == 0 else 3
-        pick = rng.sample(serials, sz * 2)
-        y_cfgs = [{'uid': f'Y{k}_{s}', 'serial': s, 'star': star} for k, s in enumerate(pick[:sz])]
-        x_cfgs = [{'uid': f'X{k}_{s}', 'serial': s, 'star': star} for k, s in enumerate(pick[sz:])]
-        bseed = rng.randint(1, 10**8)
-        eng, res = _run_bout(preset, y_cfgs, x_cfgs, bseed, ruleset)
-        rounds_sum += int(res.get('rounds', 0) or 0)
-        if res.get('timeout'):
-            timeouts += 1
-        _record_unit_stats(eng, res, y_cfgs, x_cfgs, stats, star_override=star)
-    return {'star': star, 'stats': stats, 'rounds': rounds_sum, 'timeouts': timeouts, 'total': count}
-
-
-def _run_focus_shard(task):
-    """Worker entrypoint: run high-sample mixed + same-star bouts for one focus star."""
-    _ensure_backend_path()
-    shard_seed, focus_serial, star, mix_count, peer_count, serials, ruleset = task
-    others = [s for s in serials if s != focus_serial]
-    rng = random.Random(shard_seed)
-    mix_bouts = []
-    mix_stat = [0, 0, 0, 0]
-    peer_stat = [0, 0, 0, 0]
-    rounds_sum = 0
-    timeouts = 0
-
-    def _run_side_focus(i, same_star):
-        preset = PRESETS[i % len(PRESETS)]
-        sz = 2 if i % 2 == 0 else 3
-        pick = rng.sample(others, sz * 2 - 1)
-        focus_on_y = (i % 4 < 2) if not same_star else (i % 2 == 0)
-        ally_star = (lambda: star) if same_star else (lambda: rng.randint(1, 3))
-        if focus_on_y:
-            y_cfgs = [{'uid': f'Y0_{focus_serial}', 'serial': focus_serial, 'star': star}] + [
-                {'uid': f'Y{k + 1}_{s}', 'serial': s, 'star': ally_star()} for k, s in enumerate(pick[:sz - 1])
-            ]
-            x_cfgs = [{'uid': f'X{k}_{s}', 'serial': s, 'star': ally_star()} for k, s in enumerate(pick[sz - 1:])]
-            focus_uid, focus_side = f'Y0_{focus_serial}', 'Y'
-        else:
-            y_cfgs = [{'uid': f'Y{k}_{s}', 'serial': s, 'star': ally_star()} for k, s in enumerate(pick[:sz])]
-            x_cfgs = [{'uid': f'X0_{focus_serial}', 'serial': focus_serial, 'star': star}] + [
-                {'uid': f'X{k + 1}_{s}', 'serial': s, 'star': ally_star()} for k, s in enumerate(pick[sz:])
-            ]
-            focus_uid, focus_side = f'X0_{focus_serial}', 'X'
-        bseed = rng.randint(1, 10**8)
-        eng, res = _run_bout(preset, y_cfgs, x_cfgs, bseed, ruleset)
-        bst = getattr(eng, '_battle_stats', {}) or {}
-        st = bst.get(eng._resolve_uid(focus_uid), {})
-        target_stat = peer_stat if same_star else mix_stat
-        target_stat[0] += 1
-        if res.get('winner') == focus_side:
-            target_stat[1] += 1
-        target_stat[2] += int(st.get('damage_dealt', 0) or 0)
-        target_stat[3] += int(st.get('healing_done', 0) or 0)
-        return res, y_cfgs, x_cfgs
-
-    for i in range(mix_count):
-        res, y_cfgs, x_cfgs = _run_side_focus(i, same_star=False)
-        rounds_sum += int(res.get('rounds', 0) or 0)
-        if res.get('timeout'):
-            timeouts += 1
-        w = 1 if res.get('winner') == 'Y' else (0 if res.get('winner') == 'X' else -1)
-        if w in (0, 1):
-            mix_bouts.append(([f"{c['serial']}:{c['star']}" for c in y_cfgs],
-                              [f"{c['serial']}:{c['star']}" for c in x_cfgs], w))
-
-    for i in range(peer_count):
-        _run_side_focus(i, same_star=True)
-
-    return {
-        'star': star,
-        'mix_bouts': mix_bouts,
-        'mix_stat': mix_stat,
-        'peer_stat': peer_stat,
-        'rounds': rounds_sum,
-        'timeouts': timeouts,
-        'mix_total': mix_count,
-    }
-
-
-def _dispatch_tasks(tasks, worker_fn, workers):
+def _simulate(fixtures, ruleset, workers):
+    # Small fixed shards keep slow battles distributed and results in schedule order.
+    tasks = [(ruleset, fixtures[i:i + 12]) for i in range(0, len(fixtures), 12)]
     if workers <= 1 or len(tasks) <= 1:
-        return [worker_fn(t) for t in tasks]
+        return [row for task in tasks for row in _run_shard(task)]
     with concurrent.futures.ProcessPoolExecutor(max_workers=min(workers, len(tasks))) as pool:
-        return list(pool.map(worker_fn, tasks))
+        return [row for shard in pool.map(_run_shard, tasks) for row in shard]
 
 
-def fit_bradley_terry(bouts, keys, lam=3.0, iters=1200, lr=0.02):
-    """Fit L2-regularized team Bradley-Terry ratings centered at 0 across keys."""
-    ratings = {k: 0.0 for k in keys}
-    for _ in range(iters):
-        grad = {k: -lam * ratings[k] for k in keys}
-        for yk, xk, w in bouts:
-            diff = sum(ratings[u] for u in yk) - sum(ratings[u] for u in xk)
-            p = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, diff))))
-            err = w - p
-            for u in yk:
-                grad[u] += err
-            for u in xk:
-                grad[u] -= err
-        for k in keys:
-            ratings[k] += lr * grad[k] / 25.0
-    mean_r = sum(ratings.values()) / max(1, len(ratings))
-    for k in keys:
-        ratings[k] -= mean_r
-    return ratings
+def _fit_ratings(bouts, keys, lam, anchors=None):
+    """Fit the penalized team likelihood with a bounded gradient step."""
+    anchors = anchors or {}
+    indices = {key: index for index, key in enumerate(keys)}
+    samples = []
+    curvature = [float(lam)] * len(keys)
+    for left, right, outcome in bouts:
+        positive = tuple(indices[key] for key in left if key in indices)
+        negative = tuple(indices[key] for key in right if key in indices)
+        offset = sum(anchors.get(key, 0.0) for key in left) - sum(anchors.get(key, 0.0) for key in right)
+        samples.append((positive, negative, outcome, offset))
+        for index in positive + negative:
+            curvature[index] += 0.25 * (len(positive) + len(negative))
+
+    step = 1.0 / max(1.0, max(curvature, default=1.0))
+    ratings = [0.0] * len(keys)
+    for _ in range(1200):
+        gradient = [-lam * rating for rating in ratings]
+        for positive, negative, outcome, offset in samples:
+            difference = offset + sum(ratings[index] for index in positive) - sum(ratings[index] for index in negative)
+            error = outcome - 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, difference))))
+            for index in positive:
+                gradient[index] += error
+            for index in negative:
+                gradient[index] -= error
+        if max(map(abs, gradient), default=0.0) * step < 1e-7:
+            break
+        ratings = [rating + step * slope for rating, slope in zip(ratings, gradient)]
+    if not anchors and ratings:
+        mean = sum(ratings) / len(ratings)
+        ratings = [rating - mean for rating in ratings]
+    return dict(zip(keys, ratings))
 
 
-def fit_focus_bradley_terry(focus_serial, bouts, anchor_ratings, lam_focus=3.0, iters=1500, lr=0.015):
-    """Fit focus unit's 1*/2*/3* BT ratings against anchored non-focus tier ratings."""
-    focus_keys = [f'{focus_serial}:{st}' for st in (1, 2, 3)]
-    rf = {k: 0.0 for k in focus_keys}
-    for _ in range(iters):
-        grad = {k: -lam_focus * rf[k] for k in focus_keys}
-        for yk, xk, w in bouts:
-            diff = (
-                sum(rf[u] if u in rf else anchor_ratings[u] for u in yk)
-                - sum(rf[u] if u in rf else anchor_ratings[u] for u in xk)
-            )
-            p = 1.0 / (1.0 + math.exp(-max(-20.0, min(20.0, diff))))
-            err = w - p
-            for u in yk:
-                if u in rf:
-                    grad[u] += err
-            for u in xk:
-                if u in rf:
-                    grad[u] -= err
-        for k in focus_keys:
-            rf[k] += lr * grad[k] / 25.0
-    merged = dict(anchor_ratings)
-    merged.update(rf)
-    mean_r = sum(merged.values()) / max(1, len(merged))
-    return {k: merged[k] - mean_r for k in focus_keys}
+def fit_bradley_terry(bouts, keys, lam=3.0):
+    return _fit_ratings(bouts, keys, lam)
+
+
+def fit_focus_bradley_terry(focus_serial, bouts, anchor_ratings, lam_focus=3.0):
+    keys = [f'{focus_serial}:{star}' for star in STARS]
+    anchors = {key: value for key, value in anchor_ratings.items() if key not in keys}
+    return {**anchors, **_fit_ratings(bouts, keys, lam_focus, anchors=anchors)}
+
+
+def _summarize_bouts(results, keys, lam):
+    mix_stats = {key: [0, 0, 0, 0] for key in keys}
+    peer_stats = {key: [0, 0, 0, 0] for key in keys}
+    for _, star, _, scores, _, _ in results:
+        stats = mix_stats if star is None else peer_stats
+        for key, wins, damage, healing in scores:
+            row = stats[key]
+            row[0] += 1
+            row[1] += wins
+            row[2] += damage
+            row[3] += healing
+    ratings = fit_bradley_terry([row[2] for row in results], keys, lam=lam)
+    return mix_stats, peer_stats, ratings
+
+
+def _win_rate(wins, games):
+    return wins / games if games else 0.5
 
 
 def compute_composite_power(bt_rating, mix_wr, peer_wr):
@@ -272,54 +185,14 @@ def evaluate_roster(mix_bouts, peer_bouts, workers, seed, lam, ruleset='standard
     serials = sorted(ac.UNIT_CATALOG.keys(), key=lambda x: int(x[1:]))
     keys = [f'{s}:{st}' for s in serials for st in (1, 2, 3)]
 
-    n_shards = max(1, min(workers, mix_bouts)) if mix_bouts > 0 else 0
-    mix_tasks = []
-    if n_shards > 0:
-        base_cnt, rem = divmod(mix_bouts, n_shards)
-        cursor = 0
-        for idx in range(n_shards):
-            cnt = base_cnt + (1 if idx < rem else 0)
-            if cnt > 0:
-                mix_tasks.append((seed + idx * 10001, cnt, cursor, serials, ruleset))
-                cursor += cnt
-
-    peer_tasks = [(seed + 30000 + star * 1001, star, peer_bouts, serials, ruleset) for star in (1, 2, 3)]
-
-    if workers <= 1:
-        mix_results = [_run_mixed_shard(t) for t in mix_tasks]
-        peer_results = [_run_peer_shard(t) for t in peer_tasks]
-    else:
-        with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
-            mix_futs = [pool.submit(_run_mixed_shard, t) for t in mix_tasks]
-            peer_futs = [pool.submit(_run_peer_shard, t) for t in peer_tasks]
-            mix_results = [f.result() for f in mix_futs]
-            peer_results = [f.result() for f in peer_futs]
-
-    all_bouts = []
-    mix_stats = {k: [0, 0, 0, 0] for k in keys}
-    total_rounds = 0
-    total_timeouts = 0
-    total_mix_games = 0
-    for res in mix_results:
-        all_bouts.extend(res['bouts'])
-        total_rounds += res['rounds']
-        total_timeouts += res['timeouts']
-        total_mix_games += res['total']
-        for k, v in res['stats'].items():
-            for idx in range(4):
-                mix_stats[k][idx] += v[idx]
-
-    peer_stats = {}
-    for res in peer_results:
-        star = res['star']
-        total_rounds += res['rounds']
-        total_timeouts += res['timeouts']
-        for s, v in res['stats'].items():
-            peer_stats[f'{s}:{star}'] = v
-
-    bt_ratings = fit_bradley_terry(all_bouts, keys, lam=lam)
+    fixtures = list(_fixtures(serials, mix_bouts, seed))
+    for star in STARS:
+        fixtures.extend(_fixtures(serials, peer_bouts, seed + 30000 + star * 1001, star=star))
+    results = _simulate(fixtures, ruleset, workers)
+    mix_stats, peer_stats, bt_ratings = _summarize_bouts(results, keys, lam)
 
     rows = []
+    exact_powers = {}
     by_unit = {s: {} for s in serials}
     for s in serials:
         meta = ac.UNIT_CATALOG[s]
@@ -328,9 +201,10 @@ def evaluate_roster(mix_bouts, peer_bouts, workers, seed, lam, ruleset='standard
             k = f'{s}:{star}'
             mg, mw, mdmg, mheal = mix_stats[k]
             pg, pw, pdmg, pheal = peer_stats[k]
-            mix_wr = mw / max(1, mg)
-            peer_wr = pw / max(1, pg)
+            mix_wr = _win_rate(mw, mg)
+            peer_wr = _win_rate(pw, pg)
             power, bt_prob = compute_composite_power(bt_ratings[k], mix_wr, peer_wr)
+            exact_powers[k] = power
             avg_dmg = (mdmg + pdmg) / max(1, mg + pg)
             avg_heal = (mheal + pheal) / max(1, mg + pg)
             entry = {
@@ -377,47 +251,96 @@ def evaluate_roster(mix_bouts, peer_bouts, workers, seed, lam, ruleset='standard
         })
     unit_summaries.sort(key=lambda u: (-u['avg_power'], u['serial']))
 
-    total_games = total_mix_games + peer_bouts * 3
+    total_games = len(results)
     return {
         'serials': serials,
         'ruleset': ruleset,
+        'seed': seed,
         'rows': sorted(rows, key=lambda r: (-r['power'], r['serial'], r['star'])),
         'by_unit': by_unit,
         'unit_summaries': unit_summaries,
         'bt_ratings': bt_ratings,
         'total_bouts': total_games,
-        'mix_bouts': total_mix_games,
+        'mix_bouts': mix_bouts,
         'peer_bouts_per_star': peer_bouts,
-        'avg_rounds': round(total_rounds / max(1, total_games), 2),
-        'timeout_rate_pct': round(100.0 * total_timeouts / max(1, total_games), 2),
+        'avg_rounds': round(sum(row[4] for row in results) / max(1, total_games), 2),
+        'timeout_rate_pct': round(100.0 * sum(row[5] for row in results) / max(1, total_games), 2),
+        'samples_by_format': [
+            {'arena': preset, 'team_size': size,
+             'mix_bouts': sum(1 for row in results if row[0] == preset and len(row[2][0]) == size and row[1] is None),
+             'peer_bouts': {star: sum(1 for row in results if row[0] == preset and len(row[2][0]) == size and row[1] == star)
+                            for star in STARS}}
+            for preset in PRESETS for size in TEAM_SIZES
+        ],
+        'five_cost': _five_cost_recommendations(results, serials, keys, exact_powers, lam)
+        if ruleset == 'half_hs' else None,
+    }
+
+
+def _five_cost_recommendations(results, serials, keys, powers, lam):
+    candidates = [serial for serial in serials if ac.get_unit_cost(serial, 'half_hs') in (4, 5)]
+    weights = (0.45, 0.45, 0.10)
+
+    def rank(tier_powers):
+        rows = []
+        for serial in candidates:
+            by_star = [tier_powers[f'{serial}:{star}'] for star in STARS]
+            score = sum(power * weight for power, weight in zip(by_star, weights))
+            rows.append((score, by_star, serial))
+        rows.sort(key=lambda row: (-row[0], -row[1][1], int(row[2][1:])))
+        return [{'serial': serial, 'name': ac.UNIT_CATALOG[serial]['name'],
+                 'score': round(score, 4), 'tiers': [round(power, 2) for power in by_star]}
+                for score, by_star, serial in rows]
+
+    leave_one_out = {}
+    for preset in PRESETS:
+        mix, peer, ratings = _summarize_bouts([row for row in results if row[0] != preset], keys, lam)
+        subset_powers = {
+            key: compute_composite_power(
+                ratings[key], _win_rate(mix[key][1], mix[key][0]), _win_rate(peer[key][1], peer[key][0]),
+            )[0]
+            for key in keys
+        }
+        leave_one_out[preset] = rank(subset_powers)
+
+    ranking = rank(powers)
+    return {
+        'weights': dict(zip(STARS, weights)),
+        'ranking': ranking,
+        'recommended': [row['serial'] for row in ranking[:2]],
+        'leave_one_arena_out': leave_one_out,
+        'shop_probability_proposal': {
+            level: {'4': ac.LEVEL_TABLE_HALF_HS[level]['odds'][4] + ac.LEVEL_TABLE_HALF_HS[level]['odds'][5] - share,
+                    '5': share}
+            for level, share in ((5, 4), (6, 10), (7, 16))
+        },
     }
 
 
 def evaluate_focus(focus_serial, anchor_ratings, focus_mix_per_star, focus_peer_per_star, workers, seed, lam, ruleset='standard'):
     """Run high-precision focused evaluation for a single unit anchored on roster ratings."""
     serials = sorted(ac.UNIT_CATALOG.keys(), key=lambda x: int(x[1:]))
-    tasks = [
-        (seed + 70000 + star * 701, focus_serial, star, focus_mix_per_star, focus_peer_per_star, serials, ruleset)
-        for star in (1, 2, 3)
-    ]
-    results = _dispatch_tasks(tasks, _run_focus_shard, workers)
+    fixtures = []
+    keys = [f'{focus_serial}:{star}' for star in STARS]
+    for star in STARS:
+        focus = (focus_serial, star)
+        fixtures.extend(_fixtures(serials, focus_mix_per_star, seed + 70000 + star * 701, focus=focus))
+        fixtures.extend(_fixtures(serials, focus_peer_per_star, seed + 90000 + star * 701, star=star, focus=focus))
+    results = _simulate(fixtures, ruleset, workers)
+    mix_bouts = [row[2] for row in results]
+    mix_by_star = {star: [0, 0, 0, 0] for star in STARS}
+    peer_by_star = {star: [0, 0, 0, 0] for star in STARS}
+    for _, peer_star, _, scores, _, _ in results:
+        stats = mix_by_star if peer_star is None else peer_by_star
+        for key, wins, damage, healing in scores:
+            if key in keys:
+                row = stats[int(key.rsplit(':', 1)[1])]
+                row[0] += 1
+                row[1] += wins
+                row[2] += damage
+                row[3] += healing
 
-    mix_bouts = []
-    mix_by_star = {}
-    peer_by_star = {}
-    rounds_sum = 0
-    timeouts = 0
-    mix_total = 0
-    for res in results:
-        st = res['star']
-        mix_bouts.extend(res['mix_bouts'])
-        mix_by_star[st] = res['mix_stat']
-        peer_by_star[st] = res['peer_stat']
-        rounds_sum += res['rounds']
-        timeouts += res['timeouts']
-        mix_total += res['mix_total']
-
-    scaled_lam = lam * max(0.5, focus_mix_per_star / 100.0)
+    scaled_lam = lam * max(0.5, (focus_mix_per_star + focus_peer_per_star) / 100.0)
     r_scaled = fit_focus_bradley_terry(focus_serial, mix_bouts, anchor_ratings, lam_focus=scaled_lam)
     r_raw = fit_focus_bradley_terry(focus_serial, mix_bouts, anchor_ratings, lam_focus=lam)
 
@@ -426,8 +349,8 @@ def evaluate_focus(focus_serial, anchor_ratings, focus_mix_per_star, focus_peer_
         k = f'{focus_serial}:{star}'
         mg, mw, mdmg, mheal = mix_by_star[star]
         pg, pw, pdmg, pheal = peer_by_star[star]
-        mix_wr = mw / max(1, mg)
-        peer_wr = pw / max(1, pg)
+        mix_wr = _win_rate(mw, mg)
+        peer_wr = _win_rate(pw, pg)
         p_scaled, bt_scaled = compute_composite_power(r_scaled[k], mix_wr, peer_wr)
         p_raw, bt_raw = compute_composite_power(r_raw[k], mix_wr, peer_wr)
         tiers[star] = {
@@ -454,8 +377,8 @@ def evaluate_focus(focus_serial, anchor_ratings, focus_mix_per_star, focus_peer_
         'raw_lam': lam,
         'mix_per_star': focus_mix_per_star,
         'peer_per_star': focus_peer_per_star,
-        'avg_rounds': round(rounds_sum / max(1, mix_total), 2),
-        'timeout_rate_pct': round(100.0 * timeouts / max(1, mix_total), 2),
+        'avg_rounds': round(sum(row[4] for row in results) / max(1, len(results)), 2),
+        'timeout_rate_pct': round(100.0 * sum(row[5] for row in results) / max(1, len(results)), 2),
         'tiers': tiers,
         'avg_power': round(sum(tiers[st]['power'] for st in (1, 2, 3)) / 3.0, 2),
         'avg_power_lam_raw': round(sum(tiers[st]['power_lam_raw'] for st in (1, 2, 3)) / 3.0, 2),
@@ -469,6 +392,8 @@ def render_markdown(report_data, star1_only=False):
         f'- 生成时间：{datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")}',
         f'- 样本规模：混星 {report_data["mix_bouts"]} 场 + 同星 {report_data["peer_bouts_per_star"]}×3 场（共 {report_data["total_bouts"]} 场）'
         f' | 场均回合：{report_data["avg_rounds"]:.2f} | 超时率：{report_data["timeout_rate_pct"]:.2f}%',
+        f'- 随机种子：`{report_data["seed"]}`。正式对局 AI，2v2 / 3v3 / 5v5，换边复测。'
+        'BT 同时拟合混星与同星结果，超时沿用正式对局判定。',
         '- 评分公式：`Power = 100 × (0.65 × sigmoid(BT) + 0.25 × MixWR + 0.10 × PeerWR)`',
         '',
     ]
@@ -531,15 +456,48 @@ def render_markdown(report_data, star1_only=False):
         lines.extend([
             f'## 4. 全池 {len(report_data["rows"])} 档完整强度榜（分棋子×星级）',
             '',
-            '| 排名 | 棋子 | 星级 | 基础费 | 升星花费 | 定位 | 羁绊 | 综合强度 | BT | 混星胜率 | 同星胜率 | 场均伤害 | 场均治疗 |',
+            '| 排名 | 棋子 | 星级 | 基础费 | 升星花费 | 定位 | 羁绊 | 综合强度 | BT | 混星胜率（样本数） | 同星胜率（样本数） | 场均伤害 | 场均治疗 |',
             '|---:|---|---:|---:|---:|---|---|---:|---:|---:|---:|---:|---:|',
         ])
         for rank, r in enumerate(report_data['rows'], 1):
             lines.append(
                 f'| {rank} | {r["serial"]} {r["name"]} | {r["star"]}★ | {r["cost"]}G | {r["gold"]}G | '
                 f'{r["role"]} | {"/".join(r["traits"])} | **{r["power"]:.1f}** | {r["bt_pct"]:.1f}% | '
-                f'{r["mix_wr_pct"]:.1f}% | {r["peer_wr_pct"]:.1f}% | {r["avg_dmg"]:.1f} | {r["avg_heal"]:.1f} |'
+                f'{r["mix_wr_pct"]:.1f}%（{r["mix_games"]}） | {r["peer_wr_pct"]:.1f}%（{r["peer_games"]}） | '
+                f'{r["avg_dmg"]:.1f} | {r["avg_heal"]:.1f} |'
             )
+        lines.append('')
+
+    if not star1_only:
+        lines.extend(['## 对局样本分布', '', '| 地图 | 每队人数 | 混星 | 1★ 同星 | 2★ 同星 | 3★ 同星 |',
+                      '|---|---:|---:|---:|---:|---:|'])
+        for entry in report_data['samples_by_format']:
+            peer = entry['peer_bouts']
+            lines.append(f'| {entry["arena"]} | {entry["team_size"]} | {entry["mix_bouts"]} | '
+                         f'{peer[1]} | {peer[2]} | {peer[3]} |')
+        lines.append('')
+
+    five_cost = report_data.get('five_cost')
+    if five_cost and not star1_only:
+        ranking = five_cost['ranking']
+        recommended = '、'.join(row['name'] for row in ranking[:2])
+        lines.extend(['## 半变身五费候选', '', f'推荐 **{recommended}**。权重为 1★ 45%、2★ 45%、3★ 10%。',
+                      '', '| 棋子 | 1★ | 2★ | 3★ | 加权分 | ' +
+                      ' | '.join(f'去掉 {preset}' for preset in PRESETS) + ' |',
+                      '|---|---:|---:|---:|---:|---:|---:|---:|'])
+        for row in ranking:
+            tiers = ' | '.join(f'{power:.2f}' for power in row['tiers'])
+            ranks = [
+                next(index for index, candidate in enumerate(five_cost['leave_one_arena_out'][preset], 1)
+                     if candidate['serial'] == row['serial'])
+                for preset in PRESETS
+            ]
+            lines.append(f'| {row["serial"]} {row["name"]} | {tiers} | {row["score"]:.4f} | '
+                         + ' | '.join(map(str, ranks)) + ' |')
+        lines.extend(['', '建议将半变身商店从四费档拨给五费档，其他费档概率维持现值。', '',
+                      '| 等级 | 四费 | 五费 |', '|---|---:|---:|'])
+        for level, odds in five_cost['shop_probability_proposal'].items():
+            lines.append(f'| Lv.{level} | {odds["4"]}% | {odds["5"]}% |')
         lines.append('')
 
     focus = report_data.get('focus')
@@ -570,7 +528,7 @@ def render_markdown(report_data, star1_only=False):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description='Auto-Chess multi-star composite strength rating & calibration tool.')
     parser.add_argument('--ruleset', choices=ac.RULESETS, default=ac.DEFAULT_RULESET)
-    parser.add_argument('--mix-bouts', type=int, default=1050, help='Total mixed-star 2v2/3v3 bouts (default: 1050)')
+    parser.add_argument('--mix-bouts', type=int, default=1050, help='Total mixed-star 2v2/3v3/5v5 bouts (default: 1050)')
     parser.add_argument('--peer-bouts', type=int, default=260, help='Same-star bouts per star 1★/2★/3★ (default: 260)')
     parser.add_argument('--workers', type=int, default=4, help='Worker processes for parallel simulation (default: 4)')
     parser.add_argument('--seed', type=int, default=10001, help='Base RNG seed (default: 10001)')
@@ -581,7 +539,12 @@ def parse_args(argv=None):
     parser.add_argument('--focus-peer-per-star', type=int, default=100, help='Same-star bouts per star in --focus mode')
     parser.add_argument('--out-md', type=str, default=None, help='Optional path to write Markdown report')
     parser.add_argument('--out-json', type=str, default=None, help='Optional path to write JSON results')
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if min(args.mix_bouts, args.peer_bouts, args.focus_mix_per_star, args.focus_peer_per_star) < 0:
+        parser.error('bout counts must be nonnegative')
+    if not math.isfinite(args.lam) or args.lam <= 0:
+        parser.error('--lam must be finite and positive')
+    return args
 
 
 def main(argv=None):

@@ -170,6 +170,7 @@ export interface AutoChessVfxEvent {
 }
 
 export interface AutoChessCombatFrame {
+  seq?: number;
   round: number;
   actor_uid: string | null;
   actor_name: string;
@@ -221,6 +222,13 @@ export interface AutoChessMatchState {
   phase: 'prep' | 'combat' | 'round_result' | 'finished';
   winner_id: string | null;
   watching_cid?: string;
+  lineup?: {
+    id: string;
+    name: string;
+    board: AutoChessOwnedUnit[];
+    synergies: AutoChessActiveSynergy[];
+  } | null;
+  pve_wave?: { id: string; name: string } | null;
   opponent_name?: string;
   bout_token_overrides?: {
     Y: Record<string, string>;

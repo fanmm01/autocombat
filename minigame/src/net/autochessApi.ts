@@ -195,9 +195,14 @@ export async function createAutoChessMatch(params: {
   return res.match;
 }
 
-export async function getAutoChessMatch(id: string, playerName?: string): Promise<AutoChessMatchState> {
+export async function getAutoChessMatch(
+  id: string,
+  playerName?: string,
+  spectateCid?: string | null,
+): Promise<AutoChessMatchState> {
+  const query = spectateCid ? `?spectate=${encodeURIComponent(spectateCid)}` : '';
   const res = await withSession(
-    () => apiRequest<{ match: AutoChessMatchState }>(`/autochess/matches/${id}`, { method: 'GET' }),
+    () => apiRequest<{ match: AutoChessMatchState }>(`/autochess/matches/${id}${query}`, { method: 'GET' }),
     playerName,
   );
   return res.match;
@@ -215,6 +220,7 @@ export async function sendAutoChessAction(
   action: string,
   payload: Record<string, unknown> = {},
   playerName?: string,
+  spectateCid?: string | null,
 ): Promise<{
   ok: boolean;
   message: string;
@@ -226,7 +232,7 @@ export async function sendAutoChessAction(
     () =>
       apiRequest(`/autochess/matches/${id}/action`, {
         method: 'POST',
-        data: { action, ...payload },
+        data: { action, ...payload, ...(spectateCid ? { spectate_cid: spectateCid } : {}) },
       }),
     playerName,
   );
@@ -236,8 +242,10 @@ export function pollAutoChessMatch(
   id: string,
   since: number,
   timeout = 8,
+  spectateCid?: string | null,
 ): Promise<{ changed: boolean; version: number; match: AutoChessMatchState | null }> {
-  return apiRequest(`/autochess/matches/${id}/poll?since=${since}&timeout=${timeout}`, {
+  const query = spectateCid ? `&spectate=${encodeURIComponent(spectateCid)}` : '';
+  return apiRequest(`/autochess/matches/${id}/poll?since=${since}&timeout=${timeout}${query}`, {
     method: 'GET',
     timeout: (timeout + 5) * 1000,
   });

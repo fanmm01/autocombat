@@ -2,7 +2,7 @@
 // @name         半自动战斗扩展
 // @author       fanmm
 // @version      1.4.0
-// @description  CoC魔法少女半自动战斗规则扩展。支持.setab 0(最小自动化)与.setab 1(完全自动化)。
+// @description  CoC魔法少女战斗规则扩展。仅支持.setab 2（Python后端），旧本地模式已停用。
 //               前置：loganalyser/logutil v5.0+ 与 coc7扩展。
 //               v1.4.0: 全setab2指令代骰、AI训练(.train)、锦标赛(.jour)、整合后端。
 //               v1.2.0: .setaiact AI策略手动注入、同步setab=2全部功能。
@@ -28,7 +28,7 @@ seal.ext.registerIntConfig(ext, "AI暂停时长上限", 5, "AI 回合之间的�
 seal.ext.registerIntConfig(ext, "失败攻击允许反应", 1, "控制失败/大失败的攻击是否允许防御方反应（闪避/反击/格挡）。1=开启 0=关闭。开启时，防御方大失败闪避可能使攻方意外命中，成功反击也可在攻方攻击失败时造成伤害。");
 seal.ext.registerIntConfig(ext, "自动反应不适用时重试", 1, "当自动反应类型不适用于当前攻击时（如对不可闪避的攻击设定了自动闪避）的处理方式。0=保留剩余次数并回退到手动反应；1=自动尝试其他可用反应类型。");
 seal.ext.registerIntConfig(ext, "pictmode", 1, "战斗消息图片模式: 0=纯文本, 1=渲染为图片。需要 battle_http_server.py 运行中。");
-seal.ext.registerIntConfig(ext, "自动战斗模式", 1, "0=最小自动化(.setab 0), 1=完全自动化(.setab 1), 2=Python后端(.setab 2)。可通过 .setab <N> 指令切换。");
+seal.ext.registerIntConfig(ext, "自动战斗模式", 2, "仅支持 2=Python后端(.setab 2)。保留配置名兼容旧安装，旧值0/1自动按2处理。");
 seal.ext.registerIntConfig(ext, "检定公布时机", 0, "0=攻击时立即公布(.setrestim 0), 1=反应后一并公布(.setrestim 1)。可通过 .setrestim <N> 指令切换。");
 seal.ext.registerBoolConfig(ext, "AI回合延迟", true, "AI 回合之间随机延迟 1-5 秒，模拟真人操作节奏。关闭后 AI 行动合并转发。");
 
@@ -1033,28 +1033,23 @@ function resolveDamage(diceCtx, loserUserId, winnerUserId, groupId,
 }
 
 // ============================================================
-//  .setab <0|1|2>  — 切换自动化程度
+//  .setab 2  — Python后端模式（兼容旧0/1输入）
 // ============================================================
 const cmdSetab = seal.ext.newCmdItemInfo();
 cmdSetab.name = 'setab';
 cmdSetab.help =
-  '.setab 0 // 最小自动化模式（仅单次攻击-反应-结算 + 变身/解除）\n' +
-  '.setab 1 // 完全自动化模式（默认，含地图、回合制等）\n' +
-  '.setab 2 // Python后端完全自动化模式（需启动 battle_http_server.py）';
+  '.setab 2 // Python后端模式（默认，需启动 battle_http_server.py）\n' +
+  '本地模式0/1已停用；旧配置和旧指令会自动按模式2处理。';
 cmdSetab.solve = (ctx, msg, cmdArgs) => {
   const val = cmdArgs.getArgN(1);
   switch (val) {
     case '0':
-      seal.vars.intSet(ctx, '$gAutoBattleMode', 0);
-      seal.replyToSender(ctx, msg,
-        '已切换至【半自动战斗·最小自动化模式】(.setab 0)\n' +
-        '支持指令：.bta start(战斗前同步) .bta(攻击) .e(反应) .bta end(战斗后同步) .hs(变身) .unh(解除变身) .setrestim(公布时机)');
-      break;
     case '1':
-      seal.vars.intSet(ctx, '$gAutoBattleMode', 1);
+      // 兼容旧输入，但绝不重新启用已退役的本地引擎。
+      seal.vars.intSet(ctx, '$gAutoBattleMode', 2);
       seal.replyToSender(ctx, msg,
-        '已切换至【半自动战斗·完全自动化模式】(.setab 1)\n' +
-        '（完全自动化模式尚在开发中）');
+        '本地战斗模式0/1已停用，已切换至Python后端模式（.setab 2）。\n' +
+        '请启动 battle_http_server.py，使用 .btast 或 .btastartfullai 开始战斗。');
       break;
     case '2':
       seal.vars.intSet(ctx, '$gAutoBattleMode', 2);
@@ -1070,7 +1065,7 @@ cmdSetab.solve = (ctx, msg, cmdArgs) => {
       return ret;
     }
     default:
-      seal.replyToSender(ctx, msg, '用法：.setab 0（最小自动化）/ .setab 1（完全自动化）/ .setab 2（Python后端）');
+      seal.replyToSender(ctx, msg, '用法：.setab 2（Python后端，默认）。本地模式0/1已停用。');
   }
   return seal.ext.newCmdExecuteResult(true);
 };
@@ -1107,65 +1102,67 @@ cmdSetrestim.solve = (ctx, msg, cmdArgs) => {
 //  Saves a snapshot of all combat-relevant attributes and skills,
 //  marks combat as active so .st changes are tracked in real time.
 // ============================================================
-const cmdBtaStart = seal.ext.newCmdItemInfo();
-cmdBtaStart.name = 'bta start';
-cmdBtaStart.help =
-  '.bta start // 战斗前同步全部战斗属性快照\n' +
-  '保存当前所有战斗类技能与属性的值，标记战斗进行中。\n' +
-  '战斗期间 .st 修改的属性将实时反映至战斗内。';
-cmdBtaStart.solve = (ctx, msg, cmdArgs) => {
-  const mctx = seal.getCtxProxyFirst(ctx, cmdArgs) || ctx;
-
-  // Collect all combat-relevant attributes & skills
-  const snapshot = {};
-
-  // Base attributes
-  const baseAttrs = ['力量','体型','体质','敏捷','外貌','教育','智力','意志','幸运'];
-  for (const a of baseAttrs) {
-    const v = seal.vars.intGet(mctx, a);
-    snapshot[a] = v[1] ? v[0] : 0;
-  }
-
-  // All combat skills
-  for (const s of ALL_COMBAT_SKILLS) {
-    const v = seal.vars.intGet(mctx, s);
-    snapshot[s] = v[1] ? v[0] : 0;
-  }
-
-  // Extra combat-relevant stats
-  snapshot['闪避'] = getAttr(mctx, '闪避');
-  snapshot['体格'] = getAttr(mctx, '体格', 0);
-  snapshot['行动力'] = getAttr(mctx, '行动力') || getAttr(mctx, 'mov', 8);
-  snapshot['体力'] = getAttr(mctx, '体力', 10);
-  snapshot['体力上限'] = getAttr(mctx, '体力上限', 10);
-  snapshot['魔力'] = getAttr(mctx, '魔力') || getAttr(mctx, 'mp', 10);
-  snapshot['魔力上限'] = getAttr(mctx, '魔力上限') || getAttr(mctx, 'mp', 10);
-  snapshot['理智'] = getAttr(mctx, '理智') || getAttr(mctx, 'san', 50);
-  snapshot['伤害值'] = getStrAttr(mctx, '伤害值');
-  snapshot['伤害贯穿'] = (seal.vars.intGet(mctx, '伤害贯穿'))[1] ? (seal.vars.intGet(mctx, '伤害贯穿'))[0] : undefined;
-  snapshot['致死骰'] = (seal.vars.intGet(mctx, '致死骰'))[1] ? (seal.vars.intGet(mctx, '致死骰'))[0] : undefined;
-
-  const key = `bta_snapshot_${mctx.player.userId}`;
-  ext.storageSet(key, JSON.stringify(snapshot));
-
-  // Mark combat as active
-  seal.vars.intSet(mctx, '$gCombatActive', 1);
-
-  // Init combat HP
-  const groupId = mctx.group ? mctx.group.groupId : 'private';
-  initCombatHP(groupId, mctx.player.userId, mctx, mctx.player.userId, mctx);
-
-  const pn = seal.format(mctx, '{$t玩家}');
-  let out = `${pn} 的战斗属性已同步！\n`;
-  out += `战斗标记已开启，.st 修改的属性将实时生效。\n`;
-  out += `已同步属性：\n`;
-  out += `力量${snapshot['力量']} 体型${snapshot['体型']} 体质${snapshot['体质']} 敏捷${snapshot['敏捷']}\n`;
-  out += `斗殴${snapshot['斗殴']} 闪避${snapshot['闪避']} 格斗${snapshot['格斗']}\n`;
-  out += `HP ${snapshot['体力']}/${snapshot['体力上限']}  MP ${snapshot['魔力']}/${snapshot['魔力上限']}  SAN ${snapshot['理智']}`;
-  seal.replyToSender(ctx, msg, out);
-  return seal.ext.newCmdExecuteResult(true);
-};
-
+// 兼容入口在命令注册处统一指向 cmdBtaStartFull2。
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+// const cmdBtaStart = seal.ext.newCmdItemInfo();
+// cmdBtaStart.name = 'bta start';
+// cmdBtaStart.help =
+//   '.bta start // 战斗前同步全部战斗属性快照\n' +
+//   '保存当前所有战斗类技能与属性的值，标记战斗进行中。\n' +
+//   '战斗期间 .st 修改的属性将实时反映至战斗内。';
+// cmdBtaStart.solve = (ctx, msg, cmdArgs) => {
+//   const mctx = seal.getCtxProxyFirst(ctx, cmdArgs) || ctx;
+//
+//   // Collect all combat-relevant attributes & skills
+//   const snapshot = {};
+//
+//   // Base attributes
+//   const baseAttrs = ['力量','体型','体质','敏捷','外貌','教育','智力','意志','幸运'];
+//   for (const a of baseAttrs) {
+//     const v = seal.vars.intGet(mctx, a);
+//     snapshot[a] = v[1] ? v[0] : 0;
+//   }
+//
+//   // All combat skills
+//   for (const s of ALL_COMBAT_SKILLS) {
+//     const v = seal.vars.intGet(mctx, s);
+//     snapshot[s] = v[1] ? v[0] : 0;
+//   }
+//
+//   // Extra combat-relevant stats
+//   snapshot['闪避'] = getAttr(mctx, '闪避');
+//   snapshot['体格'] = getAttr(mctx, '体格', 0);
+//   snapshot['行动力'] = getAttr(mctx, '行动力') || getAttr(mctx, 'mov', 8);
+//   snapshot['体力'] = getAttr(mctx, '体力', 10);
+//   snapshot['体力上限'] = getAttr(mctx, '体力上限', 10);
+//   snapshot['魔力'] = getAttr(mctx, '魔力') || getAttr(mctx, 'mp', 10);
+//   snapshot['魔力上限'] = getAttr(mctx, '魔力上限') || getAttr(mctx, 'mp', 10);
+//   snapshot['理智'] = getAttr(mctx, '理智') || getAttr(mctx, 'san', 50);
+//   snapshot['伤害值'] = getStrAttr(mctx, '伤害值');
+//   snapshot['伤害贯穿'] = (seal.vars.intGet(mctx, '伤害贯穿'))[1] ? (seal.vars.intGet(mctx, '伤害贯穿'))[0] : undefined;
+//   snapshot['致死骰'] = (seal.vars.intGet(mctx, '致死骰'))[1] ? (seal.vars.intGet(mctx, '致死骰'))[0] : undefined;
+//
+//   const key = `bta_snapshot_${mctx.player.userId}`;
+//   ext.storageSet(key, JSON.stringify(snapshot));
+//
+//   // Mark combat as active
+//   seal.vars.intSet(mctx, '$gCombatActive', 1);
+//
+//   // Init combat HP
+//   const groupId = mctx.group ? mctx.group.groupId : 'private';
+//   initCombatHP(groupId, mctx.player.userId, mctx, mctx.player.userId, mctx);
+//
+//   const pn = seal.format(mctx, '{$t玩家}');
+//   let out = `${pn} 的战斗属性已同步！\n`;
+//   out += `战斗标记已开启，.st 修改的属性将实时生效。\n`;
+//   out += `已同步属性：\n`;
+//   out += `力量${snapshot['力量']} 体型${snapshot['体型']} 体质${snapshot['体质']} 敏捷${snapshot['敏捷']}\n`;
+//   out += `斗殴${snapshot['斗殴']} 闪避${snapshot['闪避']} 格斗${snapshot['格斗']}\n`;
+//   out += `HP ${snapshot['体力']}/${snapshot['体力上限']}  MP ${snapshot['魔力']}/${snapshot['魔力上限']}  SAN ${snapshot['理智']}`;
+//   seal.replyToSender(ctx, msg, out);
+//   return seal.ext.newCmdExecuteResult(true);
+// };
+//
 // ============================================================
 //  .bta end  — 战斗结束后完成同步
 //  Flushes combat HP, clears pending attacks, restores state.
@@ -1173,11 +1170,11 @@ cmdBtaStart.solve = (ctx, msg, cmdArgs) => {
 const cmdBtaEnd = seal.ext.newCmdItemInfo();
 cmdBtaEnd.name = 'bta end';
 cmdBtaEnd.help =
-  '.bta end // 战斗结束后完成属性同步\n' +
-  '将战斗HP写回人物卡，清除待处理攻击，关闭战斗标记。';
+  '.btaend / .bta end // 结束Python后端战斗\n' +
+  '后端确认成功后清除战斗连接，不回写历史本地HP。';
 cmdBtaEnd.solve = (ctx, msg, cmdArgs) => {
   const mctx = seal.getCtxProxyFirst(ctx, cmdArgs) || ctx;
-  const gid = mctx.group ? mctx.group.groupId : 'private';
+  const gid = getGid(ctx);
 
   // --- .setab 2 HTTP path: clean up backend battle instance ---
   const autoMode2 = getAutoMode(ctx);
@@ -1186,10 +1183,16 @@ cmdBtaEnd.solve = (ctx, msg, cmdArgs) => {
     pvpFetch(`/api/pvp/${battleId2}/end`, {
       player_id: mctx.player.userId,
     }).then(_result => {
+      if (_result.error) {
+        seal.replyToSender(ctx, msg, `[.setab 2] ${_result.message}`);
+        return;
+      }
       ext.storageSet(`pvp_battle_${gid}`, '');
       ext.storageSet(`pvp_human_${gid}`, '');
+      ext.storageSet(`pvp_pending_${gid}`, '');
       // Also do local cleanup
-      flushCombatHP(gid, mctx.player.userId, mctx);
+      // 后端角色以服务器为准，禁止用旧本地HP覆盖人物卡。
+      // flushCombatHP(gid, mctx.player.userId, mctx);
       const targetsKey = `pending_targets_${gid}`;
       ext.storageSet(targetsKey, '');
       ext.storageSet(`pending_atk_${gid}`, '');
@@ -1197,40 +1200,42 @@ cmdBtaEnd.solve = (ctx, msg, cmdArgs) => {
       ext.storageSet(snapKey, '');
       seal.vars.intSet(mctx, '$gCombatActive', 0);
       const pn = seal.format(mctx, '{$t玩家}');
-      seal.replyToSender(ctx, msg, `${pn} 的战斗已结束（后端战斗实例已清理），属性已同步回人物卡。`);
+      seal.replyToSender(ctx, msg, `${pn} 的后端战斗已结束（战斗实例已清理）。`);
     });
     return seal.ext.newCmdExecuteResult(true);
   }
 
-  // Flush combat HP back to character card
-  const groupId = gid;
-  flushCombatHP(groupId, mctx.player.userId, mctx);
-
-  // Clear all pending attacks for this group (per-user keys + tracking list)
-  const targetsKey = `pending_targets_${groupId}`;
-  const targetsRaw = ext.storageGet(targetsKey);
-  if (targetsRaw) {
-    try {
-      const tids = JSON.parse(targetsRaw);
-      for (const tid of tids) {
-        ext.storageSet(`pending_atk_${groupId}_${tid}`, '');
-      }
-    } catch (e) {}
-    ext.storageSet(targetsKey, '');
-  }
-  // Also clear old-format key for backward compat
-  ext.storageSet(`pending_atk_${groupId}`, '');
-
-  // Clear snapshot
-  const snapKey = `bta_snapshot_${mctx.player.userId}`;
-  ext.storageSet(snapKey, '');
-
-  // Mark combat as inactive
-  seal.vars.intSet(mctx, '$gCombatActive', 0);
-
-  const pn = seal.format(mctx, '{$t玩家}');
-  seal.replyToSender(ctx, msg, `${pn} 的战斗已结束，属性已同步回人物卡。`);
-  return seal.ext.newCmdExecuteResult(true);
+  return replyBackendBattleRequired(ctx, msg);
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+//   // Flush combat HP back to character card
+//   const groupId = gid;
+//   flushCombatHP(groupId, mctx.player.userId, mctx);
+//
+//   // Clear all pending attacks for this group (per-user keys + tracking list)
+//   const targetsKey = `pending_targets_${groupId}`;
+//   const targetsRaw = ext.storageGet(targetsKey);
+//   if (targetsRaw) {
+//     try {
+//       const tids = JSON.parse(targetsRaw);
+//       for (const tid of tids) {
+//         ext.storageSet(`pending_atk_${groupId}_${tid}`, '');
+//       }
+//     } catch (e) {}
+//     ext.storageSet(targetsKey, '');
+//   }
+//   // Also clear old-format key for backward compat
+//   ext.storageSet(`pending_atk_${groupId}`, '');
+//
+//   // Clear snapshot
+//   const snapKey = `bta_snapshot_${mctx.player.userId}`;
+//   ext.storageSet(snapKey, '');
+//
+//   // Mark combat as inactive
+//   seal.vars.intSet(mctx, '$gCombatActive', 0);
+//
+//   const pn = seal.format(mctx, '{$t玩家}');
+//   seal.replyToSender(ctx, msg, `${pn} 的战斗已结束，属性已同步回人物卡。`);
+//   return seal.ext.newCmdExecuteResult(true);
 };
 
 // ============================================================
@@ -1298,10 +1303,7 @@ function makeBtaCmd(baseName) {
     `n# 表示攻击次数（如 3# = 连击3次），可放在任意位置\n` +
     `支持多目标：@某某1 /a @某某2 /b（每个目标独立获得反应提示）\n` +
     `近战技能 → 等待目标 .e 反应（一次反应应对全部攻击）；远程技能 → 直接结算\n` +
-    `--- kp 指令 ---\n` +
-    `.bta setreaction <编号> d/c  // 设定怪物默认反应\n` +
-    `.bta new <模板名>  // 新建战斗模板\n.bta map [宽*高]  // 创建/查看地图\n` +
-    `.bta add <人物> <坐标>  // 放置人物\n.bta save / import <名>  // 保存/载入\n` +
+    `请先使用 .btast 或 .btastartfullai 开始Python后端战斗\n` +
     `.btab ...  // 奖励骰\n` +
     `.btap ...  // 惩罚骰\n` +
     `.btab2 ... // 2个奖励骰（以此类推）`;
@@ -1407,461 +1409,463 @@ function makeBtaCmd(baseName) {
       return seal.ext.newCmdExecuteResult(true);
     }
 
-    // ctx = 自身(攻击者), mctx = 对方(目标, 第一个@的人)
-    const mctx = seal.getCtxProxyFirst(ctx, cmdArgs);
-
-    if (cmdArgs.at.length === 0) {
-      seal.replyToSender(ctx, msg,
-        '错误：.bta 必须 @ 一个目标！\n' +
-        '格式：.bta <技能> [伤害骰] [贯穿] [致死] @目标');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    // Parse bonus/penalty suffix from command name
-    const cmdName = cmdArgs.command.toLowerCase();
-    let bpSuffix = '';
-    if (cmdName.startsWith('btab')) bpSuffix = 'b' + (cmdName.substring(4) || '');
-    else if (cmdName.startsWith('btap')) bpSuffix = 'p' + (cmdName.substring(4) || '');
-
-    // Parse positional arguments
-    let args = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
-
-    // --- Extract n# count from args (any position) ---
-    let atkCount = 1;
-    args = args.filter(a => {
-      const m = a.match(/^(\d+)#$/);
-      if (m) { atkCount = Math.max(1, Math.min(99, parseInt(m[1]))); return false; }
-      return true;
-    });
-
-    let skillName, skillValue, displaySkillName, effectiveSkill;
-    let weaponSuffix = '';
-    let globalSuffix = '';  // asa/asb global suffix mode
-    let damageDice = '';
-    let ai = 0;            // index into args for remaining params
-    let usedDiceAsSkill = false;
-
-    // --- Global suffix mode: .bta asa 斗殴 ...  → all lookups use suffix 'a' ---
-    if (args.length >= 1 && /^as[a-z]+$/i.test(args[0])) {
-      globalSuffix = args[0].slice(2).toLowerCase();
-      args.shift(); // remove the "asa" token from args
-    }
-
-    // --- Determine skill ---
-    if (args.length < 1) {
-      const best = getBestMeleeSkill(ctx);
-      skillName = best.name;
-      skillValue = best.value;
-      displaySkillName = best.name;
-      effectiveSkill = best.value;
-    }
-    else if (/^\d*d\d+/i.test(args[0]) &&
-             (args.length < 2 || !/\d*d\d+/i.test(args[1]))) {
-      damageDice = normalizeDice(args[0]);
-      const best = getBestMeleeSkill(ctx);
-      skillName = best.name;
-      skillValue = best.value;
-      displaySkillName = best.name;
-      effectiveSkill = best.value;
-      usedDiceAsSkill = true;
-    }
-    else {
-      skillName = args[0];
-      // Per-skill suffix (e.g. "斗殴a") takes precedence over global suffix
-      weaponSuffix = getWeaponSuffix(skillName) || globalSuffix;
-      const skillParsed = parseSkillValue(ctx, skillName);
-      skillValue = skillParsed.value;
-      displaySkillName = skillParsed.name;
-      if (!skillParsed.isRaw && skillValue <= 0) {
-        seal.replyToSender(ctx, msg, `警告：未找到技能【${skillName}】的值，将使用默认值50`);
-      }
-      effectiveSkill = skillParsed.isRaw ? skillValue : Math.max(skillValue, 1);
-    }
-
-    // Parse optional: damage_dice, penetration, lethality
-    ai = usedDiceAsSkill ? 1 : (args.length >= 1 ? 1 : 0);
-    let penetration = -1;
-    let lethality = -1;
-    let dmgAdvantage = false;
-    let dmgDisadvantage = false;
-
-    if (ai < args.length) {
-      let cand = args[ai];
-      if (!/^\/[a-c]$/.test(cand)) {
-        if (cand.endsWith('优势')) { dmgAdvantage = true; cand = cand.slice(0, -2); }
-        else if (cand.endsWith('劣势')) { dmgDisadvantage = true; cand = cand.slice(0, -2); }
-
-        if (/d/i.test(cand)) { damageDice = normalizeDice(cand); ai++; }
-        else if (/^\d+$/.test(cand)) {
-          // "0" and "1" could be pen/leth if damageDice already has a value
-          if ((cand === '0' || cand === '1') && ai+1 < args.length && /^[01]$/.test(args[ai+1])) {
-            // Let pen/leth parser consume it below
-          } else {
-            damageDice = cand; ai++;
-          }
-        }
-        else { damageDice = cand; ai++; }
-      }
-    }
-    if (ai < args.length && /^[01]$/.test(args[ai])) { penetration = parseInt(args[ai]); ai++; }
-    if (ai < args.length && /^[01]$/.test(args[ai])) { lethality = parseInt(args[ai]); ai++; }
-
-    // Parse a/b/c sub-target designations (one per @target)
-    let subTargets = [];
-    while (ai < args.length && /^\/[a-c]$/.test(args[ai])) {
-      subTargets.push(args[ai].slice(1)); ai++;
-    }
-    const firstSubTarget = subTargets.length > 0 ? subTargets[0] : '';
-
-    // Determine effective suffix for attribute lookups (per-skill > global)
-    const effSuffix = weaponSuffix || globalSuffix;
-
-    // Fill defaults from attacker's character card (ctx)
-    const dmgAttr = effSuffix ? `伤害值${effSuffix}` : '伤害值';
-    if (!damageDice || damageDice === '伤害值') {
-      let dmgStr = getStrAttr(ctx, dmgAttr);
-      if (!dmgStr && effSuffix) dmgStr = getStrAttr(ctx, '伤害值');
-      damageDice = dmgStr ? normalizeDice(dmgStr) : '1d4';
-    }
-    if (!/\d/.test(damageDice)) {
-      const lookedUp = getStrAttr(ctx, damageDice);
-      if (lookedUp && /\d/.test(lookedUp)) damageDice = normalizeDice(lookedUp);
-      else { const rolled = rollDice(ctx, damageDice); damageDice = rolled > 0 ? String(rolled) : '1d4'; }
-    }
-    damageDice = normalizeDice(damageDice);
-
-    // Resolve damage bonus (db): check str attr 'db' first, then fall back to 体格
-    let dbStr = getStrAttr(ctx, 'db');
-    if (!dbStr) {
-      const atkBuildV = seal.vars.intGet(ctx, '体格');
-      const atkBuild = (atkBuildV && atkBuildV[1]) ? atkBuildV[0] : 0;
-      dbStr = dbFromBuild(atkBuild);
-    }
-    damageDice = resolveDb(damageDice, dbStr);
-
-    const penAttr = effSuffix ? `伤害贯穿${effSuffix}` : '伤害贯穿';
-    if (penetration === -1) {
-      const pv = seal.vars.intGet(ctx, penAttr);
-      penetration = pv[1] ? (pv[0] ? 1 : 0) : 1;
-    }
-    const lethAttr = effSuffix ? `致死骰${effSuffix}` : '致死骰';
-    if (lethality === -1) {
-      const lv = seal.vars.intGet(ctx, lethAttr);
-      lethality = lv[1] ? (lv[0] ? 1 : 0) : 1;
-    }
-
-    // Roll attack(s) — one D100 per attack
-    const attackerName = seal.format(ctx, '{$t玩家}');
-    const targetName = seal.format(mctx, '{$t玩家}');
-    const groupId = getGid(ctx);
-    initCombatHP(groupId, ctx.player.userId, ctx, mctx.player.userId, mctx);
-
-    // --- Apply active buffs/debuffs to attacker's skill ---
-    const gid3 = groupId;
-    effectiveSkill = applyBuffSkillMod(gid3, ctx.player.userId, effectiveSkill, displaySkillName);
-
-    const atkResults = [];
-    // AUX 21/22: crit rate adjustment from buffs
-    const critAdj = getBuffCritAdjustment(gid3, ctx.player.userId);
-    // AUX 13/14: damage dice adv/dis from buffs
-    const dmgDiceAdvDis = getBuffDmgDiceAdvDis(gid3, ctx.player.userId);
-    if (dmgDiceAdvDis.hasAdv) dmgAdvantage = true;
-    if (dmgDiceAdvDis.hasDis) dmgDisadvantage = true;
-    for (let n = 0; n < atkCount; n++) {
-      // Check buffs for bonus/penalty dice (stacking, max ±3, bonus cancels penalty)
-      const buffs = getActiveBuffs(gid3, ctx.player.userId);
-      const effectiveBp = calcNetBp(buffs, bpSuffix || '', displaySkillName);
-      const rollInfo = rollD100(ctx, effectiveBp);
-      const roll = rollInfo.result;
-      const rank = successRank(roll, effectiveSkill, critAdj.pctRatio, critAdj.flat);
-      atkResults.push({ roll, rank, detail: rollInfo.detail });
-    }
-
-    // Build combined result line
-    let atkResultLine = `${attackerName}的【${displaySkillName}】`;
-    if (atkCount > 1) atkResultLine += ` ×${atkCount}`;
-    atkResultLine += ` 检定结果为：\n`;
-    for (let n = 0; n < atkCount; n++) {
-      const ar = atkResults[n];
-      const bpD = ar.detail ? `, ${ar.detail}` : '';
-      atkResultLine += `  #${n+1}: D100=${ar.roll}/${effectiveSkill}` +
-        (bpD ? ` (${ar.roll}[D100=${ar.roll}${bpD}])` : '') +
-        ` ${rankText(ctx, ar.rank)}\n`;
-    }
-
-    // Ranged: direct damage resolution per attack (no reaction possible)
-    if (isRangedSkill(displaySkillName)) {
-      let rangedOut = atkResultLine + `\n`;
-      rangedOut += `（远程攻击，目标无法闪避/反击，直接结算伤害）\n\n`;
-      let totalDmg = 0, hits = 0;
-      for (let n = 0; n < atkCount; n++) {
-        const ar = atkResults[n];
-        if (ar.rank <= 0) { rangedOut += `#${n+1} ${rankText(ctx, ar.rank)}，不命中\n`; continue; }
-        hits++;
-        const crit = ar.rank >= 4 ? '大成功' : '';
-        rangedOut += `#${n+1} 命中 ${rankText(ctx, ar.rank)}${crit ? ' '+crit : ''}\n`;
-        const dmgVal = calcDamageAndSyncCard(mctx, ctx, mctx.player.userId, ctx.player.userId, groupId,
-          ar.rank, ar.roll, damageDice, penetration, lethality,
-          dmgAdvantage, dmgDisadvantage);
-        totalDmg += dmgVal;
-      }
-      if (hits === 0) {
-        rangedOut += `\n全部落空！`;
-      } else {
-        const hpStore = getCombatHP(groupId);
-        rangedOut += `\n命中 ${hits}/${atkCount} 次，总伤害 ${totalDmg}`;
-        rangedOut += `\n${targetName}剩余HP: ${hpStore[mctx.player.userId]}`;
-      }
-      seal.replyToSender(ctx, msg, rangedOut);
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    // Melee: store pending attacks for each target (even fumbles — defender may counter)
-    const gid = getGid(ctx);
-
-    // --- Melee range check: attacker & target must be within 5x5 square ---
-    if (!isRangedSkill(displaySkillName)) {
-      const mapRawChk = ext.storageGet(`combat_map_${gid}`);
-      if (mapRawChk) {
-        try {
-          const mdChk = JSON.parse(mapRawChk);
-          if (mdChk.occupants) {
-            let atkCoord = '';
-            for (const [c, occ] of Object.entries(mdChk.occupants)) {
-              if (occ === ctx.player.userId || occ === attackerName) atkCoord = c;
-            }
-            if (atkCoord) {
-              // Check each target
-              const outOfRangeTargets = [];
-              for (let t = 0; t < cmdArgs.at.length; t++) {
-                const tctxCheck = t === 0 ? mctx : seal.getCtxProxyAtPos(ctx, cmdArgs, t);
-                if (!tctxCheck || !tctxCheck.player) continue;
-                const tNameCheck = seal.format(tctxCheck, '{$t玩家}');
-                let tgtCoord = '';
-                for (const [c, occ] of Object.entries(mdChk.occupants)) {
-                  if (occ === tctxCheck.player.userId || occ === tNameCheck) { tgtCoord = c; break; }
-                }
-                if (tgtCoord && !isInMeleeRange(atkCoord, tgtCoord)) {
-                  outOfRangeTargets.push(`${tNameCheck}(${tgtCoord})`);
-                }
-              }
-              if (outOfRangeTargets.length > 0) {
-                seal.replyToSender(ctx, msg,
-                  `近战攻击无法触及以下目标（近战范围：以自身为中心的5×5正方形）：\n` +
-                  `你的位置: ${atkCoord}\n` +
-                  outOfRangeTargets.map(t => `  ${t} — 超出范围`).join('\n'));
-                return seal.ext.newCmdExecuteResult(true);
-              }
-            }
-          }
-        } catch(e) {}
-      }
-    }
-
-    const restimV = seal.vars.intGet(ctx, '$gRestimMode');
-    const attackerRestimMode = restimV[1] ? restimV[0] : 0;
-    const basePending = {
-      attackerName, attackerUserId: ctx.player.userId,
-      skillName: displaySkillName, skillValue: effectiveSkill,
-      atkResults, atkCount,
-      damageDice, penetration, lethality,
-      bpSuffix, dmgAdvantage, dmgDisadvantage,
-      groupId: gid, atkResultLine,
-      attackerRestimMode: attackerRestimMode,
-      ts: Date.now()
-    };
-
-    // Check NPC preset reactions
-    const reKey = `bta_npc_reaction_${gid}`;
-    let npcReactions = {};
-    const reRaw = ext.storageGet(reKey);
-    if (reRaw) { try { npcReactions = JSON.parse(reRaw); } catch(e) {} }
-
-    // Build target list: iterate all @mentioned users from cmdArgs.at
-    const targets = [];
-    let autoResolveOut = '';
-    for (let t = 0; t < cmdArgs.at.length; t++) {
-      const tctx = t === 0 ? mctx : seal.getCtxProxyAtPos(ctx, cmdArgs, t);
-      if (!tctx || !tctx.player) continue;
-      const tName = seal.format(tctx, '{$t玩家}');
-      const tSub = t < subTargets.length ? subTargets[t] : '';
-      const tid = tctx.player.userId;
-      // Per-target pending key
-      const pKey = `pending_atk_${gid}_${tid}`;
-      initCombatHP(gid, ctx.player.userId, ctx, tid, tctx);
-      const pendingData = Object.assign({}, basePending, {
-        targetName: tName, targetUserId: tid, subTarget: tSub
-      });
-      ext.storageSet(pKey, JSON.stringify(pendingData));
-
-      // Check if NPC has preset reaction → auto-resolve
-      let npcReact = npcReactions[tName] || npcReactions[tid];
-      // Also check per-serial reaction count (Feature 3: .ec N# stored preferences)
-      if (!npcReact) {
-        const tBindRaw = ext.storageGet(`bta_bind_${gid}_${tid}`);
-        let tSerial = '';
-        if (tBindRaw) { try { tSerial = JSON.parse(tBindRaw).serial; } catch(e) {} }
-        if (tSerial) {
-          const rctKey = `bta_react_count_${gid}_${tSerial}`;
-          const rctRaw = ext.storageGet(rctKey);
-          if (rctRaw) {
-            try {
-              const rct = JSON.parse(rctRaw);
-              if (rct.remaining > 0) {
-                const autoType = rct.type === 'dodge' ? 'd' : rct.type === 'block' ? 'b' : 'c';
-                // Check if auto-reaction type is applicable to this attack
-                const canReact = getAttr(tctx, '可反应', 1);
-                const canDodge = getAttr(tctx, '闪避', 0) > 0;
-                const canCounter = getAttr(tctx, '可反击', 0) === 1;
-                const canBlock = getAttr(tctx, '可格挡', 0) === 1;
-                let isApplicable = true;
-                if (canReact === 0) isApplicable = false;
-                else if (autoType === 'c' && !canCounter) isApplicable = false;
-                else if (autoType === 'b' && !canBlock) isApplicable = false;
-                else if (autoType === 'd' && !canDodge) isApplicable = false;
-
-                if (!isApplicable) {
-                  // Preserve count, fall back to manual (or auto-retry if configured)
-                  const autoRetry = seal.ext.getIntConfig(ext, '自动反应不适用时重试');
-                  if (autoRetry) {
-                    // Auto-switch to first available type
-                    if (canDodge && rct.type !== 'dodge') npcReact = 'd';
-                    else if (canCounter && rct.type !== 'counter') npcReact = 'c';
-                    else if (canBlock && rct.type !== 'block') npcReact = 'b';
-                    else npcReact = 'd';
-                  } else {
-                    // Don't auto-resolve — let user manually react
-                    npcReact = null;
-                  }
-                } else {
-                  npcReact = autoType;
-                  // Decrement remaining count
-                  rct.remaining--;
-                  if (rct.remaining <= 0) {
-                    ext.storageSet(rctKey, '');
-                  } else {
-                    ext.storageSet(rctKey, JSON.stringify(rct));
-                  }
-                }
-              }
-            } catch(e) {}
-          }
-        }
-      }
-      if (npcReact) {
-        let autoResult = '';
-        // 检查是否所有攻击均失败且关闭了失败反应机制
-        const failedReactionOff = seal.ext.getIntConfig(ext, '失败攻击允许反应') === 0;
-        const allAttacksFailed = atkResults.every(ar => ar.rank <= 0);
-        if (failedReactionOff && allAttacksFailed) {
-          // 失败反应已关闭且所有攻击均失败，跳过反应
-          ext.storageSet(pKey, '');
-          autoResolveOut += `  ${tName} 攻击失败，无需反应。\n`;
-        } else {
-          // Simple auto-resolution: roll NPC's dodge/best melee
-          if (npcReact === 'd') {
-          const dodgeVal = getAttr(tctx, '闪避', 25);
-          const reactRoll = rollD100(tctx, '');
-          const reactRank = successRank(reactRoll.result, dodgeVal);
-          autoResult = `  ${tName} 自动闪避: D100=${reactRoll.result}/${dodgeVal} ${rankText(ctx, reactRank)}\n`;
-          // Simulate dodge effect on attack ranks
-          let anyHit = false;
-          for (const ar of atkResults) {
-            let effAtk = ar.rank;
-            if (reactRank > 1) effAtk -= (reactRank - 1);
-            if (reactRank === -2) effAtk += (effAtk === -1) ? 2 : 1;
-            effAtk = Math.max(-2, Math.min(4, effAtk));
-            if (effAtk > 0) {
-              anyHit = true;
-              calcDamageAndSyncCard(tctx, ctx, tid, ctx.player.userId, gid,
-                effAtk, ar.roll, damageDice, penetration, lethality, dmgAdvantage, dmgDisadvantage);
-            }
-          }
-          if (anyHit) {
-            const hpStore = getCombatHP(gid);
-            autoResult += `  命中！剩余HP: ${hpStore[tid]}\n`;
-          } else {
-            autoResult += '  闪避成功！\n';
-          }
-        } else if (npcReact === 'c') {
-          const best = getBestMeleeSkill(tctx);
-          const reactRoll = rollD100(tctx, '');
-          const reactRank = successRank(reactRoll.result, best.value);
-          autoResult = `  ${tName} 自动反击【${best.name}=${best.value}】: D100=${reactRoll.result}/${best.value} ${rankText(ctx, reactRank)}\n`;
-          // Simulate counter resolution
-          let anyCounterHit = false;
-          for (const ar of atkResults) {
-            let effAtk = ar.rank, effReact = reactRank;
-            if (reactRank === -2) effAtk += (effAtk === -1) ? 2 : 1;
-            if (effAtk === -2) effReact = Math.min(4, effReact + 1);
-            effAtk = Math.max(-2, Math.min(4, effAtk));
-            if (effReact > effAtk && effReact > 0) {
-              anyCounterHit = true;
-              calcDamageValue(ctx, ctx.player.userId, tid, gid,
-                effReact, reactRoll.result, '1d4', 1, 0, false, false);
-            } else if (effAtk > effReact && effAtk > 0) {
-              calcDamageAndSyncCard(tctx, ctx, tid, ctx.player.userId, gid,
-                effAtk, ar.roll, damageDice, penetration, lethality, dmgAdvantage, dmgDisadvantage);
-            }
-          }
-          if (anyCounterHit) {
-            const hpStore = getCombatHP(gid);
-            autoResult += `  反击命中！攻方剩余HP: ${hpStore[ctx.player.userId]}\n`;
-          } else {
-            autoResult += '  反击未生效\n';
-          }
-        }
-        // Clear pending for auto-resolved NPC
-        ext.storageSet(pKey, '');
-        autoResolveOut += autoResult;
-        }  // end else (failedReaction guard)
-      } else {
-        targets.push({ name: tName, subTarget: tSub, userId: tid });
-      }
-    }
-    // Store list of pending target userIds for cleanup
-    ext.storageSet(`pending_targets_${gid}`, JSON.stringify(targets.map(t => t.userId)));
-
-    // Output based on restim mode
-    const restimMode = attackerRestimMode;
-    const hasFumble = atkResults.some(a => a.rank === -2);
-    const fumbleNote = hasFumble ? '（攻击方有大失败！反击等级+1）\n' : '';
-
-    let reply = '';
-    if (restimMode === 0) {
-      reply += atkResultLine + '\n';
-    }
-    // Show auto-resolved NPC results
-    if (autoResolveOut) {
-      reply += '\n' + autoResolveOut;
-    }
-    // If no player targets remain, just output
-    if (targets.length === 0) {
-      reply += '\n（全部目标已自动结算）';
-      seal.replyToSender(ctx, msg, reply);
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    if (restimMode === 1) {
-      // Delayed: just prompt each target
-      const targetDescs = targets.map(t =>
-        `@${t.name}${t.subTarget ? '/' + t.subTarget : ''}`).join(' ');
-      reply = `${targetDescs} 请做出反应：\n` + fumbleNote +
-        `.e 闪避 / .e d\n` +
-        `.e 格挡 / .e b（需要可格挡能力）\n` +
-        `.e 反击 [技能名=最高近战] [伤害骰] [贯穿gc/ngc] [致死] / .e c [...]`;
-    } else {
-      // Immediate: show attack roll then prompt each target
-      reply = atkResultLine + `\n` + fumbleNote;
-      for (const t of targets) {
-        const subLabel = t.subTarget ? `${t.subTarget}的` : '';
-        reply += `@${t.name} 请输入${subLabel}反应：\n`;
-      }
-      reply += `.e 闪避 / .e d\n` +
-        `.e 反击 [技能名=最高近战] [伤害骰] [贯穿gc/ngc] [致死] / .e c [...]`;
-    }
-    seal.replyToSender(ctx, msg, reply);
-    return seal.ext.newCmdExecuteResult(true);
+    return replyBackendBattleRequired(ctx, msg);
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+//     // ctx = 自身(攻击者), mctx = 对方(目标, 第一个@的人)
+//     const mctx = seal.getCtxProxyFirst(ctx, cmdArgs);
+//
+//     if (cmdArgs.at.length === 0) {
+//       seal.replyToSender(ctx, msg,
+//         '错误：.bta 必须 @ 一个目标！\n' +
+//         '格式：.bta <技能> [伤害骰] [贯穿] [致死] @目标');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     // Parse bonus/penalty suffix from command name
+//     const cmdName = cmdArgs.command.toLowerCase();
+//     let bpSuffix = '';
+//     if (cmdName.startsWith('btab')) bpSuffix = 'b' + (cmdName.substring(4) || '');
+//     else if (cmdName.startsWith('btap')) bpSuffix = 'p' + (cmdName.substring(4) || '');
+//
+//     // Parse positional arguments
+//     let args = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
+//
+//     // --- Extract n# count from args (any position) ---
+//     let atkCount = 1;
+//     args = args.filter(a => {
+//       const m = a.match(/^(\d+)#$/);
+//       if (m) { atkCount = Math.max(1, Math.min(99, parseInt(m[1]))); return false; }
+//       return true;
+//     });
+//
+//     let skillName, skillValue, displaySkillName, effectiveSkill;
+//     let weaponSuffix = '';
+//     let globalSuffix = '';  // asa/asb global suffix mode
+//     let damageDice = '';
+//     let ai = 0;            // index into args for remaining params
+//     let usedDiceAsSkill = false;
+//
+//     // --- Global suffix mode: .bta asa 斗殴 ...  → all lookups use suffix 'a' ---
+//     if (args.length >= 1 && /^as[a-z]+$/i.test(args[0])) {
+//       globalSuffix = args[0].slice(2).toLowerCase();
+//       args.shift(); // remove the "asa" token from args
+//     }
+//
+//     // --- Determine skill ---
+//     if (args.length < 1) {
+//       const best = getBestMeleeSkill(ctx);
+//       skillName = best.name;
+//       skillValue = best.value;
+//       displaySkillName = best.name;
+//       effectiveSkill = best.value;
+//     }
+//     else if (/^\d*d\d+/i.test(args[0]) &&
+//              (args.length < 2 || !/\d*d\d+/i.test(args[1]))) {
+//       damageDice = normalizeDice(args[0]);
+//       const best = getBestMeleeSkill(ctx);
+//       skillName = best.name;
+//       skillValue = best.value;
+//       displaySkillName = best.name;
+//       effectiveSkill = best.value;
+//       usedDiceAsSkill = true;
+//     }
+//     else {
+//       skillName = args[0];
+//       // Per-skill suffix (e.g. "斗殴a") takes precedence over global suffix
+//       weaponSuffix = getWeaponSuffix(skillName) || globalSuffix;
+//       const skillParsed = parseSkillValue(ctx, skillName);
+//       skillValue = skillParsed.value;
+//       displaySkillName = skillParsed.name;
+//       if (!skillParsed.isRaw && skillValue <= 0) {
+//         seal.replyToSender(ctx, msg, `警告：未找到技能【${skillName}】的值，将使用默认值50`);
+//       }
+//       effectiveSkill = skillParsed.isRaw ? skillValue : Math.max(skillValue, 1);
+//     }
+//
+//     // Parse optional: damage_dice, penetration, lethality
+//     ai = usedDiceAsSkill ? 1 : (args.length >= 1 ? 1 : 0);
+//     let penetration = -1;
+//     let lethality = -1;
+//     let dmgAdvantage = false;
+//     let dmgDisadvantage = false;
+//
+//     if (ai < args.length) {
+//       let cand = args[ai];
+//       if (!/^\/[a-c]$/.test(cand)) {
+//         if (cand.endsWith('优势')) { dmgAdvantage = true; cand = cand.slice(0, -2); }
+//         else if (cand.endsWith('劣势')) { dmgDisadvantage = true; cand = cand.slice(0, -2); }
+//
+//         if (/d/i.test(cand)) { damageDice = normalizeDice(cand); ai++; }
+//         else if (/^\d+$/.test(cand)) {
+//           // "0" and "1" could be pen/leth if damageDice already has a value
+//           if ((cand === '0' || cand === '1') && ai+1 < args.length && /^[01]$/.test(args[ai+1])) {
+//             // Let pen/leth parser consume it below
+//           } else {
+//             damageDice = cand; ai++;
+//           }
+//         }
+//         else { damageDice = cand; ai++; }
+//       }
+//     }
+//     if (ai < args.length && /^[01]$/.test(args[ai])) { penetration = parseInt(args[ai]); ai++; }
+//     if (ai < args.length && /^[01]$/.test(args[ai])) { lethality = parseInt(args[ai]); ai++; }
+//
+//     // Parse a/b/c sub-target designations (one per @target)
+//     let subTargets = [];
+//     while (ai < args.length && /^\/[a-c]$/.test(args[ai])) {
+//       subTargets.push(args[ai].slice(1)); ai++;
+//     }
+//     const firstSubTarget = subTargets.length > 0 ? subTargets[0] : '';
+//
+//     // Determine effective suffix for attribute lookups (per-skill > global)
+//     const effSuffix = weaponSuffix || globalSuffix;
+//
+//     // Fill defaults from attacker's character card (ctx)
+//     const dmgAttr = effSuffix ? `伤害值${effSuffix}` : '伤害值';
+//     if (!damageDice || damageDice === '伤害值') {
+//       let dmgStr = getStrAttr(ctx, dmgAttr);
+//       if (!dmgStr && effSuffix) dmgStr = getStrAttr(ctx, '伤害值');
+//       damageDice = dmgStr ? normalizeDice(dmgStr) : '1d4';
+//     }
+//     if (!/\d/.test(damageDice)) {
+//       const lookedUp = getStrAttr(ctx, damageDice);
+//       if (lookedUp && /\d/.test(lookedUp)) damageDice = normalizeDice(lookedUp);
+//       else { const rolled = rollDice(ctx, damageDice); damageDice = rolled > 0 ? String(rolled) : '1d4'; }
+//     }
+//     damageDice = normalizeDice(damageDice);
+//
+//     // Resolve damage bonus (db): check str attr 'db' first, then fall back to 体格
+//     let dbStr = getStrAttr(ctx, 'db');
+//     if (!dbStr) {
+//       const atkBuildV = seal.vars.intGet(ctx, '体格');
+//       const atkBuild = (atkBuildV && atkBuildV[1]) ? atkBuildV[0] : 0;
+//       dbStr = dbFromBuild(atkBuild);
+//     }
+//     damageDice = resolveDb(damageDice, dbStr);
+//
+//     const penAttr = effSuffix ? `伤害贯穿${effSuffix}` : '伤害贯穿';
+//     if (penetration === -1) {
+//       const pv = seal.vars.intGet(ctx, penAttr);
+//       penetration = pv[1] ? (pv[0] ? 1 : 0) : 1;
+//     }
+//     const lethAttr = effSuffix ? `致死骰${effSuffix}` : '致死骰';
+//     if (lethality === -1) {
+//       const lv = seal.vars.intGet(ctx, lethAttr);
+//       lethality = lv[1] ? (lv[0] ? 1 : 0) : 1;
+//     }
+//
+//     // Roll attack(s) — one D100 per attack
+//     const attackerName = seal.format(ctx, '{$t玩家}');
+//     const targetName = seal.format(mctx, '{$t玩家}');
+//     const groupId = getGid(ctx);
+//     initCombatHP(groupId, ctx.player.userId, ctx, mctx.player.userId, mctx);
+//
+//     // --- Apply active buffs/debuffs to attacker's skill ---
+//     const gid3 = groupId;
+//     effectiveSkill = applyBuffSkillMod(gid3, ctx.player.userId, effectiveSkill, displaySkillName);
+//
+//     const atkResults = [];
+//     // AUX 21/22: crit rate adjustment from buffs
+//     const critAdj = getBuffCritAdjustment(gid3, ctx.player.userId);
+//     // AUX 13/14: damage dice adv/dis from buffs
+//     const dmgDiceAdvDis = getBuffDmgDiceAdvDis(gid3, ctx.player.userId);
+//     if (dmgDiceAdvDis.hasAdv) dmgAdvantage = true;
+//     if (dmgDiceAdvDis.hasDis) dmgDisadvantage = true;
+//     for (let n = 0; n < atkCount; n++) {
+//       // Check buffs for bonus/penalty dice (stacking, max ±3, bonus cancels penalty)
+//       const buffs = getActiveBuffs(gid3, ctx.player.userId);
+//       const effectiveBp = calcNetBp(buffs, bpSuffix || '', displaySkillName);
+//       const rollInfo = rollD100(ctx, effectiveBp);
+//       const roll = rollInfo.result;
+//       const rank = successRank(roll, effectiveSkill, critAdj.pctRatio, critAdj.flat);
+//       atkResults.push({ roll, rank, detail: rollInfo.detail });
+//     }
+//
+//     // Build combined result line
+//     let atkResultLine = `${attackerName}的【${displaySkillName}】`;
+//     if (atkCount > 1) atkResultLine += ` ×${atkCount}`;
+//     atkResultLine += ` 检定结果为：\n`;
+//     for (let n = 0; n < atkCount; n++) {
+//       const ar = atkResults[n];
+//       const bpD = ar.detail ? `, ${ar.detail}` : '';
+//       atkResultLine += `  #${n+1}: D100=${ar.roll}/${effectiveSkill}` +
+//         (bpD ? ` (${ar.roll}[D100=${ar.roll}${bpD}])` : '') +
+//         ` ${rankText(ctx, ar.rank)}\n`;
+//     }
+//
+//     // Ranged: direct damage resolution per attack (no reaction possible)
+//     if (isRangedSkill(displaySkillName)) {
+//       let rangedOut = atkResultLine + `\n`;
+//       rangedOut += `（远程攻击，目标无法闪避/反击，直接结算伤害）\n\n`;
+//       let totalDmg = 0, hits = 0;
+//       for (let n = 0; n < atkCount; n++) {
+//         const ar = atkResults[n];
+//         if (ar.rank <= 0) { rangedOut += `#${n+1} ${rankText(ctx, ar.rank)}，不命中\n`; continue; }
+//         hits++;
+//         const crit = ar.rank >= 4 ? '大成功' : '';
+//         rangedOut += `#${n+1} 命中 ${rankText(ctx, ar.rank)}${crit ? ' '+crit : ''}\n`;
+//         const dmgVal = calcDamageAndSyncCard(mctx, ctx, mctx.player.userId, ctx.player.userId, groupId,
+//           ar.rank, ar.roll, damageDice, penetration, lethality,
+//           dmgAdvantage, dmgDisadvantage);
+//         totalDmg += dmgVal;
+//       }
+//       if (hits === 0) {
+//         rangedOut += `\n全部落空！`;
+//       } else {
+//         const hpStore = getCombatHP(groupId);
+//         rangedOut += `\n命中 ${hits}/${atkCount} 次，总伤害 ${totalDmg}`;
+//         rangedOut += `\n${targetName}剩余HP: ${hpStore[mctx.player.userId]}`;
+//       }
+//       seal.replyToSender(ctx, msg, rangedOut);
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     // Melee: store pending attacks for each target (even fumbles — defender may counter)
+//     const gid = getGid(ctx);
+//
+//     // --- Melee range check: attacker & target must be within 5x5 square ---
+//     if (!isRangedSkill(displaySkillName)) {
+//       const mapRawChk = ext.storageGet(`combat_map_${gid}`);
+//       if (mapRawChk) {
+//         try {
+//           const mdChk = JSON.parse(mapRawChk);
+//           if (mdChk.occupants) {
+//             let atkCoord = '';
+//             for (const [c, occ] of Object.entries(mdChk.occupants)) {
+//               if (occ === ctx.player.userId || occ === attackerName) atkCoord = c;
+//             }
+//             if (atkCoord) {
+//               // Check each target
+//               const outOfRangeTargets = [];
+//               for (let t = 0; t < cmdArgs.at.length; t++) {
+//                 const tctxCheck = t === 0 ? mctx : seal.getCtxProxyAtPos(ctx, cmdArgs, t);
+//                 if (!tctxCheck || !tctxCheck.player) continue;
+//                 const tNameCheck = seal.format(tctxCheck, '{$t玩家}');
+//                 let tgtCoord = '';
+//                 for (const [c, occ] of Object.entries(mdChk.occupants)) {
+//                   if (occ === tctxCheck.player.userId || occ === tNameCheck) { tgtCoord = c; break; }
+//                 }
+//                 if (tgtCoord && !isInMeleeRange(atkCoord, tgtCoord)) {
+//                   outOfRangeTargets.push(`${tNameCheck}(${tgtCoord})`);
+//                 }
+//               }
+//               if (outOfRangeTargets.length > 0) {
+//                 seal.replyToSender(ctx, msg,
+//                   `近战攻击无法触及以下目标（近战范围：以自身为中心的5×5正方形）：\n` +
+//                   `你的位置: ${atkCoord}\n` +
+//                   outOfRangeTargets.map(t => `  ${t} — 超出范围`).join('\n'));
+//                 return seal.ext.newCmdExecuteResult(true);
+//               }
+//             }
+//           }
+//         } catch(e) {}
+//       }
+//     }
+//
+//     const restimV = seal.vars.intGet(ctx, '$gRestimMode');
+//     const attackerRestimMode = restimV[1] ? restimV[0] : 0;
+//     const basePending = {
+//       attackerName, attackerUserId: ctx.player.userId,
+//       skillName: displaySkillName, skillValue: effectiveSkill,
+//       atkResults, atkCount,
+//       damageDice, penetration, lethality,
+//       bpSuffix, dmgAdvantage, dmgDisadvantage,
+//       groupId: gid, atkResultLine,
+//       attackerRestimMode: attackerRestimMode,
+//       ts: Date.now()
+//     };
+//
+//     // Check NPC preset reactions
+//     const reKey = `bta_npc_reaction_${gid}`;
+//     let npcReactions = {};
+//     const reRaw = ext.storageGet(reKey);
+//     if (reRaw) { try { npcReactions = JSON.parse(reRaw); } catch(e) {} }
+//
+//     // Build target list: iterate all @mentioned users from cmdArgs.at
+//     const targets = [];
+//     let autoResolveOut = '';
+//     for (let t = 0; t < cmdArgs.at.length; t++) {
+//       const tctx = t === 0 ? mctx : seal.getCtxProxyAtPos(ctx, cmdArgs, t);
+//       if (!tctx || !tctx.player) continue;
+//       const tName = seal.format(tctx, '{$t玩家}');
+//       const tSub = t < subTargets.length ? subTargets[t] : '';
+//       const tid = tctx.player.userId;
+//       // Per-target pending key
+//       const pKey = `pending_atk_${gid}_${tid}`;
+//       initCombatHP(gid, ctx.player.userId, ctx, tid, tctx);
+//       const pendingData = Object.assign({}, basePending, {
+//         targetName: tName, targetUserId: tid, subTarget: tSub
+//       });
+//       ext.storageSet(pKey, JSON.stringify(pendingData));
+//
+//       // Check if NPC has preset reaction → auto-resolve
+//       let npcReact = npcReactions[tName] || npcReactions[tid];
+//       // Also check per-serial reaction count (Feature 3: .ec N# stored preferences)
+//       if (!npcReact) {
+//         const tBindRaw = ext.storageGet(`bta_bind_${gid}_${tid}`);
+//         let tSerial = '';
+//         if (tBindRaw) { try { tSerial = JSON.parse(tBindRaw).serial; } catch(e) {} }
+//         if (tSerial) {
+//           const rctKey = `bta_react_count_${gid}_${tSerial}`;
+//           const rctRaw = ext.storageGet(rctKey);
+//           if (rctRaw) {
+//             try {
+//               const rct = JSON.parse(rctRaw);
+//               if (rct.remaining > 0) {
+//                 const autoType = rct.type === 'dodge' ? 'd' : rct.type === 'block' ? 'b' : 'c';
+//                 // Check if auto-reaction type is applicable to this attack
+//                 const canReact = getAttr(tctx, '可反应', 1);
+//                 const canDodge = getAttr(tctx, '闪避', 0) > 0;
+//                 const canCounter = getAttr(tctx, '可反击', 0) === 1;
+//                 const canBlock = getAttr(tctx, '可格挡', 0) === 1;
+//                 let isApplicable = true;
+//                 if (canReact === 0) isApplicable = false;
+//                 else if (autoType === 'c' && !canCounter) isApplicable = false;
+//                 else if (autoType === 'b' && !canBlock) isApplicable = false;
+//                 else if (autoType === 'd' && !canDodge) isApplicable = false;
+//
+//                 if (!isApplicable) {
+//                   // Preserve count, fall back to manual (or auto-retry if configured)
+//                   const autoRetry = seal.ext.getIntConfig(ext, '自动反应不适用时重试');
+//                   if (autoRetry) {
+//                     // Auto-switch to first available type
+//                     if (canDodge && rct.type !== 'dodge') npcReact = 'd';
+//                     else if (canCounter && rct.type !== 'counter') npcReact = 'c';
+//                     else if (canBlock && rct.type !== 'block') npcReact = 'b';
+//                     else npcReact = 'd';
+//                   } else {
+//                     // Don't auto-resolve — let user manually react
+//                     npcReact = null;
+//                   }
+//                 } else {
+//                   npcReact = autoType;
+//                   // Decrement remaining count
+//                   rct.remaining--;
+//                   if (rct.remaining <= 0) {
+//                     ext.storageSet(rctKey, '');
+//                   } else {
+//                     ext.storageSet(rctKey, JSON.stringify(rct));
+//                   }
+//                 }
+//               }
+//             } catch(e) {}
+//           }
+//         }
+//       }
+//       if (npcReact) {
+//         let autoResult = '';
+//         // 检查是否所有攻击均失败且关闭了失败反应机制
+//         const failedReactionOff = seal.ext.getIntConfig(ext, '失败攻击允许反应') === 0;
+//         const allAttacksFailed = atkResults.every(ar => ar.rank <= 0);
+//         if (failedReactionOff && allAttacksFailed) {
+//           // 失败反应已关闭且所有攻击均失败，跳过反应
+//           ext.storageSet(pKey, '');
+//           autoResolveOut += `  ${tName} 攻击失败，无需反应。\n`;
+//         } else {
+//           // Simple auto-resolution: roll NPC's dodge/best melee
+//           if (npcReact === 'd') {
+//           const dodgeVal = getAttr(tctx, '闪避', 25);
+//           const reactRoll = rollD100(tctx, '');
+//           const reactRank = successRank(reactRoll.result, dodgeVal);
+//           autoResult = `  ${tName} 自动闪避: D100=${reactRoll.result}/${dodgeVal} ${rankText(ctx, reactRank)}\n`;
+//           // Simulate dodge effect on attack ranks
+//           let anyHit = false;
+//           for (const ar of atkResults) {
+//             let effAtk = ar.rank;
+//             if (reactRank > 1) effAtk -= (reactRank - 1);
+//             if (reactRank === -2) effAtk += (effAtk === -1) ? 2 : 1;
+//             effAtk = Math.max(-2, Math.min(4, effAtk));
+//             if (effAtk > 0) {
+//               anyHit = true;
+//               calcDamageAndSyncCard(tctx, ctx, tid, ctx.player.userId, gid,
+//                 effAtk, ar.roll, damageDice, penetration, lethality, dmgAdvantage, dmgDisadvantage);
+//             }
+//           }
+//           if (anyHit) {
+//             const hpStore = getCombatHP(gid);
+//             autoResult += `  命中！剩余HP: ${hpStore[tid]}\n`;
+//           } else {
+//             autoResult += '  闪避成功！\n';
+//           }
+//         } else if (npcReact === 'c') {
+//           const best = getBestMeleeSkill(tctx);
+//           const reactRoll = rollD100(tctx, '');
+//           const reactRank = successRank(reactRoll.result, best.value);
+//           autoResult = `  ${tName} 自动反击【${best.name}=${best.value}】: D100=${reactRoll.result}/${best.value} ${rankText(ctx, reactRank)}\n`;
+//           // Simulate counter resolution
+//           let anyCounterHit = false;
+//           for (const ar of atkResults) {
+//             let effAtk = ar.rank, effReact = reactRank;
+//             if (reactRank === -2) effAtk += (effAtk === -1) ? 2 : 1;
+//             if (effAtk === -2) effReact = Math.min(4, effReact + 1);
+//             effAtk = Math.max(-2, Math.min(4, effAtk));
+//             if (effReact > effAtk && effReact > 0) {
+//               anyCounterHit = true;
+//               calcDamageValue(ctx, ctx.player.userId, tid, gid,
+//                 effReact, reactRoll.result, '1d4', 1, 0, false, false);
+//             } else if (effAtk > effReact && effAtk > 0) {
+//               calcDamageAndSyncCard(tctx, ctx, tid, ctx.player.userId, gid,
+//                 effAtk, ar.roll, damageDice, penetration, lethality, dmgAdvantage, dmgDisadvantage);
+//             }
+//           }
+//           if (anyCounterHit) {
+//             const hpStore = getCombatHP(gid);
+//             autoResult += `  反击命中！攻方剩余HP: ${hpStore[ctx.player.userId]}\n`;
+//           } else {
+//             autoResult += '  反击未生效\n';
+//           }
+//         }
+//         // Clear pending for auto-resolved NPC
+//         ext.storageSet(pKey, '');
+//         autoResolveOut += autoResult;
+//         }  // end else (failedReaction guard)
+//       } else {
+//         targets.push({ name: tName, subTarget: tSub, userId: tid });
+//       }
+//     }
+//     // Store list of pending target userIds for cleanup
+//     ext.storageSet(`pending_targets_${gid}`, JSON.stringify(targets.map(t => t.userId)));
+//
+//     // Output based on restim mode
+//     const restimMode = attackerRestimMode;
+//     const hasFumble = atkResults.some(a => a.rank === -2);
+//     const fumbleNote = hasFumble ? '（攻击方有大失败！反击等级+1）\n' : '';
+//
+//     let reply = '';
+//     if (restimMode === 0) {
+//       reply += atkResultLine + '\n';
+//     }
+//     // Show auto-resolved NPC results
+//     if (autoResolveOut) {
+//       reply += '\n' + autoResolveOut;
+//     }
+//     // If no player targets remain, just output
+//     if (targets.length === 0) {
+//       reply += '\n（全部目标已自动结算）';
+//       seal.replyToSender(ctx, msg, reply);
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     if (restimMode === 1) {
+//       // Delayed: just prompt each target
+//       const targetDescs = targets.map(t =>
+//         `@${t.name}${t.subTarget ? '/' + t.subTarget : ''}`).join(' ');
+//       reply = `${targetDescs} 请做出反应：\n` + fumbleNote +
+//         `.e 闪避 / .e d\n` +
+//         `.e 格挡 / .e b（需要可格挡能力）\n` +
+//         `.e 反击 [技能名=最高近战] [伤害骰] [贯穿gc/ngc] [致死] / .e c [...]`;
+//     } else {
+//       // Immediate: show attack roll then prompt each target
+//       reply = atkResultLine + `\n` + fumbleNote;
+//       for (const t of targets) {
+//         const subLabel = t.subTarget ? `${t.subTarget}的` : '';
+//         reply += `@${t.name} 请输入${subLabel}反应：\n`;
+//       }
+//       reply += `.e 闪避 / .e d\n` +
+//         `.e 反击 [技能名=最高近战] [伤害骰] [贯穿gc/ngc] [致死] / .e c [...]`;
+//     }
+//     seal.replyToSender(ctx, msg, reply);
+//     return seal.ext.newCmdExecuteResult(true);
   };
   return cmd;
 }
@@ -2119,367 +2123,369 @@ function makeECmd(baseName) {
       return seal.ext.newCmdExecuteResult(true);
     }
 
-    // Load pending attack — keyed by group + target user (multi-target support)
-    let pendingKey = `pending_atk_${gid}_${ctx.player.userId}`;
-    let raw = ext.storageGet(pendingKey);
-    let pending = null;
-    // Fallback: try old-style key for backward compat
-    if (!raw) {
-      const oldKey = `pending_atk_${gid}`;
-      const oldRaw = ext.storageGet(oldKey);
-      if (oldRaw) {
-        try { pending = JSON.parse(oldRaw); } catch (e) {}
-        ext.storageSet(oldKey, ''); // clear old key
-        if (pending && pending.targetUserId && ctx.player.userId !== pending.targetUserId) {
-          seal.replyToSender(ctx, msg, `该攻击的目标是 ${pending.targetName}，不是你！`);
-          return seal.ext.newCmdExecuteResult(true);
-        }
-      }
-    }
-    // If not found, also try spell pending (法术伤害可反应)
-    if (!raw && !pending) {
-      const spellKey = `pending_spell_${gid}_${ctx.player.userId}`;
-      const spellRaw = ext.storageGet(spellKey);
-      if (spellRaw) {
-        raw = spellRaw; pendingKey = spellKey;
-      }
-    }
-    if (!raw && !pending) {
-      seal.replyToSender(ctx, msg, '当前没有待处理的攻击！请先由攻击方使用 .bta 发起攻击。');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-    if (raw) {
-      try { pending = JSON.parse(raw); } catch (e) {
-        seal.replyToSender(ctx, msg, '待处理攻击数据损坏，请重新 .bta。');
-        ext.storageSet(pendingKey, '');
-        return seal.ext.newCmdExecuteResult(true);
-      }
-    }
-
-    // Identity check: only the targeted player can respond
-    if (pending && pending.targetUserId && ctx.player.userId !== pending.targetUserId) {
-      seal.replyToSender(ctx, msg, `该攻击的目标是 ${pending.targetName}，不是你！`);
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    // Parse bonus/penalty
-    const cmdName = cmdArgs.command.toLowerCase();
-    let bpSuffix = '';
-    if (cmdName.startsWith('eb')) bpSuffix = 'b' + (cmdName.substring(2) || '');
-    else if (cmdName.startsWith('ep')) bpSuffix = 'p' + (cmdName.substring(2) || '');
-
-    // Parse reaction type
-    let args = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
-    // --- Extract n# count suffix (e.g. .ec 3# or .ec3#) ---
-    let reactCount = 1;
-    args = args.filter(a => {
-      const m = a.match(/^(\d+)#$/);
-      if (m) { reactCount = Math.max(1, Math.min(99, parseInt(m[1]))); return false; }
-      return true;
-    });
-    if (args.length < 1) {
-      seal.replyToSender(ctx, msg, '请指定反应类型：\n.e 闪避 或 .e d\n.e 格挡 或 .e b\n.e 反击 [技能名] 或 .e c [技能名]');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    const reactType = args[0];
-    const isDodge = reactType === '闪避' || reactType === 'd' || reactType === '闪' || reactType === 'dodge';
-    const isBlock = reactType === '格挡' || reactType === 'block' || reactType === 'b' || reactType === '盾';
-    const isCounter = reactType === '反击' || reactType === 'c' || reactType === 'counter' || reactType === '反';
-    // .e s<序号> — 反应技能（法术时机=4）
-    const skillMatch = /^s(\d+)$/i.test(reactType);
-    const isReactionSkill = skillMatch;
-
-    if (!isDodge && !isCounter && !isBlock && !isReactionSkill) {
-      seal.replyToSender(ctx, msg, '不支持的反应类型。请使用：闪避/d、格挡/b、反击/c、或 .e s<序号>（反应技能）');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    // Check 可格挡 for block reactions
-    if (isBlock) {
-      const canBlock = getAttr(defCtx, '可格挡', 0);
-      if (!canBlock) {
-        seal.replyToSender(ctx, msg, '你的角色卡不具备格挡能力（可格挡=0），无法使用格挡反应！');
-        return seal.ext.newCmdExecuteResult(true);
-      }
-    }
-
-    // Check 可反应 attribute on defender's card
-    const canReact = getAttr(defCtx, '可反应', 1);
-    if (!canReact) {
-      seal.replyToSender(ctx, msg, '你的角色卡设置了不可反应（可反应=0），无法执行闪避/格挡/反击！');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    // --- Suffix detection for .e ---
-    // .e 闪避a  /  .e d a  /  .e 反击a  /  .e c 技能a
-    let reactSuffix = '';
-    if (/[ab]$/.test(reactType) && reactType.length > 1) {
-      reactSuffix = reactType.slice(-1);
-    }
-    let argIdx = 1;
-    // Check if next arg is a single suffix letter
-    if (!reactSuffix && argIdx < args.length && /^[a-c]$/.test(args[argIdx])) {
-      reactSuffix = args[argIdx]; argIdx++;
-    }
-
-    // Gather reaction parameters
-    let reactSkillName, reactSkillValue;
-    let reactDmgDice = '';
-    let reactPen = pending.penetration;
-    let reactLeth = pending.lethality;
-
-    if (isDodge) {
-      reactSkillName = '闪避' + reactSuffix;
-      reactSkillValue = getAttr(defCtx, reactSkillName);
-      if (reactSkillValue <= 0 && reactSuffix) {
-        // Fallback to unsuffixed 闪避
-        reactSkillValue = getAttr(defCtx, '闪避');
-      }
-      if (reactSkillValue <= 0) {
-        const dex = getAttr(defCtx, '敏捷', 50);
-        reactSkillValue = Math.floor(dex / 2);
-        if (reactSkillValue <= 0) reactSkillValue = 25;
-      }
-    } else if (isCounter) {
-      // Counter-attack: default to highest-value melee combat skill
-      // Apply suffix to default skill lookup
-      let best = getBestMeleeSkill(defCtx);
-      if (reactSuffix) {
-        // Try suffixed version of best skill first
-        const suffixedName = best.name + reactSuffix;
-        const sv = getAttr(defCtx, suffixedName);
-        if (sv > 0) { best = { name: suffixedName, value: sv }; }
-      }
-      reactSkillName = best.name;
-      reactSkillValue = best.value;
-
-      if (argIdx < args.length) {
-        const cand = args[argIdx];
-        // Skip pen/leth keywords (pure numbers handled below)
-        const isPenKW = (cand === '贯穿' || cand === '非贯穿' || cand === 'gc' || cand === 'ngc');
-
-        // Pure number → raw skill value (e.g. ".e c 70")
-        if (/^\d+$/.test(cand)) {
-          reactSkillName = cand;
-          reactSkillValue = parseInt(cand);
-          argIdx++;
-        }
-        // Contains 'd' → damage dice (e.g. ".e c 3d6"), keep best melee as skill
-        else if (/d/i.test(cand)) {
-          // skill stays as best melee; damage parsed below
-        }
-        // Non-numeric word that isn't a pen keyword → skill name
-        else if (!isPenKW) {
-          argIdx++;
-          // Use parseSkillValue to handle skill+N / skill-N / plain skill
-          const p = parseSkillValue(defCtx, cand);
-          reactSkillName = p.name + reactSuffix;
-          reactSkillValue = Math.max(p.value, p.isRaw ? p.value : 50);
-          // If suffixed version exists on card, use it
-          if (reactSuffix) {
-            const sv2 = getAttr(defCtx, reactSkillName);
-            if (sv2 > 0) reactSkillValue = sv2;
-          }
-        }
-      }
-
-      // Damage dice for counter — only dice expressions (containing 'd')
-      if (argIdx < args.length && /d/i.test(args[argIdx])) {
-        reactDmgDice = normalizeDice(args[argIdx]); argIdx++;
-      }
-      // Default: defender's own 伤害值 (with suffix if applicable)
-      if (!reactDmgDice) {
-        reactDmgDice = reactSuffix ? getStrAttr(defCtx, `伤害值${reactSuffix}`) : '';
-        if (!reactDmgDice && reactSuffix) reactDmgDice = getStrAttr(defCtx, '伤害值');
-      }
-      if (!reactDmgDice) reactDmgDice = pending.damageDice;
-      reactDmgDice = normalizeDice(reactDmgDice);
-
-      // Resolve damage bonus (db): check str attr 'db' first, then fall back to 体格
-      let dbStr = getStrAttr(defCtx, 'db');
-      if (!dbStr) {
-        const defBuildV = seal.vars.intGet(defCtx, '体格');
-        const defBuild = (defBuildV && defBuildV[1]) ? defBuildV[0] : 0;
-        dbStr = dbFromBuild(defBuild);
-      }
-      reactDmgDice = resolveDb(reactDmgDice, dbStr);
-
-      // Penetration
-      if (argIdx < args.length) {
-        const pa = args[argIdx];
-        if (pa === '贯穿' || pa === 'gc') { reactPen = 1; argIdx++; }
-        else if (pa === '非贯穿' || pa === 'ngc') { reactPen = 0; argIdx++; }
-        else if (pa === '0') { reactPen = 0; argIdx++; }
-        else if (pa === '1') { reactPen = 1; argIdx++; }
-      }
-      if (argIdx < args.length && /^[01]$/.test(args[argIdx])) { reactLeth = parseInt(args[argIdx]); }
-    } else if (isReactionSkill) {
-      // Reaction skill (.e s<序号>) — lookup spell with timing=4
-      const skillNum = parseInt(reactType.slice(1));
-      const spells = getCachedSpells(defCtx, gid);
-      const spell = spells.find(s => s.index === skillNum);
-      if (!spell) {
-        seal.replyToSender(ctx, msg, `未找到技能${skillNum}！`);
-        return seal.ext.newCmdExecuteResult(true);
-      }
-      const timing = spell['时机'] || 2;
-      if (!hasTiming(timing, 4)) {  // 4 = 反应
-        seal.replyToSender(ctx, msg, `【${spell.name}】不能作为反应动作使用（时机: ${TIMING_NAMES[timing]||timing}）`);
-        return seal.ext.newCmdExecuteResult(true);
-      }
-      reactSkillName = spell.name;
-      reactSkillValue = 99;  // Reaction skills don't need a roll value, use spell logic
-    }
-
-    // --- Multi-attack resolution: each attack gets its own reaction roll ---
-    const atkResults = pending.atkResults || [{ roll: pending.attackRoll, rank: pending.attackRank, detail: pending.bpDetail || '' }];
-    const atkCount = pending.atkCount || 1;
-    gid = pending.groupId || gid;  // prefer pending's groupId, fallback to already-declared gid
-    const attackerName = pending.attackerName;
-    const defenderName = seal.format(defCtx, '{$t玩家}');
-
-    // 检查失败反应机制开关：若关闭且所有攻击均失败，则跳过反应
-    const failedReactionOff = (ext.storageGet('失败攻击允许反应') || '1') === '0';
-    const allAttacksFailed = atkResults.every(ar => ar.rank <= 0);
-    if (failedReactionOff && allAttacksFailed) {
-      seal.replyToSender(ctx, msg, '攻击已失败，当前配置下无需反应。可通过 .bta failedreaction on 开启失败反应机制。');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    // Check if this is a spell pending → only dodge allowed
-    const isSpellPending = pending.type === 'spell';
-    if (isSpellPending && isCounter) {
-      seal.replyToSender(ctx, msg, '法术攻击只能以闪避或格挡反应，不能反击！请使用 .e 闪避 / .e d 或 .e 格挡 / .e b');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    let out = '';
-    const attackerRestim = pending.attackerRestimMode || 0;
-    if (attackerRestim === 1) {
-      out += pending.atkResultLine + '\n\n';
-    }
-
-    const reactLabel = isDodge ? '闪避' : `反击:${reactSkillName}`;
-    out += `对手 ${defenderName}的反应：【${reactLabel}】×${atkCount}：\n`;
-
-    // Roll one reaction per attack, resolve independently
-    let atkHits = 0, atkTotalDmg = 0, defHits = 0, defTotalDmg = 0;
-    for (let n = 0; n < atkCount; n++) {
-      const ar = atkResults[n];
-
-      // Roll reaction for this attack — apply buffs to defender's skill
-      const reactGid = pending.groupId || gid;
-      reactSkillValue = applyBuffSkillMod(reactGid, ctx.player.userId, reactSkillValue, reactSkillName);
-      // Check buffs for bonus/penalty dice (stacking, max ±3) on defender.
-      // 法术的 反应惩罚骰 只作用于本次攻击的反应，不落成持久 buff。
-      const reactBuffs = getActiveBuffs(reactGid, ctx.player.userId);
-      const reactExtra = [];
-      if (pending.reactionPenalty) reactExtra.push(pending.reactionPenalty);
-      const reactEffectiveBp = calcNetBp(reactBuffs, bpSuffix || '', reactSkillName, reactExtra);
-      const reactRollInfo = rollD100(defCtx, reactEffectiveBp);
-      const reactRoll = reactRollInfo.result;
-      const rawReactRank = successRank(reactRoll, reactSkillValue);
-      const reactBpDetail = reactRollInfo.detail ? `, ${reactRollInfo.detail}` : '';
-
-      let effAtk = ar.rank;
-      let effReact = rawReactRank;
-
-      // Reaction modifiers
-      if (isDodge) {
-        if (rawReactRank > 1) effAtk -= (rawReactRank - 1);
-        if (rawReactRank === -2) effAtk += (effAtk === -1) ? 2 : 1;
-      }
-      if (isCounter) {
-        if (rawReactRank === -2) effAtk += (effAtk === -1) ? 2 : 1;
-        if (effAtk === -2) effReact = Math.min(4, effReact + 1);
-      }
-      effAtk = Math.max(-2, Math.min(4, effAtk));
-
-      // Determine winner for this attack
-      const atkPass = effAtk > 0;
-      const defPass = effReact > 0;
-      let winner = 0;
-      if (atkPass && defPass) {
-        if (effAtk > effReact) winner = 1;
-        else if (effAtk < effReact) winner = 2;
-        else winner = isDodge ? 2 : 1;
-      } else if (atkPass && !defPass) winner = 1;
-      else if (!atkPass && defPass) winner = 2;
-
-      out += `  #${n+1}: 攻${rankText(ctx, ar.rank)} vs 防D100=${reactRoll}/${reactSkillValue}` +
-        (reactBpDetail ? ` (${reactRoll}[D100=${reactRoll}${reactBpDetail}])` : '') +
-        ` ${rankText(ctx, rawReactRank)} → `;
-
-      if (winner === 1) {
-        atkHits++;
-        const dmg = calcDamageAndSyncCard(ctx, ctx, pending.targetUserId, pending.attackerUserId, gid,
-          effAtk, ar.roll, pending.damageDice, pending.penetration, pending.lethality,
-          pending.dmgAdvantage, pending.dmgDisadvantage);
-        atkTotalDmg += dmg;
-        out += `攻方命中！(+${dmg})\n`;
-      } else if (winner === 2 && isCounter) {
-        defHits++;
-        const dmg = calcDamageValue(ctx, pending.attackerUserId, pending.targetUserId, gid,
-          effReact, reactRoll, reactDmgDice, reactPen, reactLeth,
-          false, false);
-        defTotalDmg += dmg;
-        out += `反击命中！(+${dmg})\n`;
-      } else if (winner === 2 && isDodge) {
-        out += `闪避成功\n`;
-      } else {
-        out += `未通过\n`;
-      }
-    }
-
-    // Summary
-    out += `\n`;
-    if (atkHits > 0) {
-      out += `${attackerName} 命中 ${atkHits}/${atkCount} 次，总伤害 ${atkTotalDmg}`;
-      const hpStore = getCombatHP(gid);
-      if (hpStore[pending.targetUserId] !== undefined) {
-        out += `\n${pending.targetName}剩余HP: ${hpStore[pending.targetUserId]}`;
-      }
-    }
-    if (defHits > 0) {
-      if (atkHits > 0) out += `\n`;
-      out += `${defenderName} 反击命中 ${defHits}/${atkCount} 次，总伤害 ${defTotalDmg}`;
-      const hpStore = getCombatHP(gid);
-      if (hpStore[pending.attackerUserId] !== undefined) {
-        out += `\n${attackerName}剩余HP: ${hpStore[pending.attackerUserId]}`;
-      }
-    }
-    if (atkHits === 0 && defHits === 0) {
-      out += `无人得手！`;
-    }
-
-    // --- Store reaction count preference (per serial) ---
-    if (reactCount > 1) {
-      const bindRaw = ext.storageGet(`bta_bind_${gid}_${ctx.player.userId}`);
-      let serial = '';
-      if (bindRaw) { try { serial = JSON.parse(bindRaw).serial; } catch(e) {} }
-      if (serial) {
-        const rctKey = `bta_react_count_${gid}_${serial}`;
-        const remaining = reactCount - 1;  // consumed 1 for current reaction
-        const rctType = isDodge ? 'dodge' : isBlock ? 'block' : 'counter';
-        ext.storageSet(rctKey, JSON.stringify({ type: rctType, remaining }));
-        out += `\n（自动反应已设定：${rctType === 'counter' ? '反击' : rctType === 'dodge' ? '闪避' : '格挡'} ×${remaining}）`;
-      }
-    }
-
-    ext.storageSet(pendingKey, '');
-    // Remove this target from tracking list
-    const tgtKey = `pending_targets_${gid}`;
-    const tgtRaw = ext.storageGet(tgtKey);
-    if (tgtRaw) {
-      try {
-        let tids = JSON.parse(tgtRaw);
-        tids = tids.filter(tid => tid !== ctx.player.userId);
-        ext.storageSet(tgtKey, tids.length > 0 ? JSON.stringify(tids) : '');
-      } catch (e) {}
-    }
-    seal.replyToSender(ctx, msg, out);
-    return seal.ext.newCmdExecuteResult(true);
+    return replyBackendBattleRequired(ctx, msg);
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+//     // Load pending attack — keyed by group + target user (multi-target support)
+//     let pendingKey = `pending_atk_${gid}_${ctx.player.userId}`;
+//     let raw = ext.storageGet(pendingKey);
+//     let pending = null;
+//     // Fallback: try old-style key for backward compat
+//     if (!raw) {
+//       const oldKey = `pending_atk_${gid}`;
+//       const oldRaw = ext.storageGet(oldKey);
+//       if (oldRaw) {
+//         try { pending = JSON.parse(oldRaw); } catch (e) {}
+//         ext.storageSet(oldKey, ''); // clear old key
+//         if (pending && pending.targetUserId && ctx.player.userId !== pending.targetUserId) {
+//           seal.replyToSender(ctx, msg, `该攻击的目标是 ${pending.targetName}，不是你！`);
+//           return seal.ext.newCmdExecuteResult(true);
+//         }
+//       }
+//     }
+//     // If not found, also try spell pending (法术伤害可反应)
+//     if (!raw && !pending) {
+//       const spellKey = `pending_spell_${gid}_${ctx.player.userId}`;
+//       const spellRaw = ext.storageGet(spellKey);
+//       if (spellRaw) {
+//         raw = spellRaw; pendingKey = spellKey;
+//       }
+//     }
+//     if (!raw && !pending) {
+//       seal.replyToSender(ctx, msg, '当前没有待处理的攻击！请先由攻击方使用 .bta 发起攻击。');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//     if (raw) {
+//       try { pending = JSON.parse(raw); } catch (e) {
+//         seal.replyToSender(ctx, msg, '待处理攻击数据损坏，请重新 .bta。');
+//         ext.storageSet(pendingKey, '');
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//     }
+//
+//     // Identity check: only the targeted player can respond
+//     if (pending && pending.targetUserId && ctx.player.userId !== pending.targetUserId) {
+//       seal.replyToSender(ctx, msg, `该攻击的目标是 ${pending.targetName}，不是你！`);
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     // Parse bonus/penalty
+//     const cmdName = cmdArgs.command.toLowerCase();
+//     let bpSuffix = '';
+//     if (cmdName.startsWith('eb')) bpSuffix = 'b' + (cmdName.substring(2) || '');
+//     else if (cmdName.startsWith('ep')) bpSuffix = 'p' + (cmdName.substring(2) || '');
+//
+//     // Parse reaction type
+//     let args = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
+//     // --- Extract n# count suffix (e.g. .ec 3# or .ec3#) ---
+//     let reactCount = 1;
+//     args = args.filter(a => {
+//       const m = a.match(/^(\d+)#$/);
+//       if (m) { reactCount = Math.max(1, Math.min(99, parseInt(m[1]))); return false; }
+//       return true;
+//     });
+//     if (args.length < 1) {
+//       seal.replyToSender(ctx, msg, '请指定反应类型：\n.e 闪避 或 .e d\n.e 格挡 或 .e b\n.e 反击 [技能名] 或 .e c [技能名]');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     const reactType = args[0];
+//     const isDodge = reactType === '闪避' || reactType === 'd' || reactType === '闪' || reactType === 'dodge';
+//     const isBlock = reactType === '格挡' || reactType === 'block' || reactType === 'b' || reactType === '盾';
+//     const isCounter = reactType === '反击' || reactType === 'c' || reactType === 'counter' || reactType === '反';
+//     // .e s<序号> — 反应技能（法术时机=4）
+//     const skillMatch = /^s(\d+)$/i.test(reactType);
+//     const isReactionSkill = skillMatch;
+//
+//     if (!isDodge && !isCounter && !isBlock && !isReactionSkill) {
+//       seal.replyToSender(ctx, msg, '不支持的反应类型。请使用：闪避/d、格挡/b、反击/c、或 .e s<序号>（反应技能）');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     // Check 可格挡 for block reactions
+//     if (isBlock) {
+//       const canBlock = getAttr(defCtx, '可格挡', 0);
+//       if (!canBlock) {
+//         seal.replyToSender(ctx, msg, '你的角色卡不具备格挡能力（可格挡=0），无法使用格挡反应！');
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//     }
+//
+//     // Check 可反应 attribute on defender's card
+//     const canReact = getAttr(defCtx, '可反应', 1);
+//     if (!canReact) {
+//       seal.replyToSender(ctx, msg, '你的角色卡设置了不可反应（可反应=0），无法执行闪避/格挡/反击！');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     // --- Suffix detection for .e ---
+//     // .e 闪避a  /  .e d a  /  .e 反击a  /  .e c 技能a
+//     let reactSuffix = '';
+//     if (/[ab]$/.test(reactType) && reactType.length > 1) {
+//       reactSuffix = reactType.slice(-1);
+//     }
+//     let argIdx = 1;
+//     // Check if next arg is a single suffix letter
+//     if (!reactSuffix && argIdx < args.length && /^[a-c]$/.test(args[argIdx])) {
+//       reactSuffix = args[argIdx]; argIdx++;
+//     }
+//
+//     // Gather reaction parameters
+//     let reactSkillName, reactSkillValue;
+//     let reactDmgDice = '';
+//     let reactPen = pending.penetration;
+//     let reactLeth = pending.lethality;
+//
+//     if (isDodge) {
+//       reactSkillName = '闪避' + reactSuffix;
+//       reactSkillValue = getAttr(defCtx, reactSkillName);
+//       if (reactSkillValue <= 0 && reactSuffix) {
+//         // Fallback to unsuffixed 闪避
+//         reactSkillValue = getAttr(defCtx, '闪避');
+//       }
+//       if (reactSkillValue <= 0) {
+//         const dex = getAttr(defCtx, '敏捷', 50);
+//         reactSkillValue = Math.floor(dex / 2);
+//         if (reactSkillValue <= 0) reactSkillValue = 25;
+//       }
+//     } else if (isCounter) {
+//       // Counter-attack: default to highest-value melee combat skill
+//       // Apply suffix to default skill lookup
+//       let best = getBestMeleeSkill(defCtx);
+//       if (reactSuffix) {
+//         // Try suffixed version of best skill first
+//         const suffixedName = best.name + reactSuffix;
+//         const sv = getAttr(defCtx, suffixedName);
+//         if (sv > 0) { best = { name: suffixedName, value: sv }; }
+//       }
+//       reactSkillName = best.name;
+//       reactSkillValue = best.value;
+//
+//       if (argIdx < args.length) {
+//         const cand = args[argIdx];
+//         // Skip pen/leth keywords (pure numbers handled below)
+//         const isPenKW = (cand === '贯穿' || cand === '非贯穿' || cand === 'gc' || cand === 'ngc');
+//
+//         // Pure number → raw skill value (e.g. ".e c 70")
+//         if (/^\d+$/.test(cand)) {
+//           reactSkillName = cand;
+//           reactSkillValue = parseInt(cand);
+//           argIdx++;
+//         }
+//         // Contains 'd' → damage dice (e.g. ".e c 3d6"), keep best melee as skill
+//         else if (/d/i.test(cand)) {
+//           // skill stays as best melee; damage parsed below
+//         }
+//         // Non-numeric word that isn't a pen keyword → skill name
+//         else if (!isPenKW) {
+//           argIdx++;
+//           // Use parseSkillValue to handle skill+N / skill-N / plain skill
+//           const p = parseSkillValue(defCtx, cand);
+//           reactSkillName = p.name + reactSuffix;
+//           reactSkillValue = Math.max(p.value, p.isRaw ? p.value : 50);
+//           // If suffixed version exists on card, use it
+//           if (reactSuffix) {
+//             const sv2 = getAttr(defCtx, reactSkillName);
+//             if (sv2 > 0) reactSkillValue = sv2;
+//           }
+//         }
+//       }
+//
+//       // Damage dice for counter — only dice expressions (containing 'd')
+//       if (argIdx < args.length && /d/i.test(args[argIdx])) {
+//         reactDmgDice = normalizeDice(args[argIdx]); argIdx++;
+//       }
+//       // Default: defender's own 伤害值 (with suffix if applicable)
+//       if (!reactDmgDice) {
+//         reactDmgDice = reactSuffix ? getStrAttr(defCtx, `伤害值${reactSuffix}`) : '';
+//         if (!reactDmgDice && reactSuffix) reactDmgDice = getStrAttr(defCtx, '伤害值');
+//       }
+//       if (!reactDmgDice) reactDmgDice = pending.damageDice;
+//       reactDmgDice = normalizeDice(reactDmgDice);
+//
+//       // Resolve damage bonus (db): check str attr 'db' first, then fall back to 体格
+//       let dbStr = getStrAttr(defCtx, 'db');
+//       if (!dbStr) {
+//         const defBuildV = seal.vars.intGet(defCtx, '体格');
+//         const defBuild = (defBuildV && defBuildV[1]) ? defBuildV[0] : 0;
+//         dbStr = dbFromBuild(defBuild);
+//       }
+//       reactDmgDice = resolveDb(reactDmgDice, dbStr);
+//
+//       // Penetration
+//       if (argIdx < args.length) {
+//         const pa = args[argIdx];
+//         if (pa === '贯穿' || pa === 'gc') { reactPen = 1; argIdx++; }
+//         else if (pa === '非贯穿' || pa === 'ngc') { reactPen = 0; argIdx++; }
+//         else if (pa === '0') { reactPen = 0; argIdx++; }
+//         else if (pa === '1') { reactPen = 1; argIdx++; }
+//       }
+//       if (argIdx < args.length && /^[01]$/.test(args[argIdx])) { reactLeth = parseInt(args[argIdx]); }
+//     } else if (isReactionSkill) {
+//       // Reaction skill (.e s<序号>) — lookup spell with timing=4
+//       const skillNum = parseInt(reactType.slice(1));
+//       const spells = getCachedSpells(defCtx, gid);
+//       const spell = spells.find(s => s.index === skillNum);
+//       if (!spell) {
+//         seal.replyToSender(ctx, msg, `未找到技能${skillNum}！`);
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//       const timing = spell['时机'] || 2;
+//       if (!hasTiming(timing, 4)) {  // 4 = 反应
+//         seal.replyToSender(ctx, msg, `【${spell.name}】不能作为反应动作使用（时机: ${TIMING_NAMES[timing]||timing}）`);
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//       reactSkillName = spell.name;
+//       reactSkillValue = 99;  // Reaction skills don't need a roll value, use spell logic
+//     }
+//
+//     // --- Multi-attack resolution: each attack gets its own reaction roll ---
+//     const atkResults = pending.atkResults || [{ roll: pending.attackRoll, rank: pending.attackRank, detail: pending.bpDetail || '' }];
+//     const atkCount = pending.atkCount || 1;
+//     gid = pending.groupId || gid;  // prefer pending's groupId, fallback to already-declared gid
+//     const attackerName = pending.attackerName;
+//     const defenderName = seal.format(defCtx, '{$t玩家}');
+//
+//     // 检查失败反应机制开关：若关闭且所有攻击均失败，则跳过反应
+//     const failedReactionOff = (ext.storageGet('失败攻击允许反应') || '1') === '0';
+//     const allAttacksFailed = atkResults.every(ar => ar.rank <= 0);
+//     if (failedReactionOff && allAttacksFailed) {
+//       seal.replyToSender(ctx, msg, '攻击已失败，当前配置下无需反应。可通过 .bta failedreaction on 开启失败反应机制。');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     // Check if this is a spell pending → only dodge allowed
+//     const isSpellPending = pending.type === 'spell';
+//     if (isSpellPending && isCounter) {
+//       seal.replyToSender(ctx, msg, '法术攻击只能以闪避或格挡反应，不能反击！请使用 .e 闪避 / .e d 或 .e 格挡 / .e b');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     let out = '';
+//     const attackerRestim = pending.attackerRestimMode || 0;
+//     if (attackerRestim === 1) {
+//       out += pending.atkResultLine + '\n\n';
+//     }
+//
+//     const reactLabel = isDodge ? '闪避' : `反击:${reactSkillName}`;
+//     out += `对手 ${defenderName}的反应：【${reactLabel}】×${atkCount}：\n`;
+//
+//     // Roll one reaction per attack, resolve independently
+//     let atkHits = 0, atkTotalDmg = 0, defHits = 0, defTotalDmg = 0;
+//     for (let n = 0; n < atkCount; n++) {
+//       const ar = atkResults[n];
+//
+//       // Roll reaction for this attack — apply buffs to defender's skill
+//       const reactGid = pending.groupId || gid;
+//       reactSkillValue = applyBuffSkillMod(reactGid, ctx.player.userId, reactSkillValue, reactSkillName);
+//       // Check buffs for bonus/penalty dice (stacking, max ±3) on defender.
+//       // 法术的 反应惩罚骰 只作用于本次攻击的反应，不落成持久 buff。
+//       const reactBuffs = getActiveBuffs(reactGid, ctx.player.userId);
+//       const reactExtra = [];
+//       if (pending.reactionPenalty) reactExtra.push(pending.reactionPenalty);
+//       const reactEffectiveBp = calcNetBp(reactBuffs, bpSuffix || '', reactSkillName, reactExtra);
+//       const reactRollInfo = rollD100(defCtx, reactEffectiveBp);
+//       const reactRoll = reactRollInfo.result;
+//       const rawReactRank = successRank(reactRoll, reactSkillValue);
+//       const reactBpDetail = reactRollInfo.detail ? `, ${reactRollInfo.detail}` : '';
+//
+//       let effAtk = ar.rank;
+//       let effReact = rawReactRank;
+//
+//       // Reaction modifiers
+//       if (isDodge) {
+//         if (rawReactRank > 1) effAtk -= (rawReactRank - 1);
+//         if (rawReactRank === -2) effAtk += (effAtk === -1) ? 2 : 1;
+//       }
+//       if (isCounter) {
+//         if (rawReactRank === -2) effAtk += (effAtk === -1) ? 2 : 1;
+//         if (effAtk === -2) effReact = Math.min(4, effReact + 1);
+//       }
+//       effAtk = Math.max(-2, Math.min(4, effAtk));
+//
+//       // Determine winner for this attack
+//       const atkPass = effAtk > 0;
+//       const defPass = effReact > 0;
+//       let winner = 0;
+//       if (atkPass && defPass) {
+//         if (effAtk > effReact) winner = 1;
+//         else if (effAtk < effReact) winner = 2;
+//         else winner = isDodge ? 2 : 1;
+//       } else if (atkPass && !defPass) winner = 1;
+//       else if (!atkPass && defPass) winner = 2;
+//
+//       out += `  #${n+1}: 攻${rankText(ctx, ar.rank)} vs 防D100=${reactRoll}/${reactSkillValue}` +
+//         (reactBpDetail ? ` (${reactRoll}[D100=${reactRoll}${reactBpDetail}])` : '') +
+//         ` ${rankText(ctx, rawReactRank)} → `;
+//
+//       if (winner === 1) {
+//         atkHits++;
+//         const dmg = calcDamageAndSyncCard(ctx, ctx, pending.targetUserId, pending.attackerUserId, gid,
+//           effAtk, ar.roll, pending.damageDice, pending.penetration, pending.lethality,
+//           pending.dmgAdvantage, pending.dmgDisadvantage);
+//         atkTotalDmg += dmg;
+//         out += `攻方命中！(+${dmg})\n`;
+//       } else if (winner === 2 && isCounter) {
+//         defHits++;
+//         const dmg = calcDamageValue(ctx, pending.attackerUserId, pending.targetUserId, gid,
+//           effReact, reactRoll, reactDmgDice, reactPen, reactLeth,
+//           false, false);
+//         defTotalDmg += dmg;
+//         out += `反击命中！(+${dmg})\n`;
+//       } else if (winner === 2 && isDodge) {
+//         out += `闪避成功\n`;
+//       } else {
+//         out += `未通过\n`;
+//       }
+//     }
+//
+//     // Summary
+//     out += `\n`;
+//     if (atkHits > 0) {
+//       out += `${attackerName} 命中 ${atkHits}/${atkCount} 次，总伤害 ${atkTotalDmg}`;
+//       const hpStore = getCombatHP(gid);
+//       if (hpStore[pending.targetUserId] !== undefined) {
+//         out += `\n${pending.targetName}剩余HP: ${hpStore[pending.targetUserId]}`;
+//       }
+//     }
+//     if (defHits > 0) {
+//       if (atkHits > 0) out += `\n`;
+//       out += `${defenderName} 反击命中 ${defHits}/${atkCount} 次，总伤害 ${defTotalDmg}`;
+//       const hpStore = getCombatHP(gid);
+//       if (hpStore[pending.attackerUserId] !== undefined) {
+//         out += `\n${attackerName}剩余HP: ${hpStore[pending.attackerUserId]}`;
+//       }
+//     }
+//     if (atkHits === 0 && defHits === 0) {
+//       out += `无人得手！`;
+//     }
+//
+//     // --- Store reaction count preference (per serial) ---
+//     if (reactCount > 1) {
+//       const bindRaw = ext.storageGet(`bta_bind_${gid}_${ctx.player.userId}`);
+//       let serial = '';
+//       if (bindRaw) { try { serial = JSON.parse(bindRaw).serial; } catch(e) {} }
+//       if (serial) {
+//         const rctKey = `bta_react_count_${gid}_${serial}`;
+//         const remaining = reactCount - 1;  // consumed 1 for current reaction
+//         const rctType = isDodge ? 'dodge' : isBlock ? 'block' : 'counter';
+//         ext.storageSet(rctKey, JSON.stringify({ type: rctType, remaining }));
+//         out += `\n（自动反应已设定：${rctType === 'counter' ? '反击' : rctType === 'dodge' ? '闪避' : '格挡'} ×${remaining}）`;
+//       }
+//     }
+//
+//     ext.storageSet(pendingKey, '');
+//     // Remove this target from tracking list
+//     const tgtKey = `pending_targets_${gid}`;
+//     const tgtRaw = ext.storageGet(tgtKey);
+//     if (tgtRaw) {
+//       try {
+//         let tids = JSON.parse(tgtRaw);
+//         tids = tids.filter(tid => tid !== ctx.player.userId);
+//         ext.storageSet(tgtKey, tids.length > 0 ? JSON.stringify(tids) : '');
+//       } catch (e) {}
+//     }
+//     seal.replyToSender(ctx, msg, out);
+//     return seal.ext.newCmdExecuteResult(true);
   };
   return cmd;
 }
@@ -2601,14 +2607,13 @@ cmdHs.solve = (ctx, msg, cmdArgs) => {
 };
 
 // ============================================================
-//  .unh  — 解除变身（.setab 0 模式：不自动结算成长）
+//  .unh  — 解除人物卡变身（独立人物卡工具）
 // ============================================================
 const cmdUnh = seal.ext.newCmdItemInfo();
 cmdUnh.name = 'unh';
 cmdUnh.help =
   '.unh // 解除魔法少女变身\n' +
-  '恢复原始属性。根据SAN等级触发不同SC与CON检定。\n' +
-  '（.setab 0 模式下不自动结算升级）';
+  '恢复原始属性。根据SAN等级触发不同SC与CON检定。';
 cmdUnh.allowDelegate = true;
 cmdUnh.solve = (ctx, msg, cmdArgs) => {
   const mctx = seal.getCtxProxyFirst(ctx, cmdArgs);
@@ -2754,12 +2759,13 @@ cmdUnh.solve = (ctx, msg, cmdArgs) => {
   seal.vars.intSet(mctx, '$gCombatActive', 0);
 
   // --- Level-up tracking (升级与熟练度) ---
-  // .setab 0 mode: skip auto growth calculation per spec (section 壹: "此模式下成长不自动结算")
-  const autoModeV = seal.vars.intGet(mctx, '$gAutoBattleMode');
-  const autoMode = autoModeV[1] ? autoModeV[0] : 1;
-  if (autoMode === 0) {
-    scOut += '\n（.setab 0 模式：成长不自动结算）';
-  } else if ((spellCount > 2) || (combatFlag > 0)) {
+//   // .setab 0 mode: skip auto growth calculation per spec (section 壹: "此模式下成长不自动结算")
+//   const autoModeV = seal.vars.intGet(mctx, '$gAutoBattleMode');
+//   const autoMode = autoModeV[1] ? autoModeV[0] : 1;
+//   if (autoMode === 0) {
+//     scOut += '\n（.setab 0 模式：成长不自动结算）';
+//   } else if ((spellCount > 2) || (combatFlag > 0)) {
+  if ((spellCount > 2) || (combatFlag > 0)) {
     let transCountV = seal.vars.intGet(mctx, '$gHsValidTransformCount');
     let transCount = (transCountV[1] ? transCountV[0] : 0) + 1;
     seal.vars.intSet(mctx, '$gHsValidTransformCount', transCount);
@@ -3118,85 +3124,88 @@ cmdAs.solve = async (ctx, msg, cmdArgs) => {
       continue;
     }
 
-    if (abMode === 1) {
-      // ── /setab1 mode: resolve locally ──
-      const initList = getInitiative(gid);
-
-      if (isNumeric && initList.length > 0) {
-        const idx = parseInt(val) - 1;
-        if (idx >= 0 && idx < initList.length) {
-          const entry = initList[idx];
-          turnIndex = parseInt(val);
-          const bindRaw = ext.storageGet(`bta_bind_${gid}_${entry.userId}`);
-          let foundSerial = null;
-          if (bindRaw) { try { foundSerial = JSON.parse(bindRaw).serial; } catch(e) {} }
-          if (!foundSerial) {
-            const info = resolveCharInfo(gid, entry.name);
-            if (info && info.serial) foundSerial = info.serial;
-          }
-          if (!foundSerial) {
-            outputs.push(
-              `先攻表第 ${val} 位【${entry.name}】未绑定绝对魔法少女序号。\n` +
-              `请先使用 .as <绝对序号> 绑定该角色（如 .as Y8），再使用位次绑定。\n` +
-              `可用位次（仅已绑定绝对序号者）：\n` +
-              initList.map((e, i) => {
-                const bRaw = ext.storageGet(`bta_bind_${gid}_${e.userId}`);
-                let s = '';
-                if (bRaw) { try { s = JSON.parse(bRaw).serial; } catch(_e) {} }
-                return `  ${i+1}. ${e.name}${s ? ' 【' + s + '】' : ' （未绑定序号）'} [${e.team}队] ${e.coord || ''}`;
-              }).join('\n'));
-            continue;
-          }
-          resolvedSerial = foundSerial;
-          charInfo = {
-            serial: resolvedSerial, name: entry.name, team: entry.team,
-            userId: entry.userId, coord: entry.coord, isSummon: !!entry.summonId,
-            ownerSerial: entry.ownerSerial || null,
-          };
-          const hpStore = getCombatHP(gid);
-          if (hpStore[entry.userId] !== undefined) charInfo.hp = hpStore[entry.userId];
-        } else {
-          outputs.push(
-            `先攻表中没有第 ${val} 位角色（当前共 ${initList.length} 人）。\n` +
-            `可用位次：\n` +
-            initList.map((e, i) => `  ${i+1}. ${e.name} [${e.team}队] ${e.coord || ''}`).join('\n') +
-            `\n或使用 .as <序号> 按魔法少女序号绑定。`);
-          continue;
-        }
-      } else {
-        charInfo = resolveCharInfo(gid, resolvedSerial);
-        if (!charInfo && initList.length > 0) {
-          const nameMatch = initList.find(e =>
-            e.name && e.name.toLowerCase().includes(resolvedSerial.toLowerCase()));
-          if (nameMatch) {
-            charInfo = {
-              serial: resolvedSerial, name: nameMatch.name, team: nameMatch.team,
-              userId: nameMatch.userId, coord: nameMatch.coord,
-            };
-          }
-        }
-      }
-    } else {
-      // ── Not in battle: just store the binding ──
-      charInfo = resolveCharInfo(gid, resolvedSerial);
-    }
-
-    // ══════════════════════════════════════════════════════════
-    //  Store bindings
-    // ══════════════════════════════════════════════════════════
-    storeLocalBinding(uid, resolvedSerial, gid);
-
-    if (abMode === 1) {
-      const ctrlKey = `bta_ctrl_${gid}_${resolvedSerial}`;
-      const existingCtrl = ext.storageGet(ctrlKey);
-      let controllers = [];
-      if (existingCtrl) { try { controllers = JSON.parse(existingCtrl); } catch(e) {} }
-      if (!controllers.includes(uid)) {
-        controllers.push(uid);
-        ext.storageSet(ctrlKey, JSON.stringify(controllers));
-      }
-    }
-
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+// // [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+//     if (abMode === 1) {
+// //       // ── /setab1 mode: resolve locally ──
+// //       const initList = getInitiative(gid);
+// //
+// //       if (isNumeric && initList.length > 0) {
+// //         const idx = parseInt(val) - 1;
+// //         if (idx >= 0 && idx < initList.length) {
+// //           const entry = initList[idx];
+// //           turnIndex = parseInt(val);
+// //           const bindRaw = ext.storageGet(`bta_bind_${gid}_${entry.userId}`);
+// //           let foundSerial = null;
+// //           if (bindRaw) { try { foundSerial = JSON.parse(bindRaw).serial; } catch(e) {} }
+// //           if (!foundSerial) {
+// //             const info = resolveCharInfo(gid, entry.name);
+// //             if (info && info.serial) foundSerial = info.serial;
+// //           }
+// //           if (!foundSerial) {
+// //             outputs.push(
+// //               `先攻表第 ${val} 位【${entry.name}】未绑定绝对魔法少女序号。\n` +
+// //               `请先使用 .as <绝对序号> 绑定该角色（如 .as Y8），再使用位次绑定。\n` +
+// //               `可用位次（仅已绑定绝对序号者）：\n` +
+// //               initList.map((e, i) => {
+// //                 const bRaw = ext.storageGet(`bta_bind_${gid}_${e.userId}`);
+// //                 let s = '';
+// //                 if (bRaw) { try { s = JSON.parse(bRaw).serial; } catch(_e) {} }
+// //                 return `  ${i+1}. ${e.name}${s ? ' 【' + s + '】' : ' （未绑定序号）'} [${e.team}队] ${e.coord || ''}`;
+// //               }).join('\n'));
+// //             continue;
+// //           }
+// //           resolvedSerial = foundSerial;
+// //           charInfo = {
+// //             serial: resolvedSerial, name: entry.name, team: entry.team,
+// //             userId: entry.userId, coord: entry.coord, isSummon: !!entry.summonId,
+// //             ownerSerial: entry.ownerSerial || null,
+// //           };
+// //           const hpStore = getCombatHP(gid);
+// //           if (hpStore[entry.userId] !== undefined) charInfo.hp = hpStore[entry.userId];
+// //         } else {
+// //           outputs.push(
+// //             `先攻表中没有第 ${val} 位角色（当前共 ${initList.length} 人）。\n` +
+// //             `可用位次：\n` +
+// //             initList.map((e, i) => `  ${i+1}. ${e.name} [${e.team}队] ${e.coord || ''}`).join('\n') +
+// //             `\n或使用 .as <序号> 按魔法少女序号绑定。`);
+// //           continue;
+// //         }
+// //       } else {
+// //         charInfo = resolveCharInfo(gid, resolvedSerial);
+// //         if (!charInfo && initList.length > 0) {
+// //           const nameMatch = initList.find(e =>
+// //             e.name && e.name.toLowerCase().includes(resolvedSerial.toLowerCase()));
+// //           if (nameMatch) {
+// //             charInfo = {
+// //               serial: resolvedSerial, name: nameMatch.name, team: nameMatch.team,
+// //               userId: nameMatch.userId, coord: nameMatch.coord,
+// //             };
+// //           }
+// //         }
+// //       }
+// //     } else {
+//     {
+//       // ── Not in battle: just store the binding ──
+//       charInfo = resolveCharInfo(gid, resolvedSerial);
+//     }
+//
+//     // ══════════════════════════════════════════════════════════
+//     //  Store bindings
+//     // ══════════════════════════════════════════════════════════
+//     storeLocalBinding(uid, resolvedSerial, gid);
+//
+//     if (abMode === 1) {
+//       const ctrlKey = `bta_ctrl_${gid}_${resolvedSerial}`;
+//       const existingCtrl = ext.storageGet(ctrlKey);
+//       let controllers = [];
+//       if (existingCtrl) { try { controllers = JSON.parse(existingCtrl); } catch(e) {} }
+//       if (!controllers.includes(uid)) {
+//         controllers.push(uid);
+//         ext.storageSet(ctrlKey, JSON.stringify(controllers));
+//       }
+//     }
+//
     // ══════════════════════════════════════════════════════════
     //  Build output for this binding
     // ══════════════════════════════════════════════════════════
@@ -3219,27 +3228,28 @@ cmdAs.solve = async (ctx, msg, cmdArgs) => {
       if (charInfo.coord) out += ` 位置:${charInfo.coord}`;
     } else {
       out += `【${resolvedSerial}】`;
-      if (abMode === 1) out += `\n⚠ 该序号未在战斗中，但绑定已保存。`;
+//       if (abMode === 1) out += `\n⚠ 该序号未在战斗中，但绑定已保存。`;
     }
 
     outputs.push(out);
 
-    // Handle failure: target not found in battle
-    if (!charInfo && abMode === 1) {
-      const initList2 = getInitiative(gid);
-      if (initList2.length > 0) {
-        const availList = [];
-        for (let i = 0; i < initList2.length; i++) {
-          const e = initList2[i];
-          const bindRaw = ext.storageGet(`bta_bind_${gid}_${e.userId}`);
-          let es = '';
-          if (bindRaw) { try { es = JSON.parse(bindRaw).serial; } catch(_e) {} }
-          availList.push(`  ${i+1}. ${e.name}${es ? '(' + es + ')' : ''} [${e.team}队] ${e.coord || ''}`);
-        }
-        outputs.push(`当前战斗中可用角色：\n` + availList.join('\n') +
-          `\n使用 .as <数字> 按位次绑定，或 .as <序号> 按魔法少女序号绑定。`);
-      }
-    }
+// [已退役 setab 1] 旧先攻位次提示。
+//     // Handle failure: target not found in battle
+//     if (!charInfo && abMode === 1) {
+//       const initList2 = getInitiative(gid);
+//       if (initList2.length > 0) {
+//         const availList = [];
+//         for (let i = 0; i < initList2.length; i++) {
+//           const e = initList2[i];
+//           const bindRaw = ext.storageGet(`bta_bind_${gid}_${e.userId}`);
+//           let es = '';
+//           if (bindRaw) { try { es = JSON.parse(bindRaw).serial; } catch(_e) {} }
+//           availList.push(`  ${i+1}. ${e.name}${es ? '(' + es + ')' : ''} [${e.team}队] ${e.coord || ''}`);
+//         }
+//         outputs.push(`当前战斗中可用角色：\n` + availList.join('\n') +
+//           `\n使用 .as <数字> 按位次绑定，或 .as <序号> 按魔法少女序号绑定。`);
+//       }
+//     }
   }  // end for each val
 
   // ══════════════════════════════════════════════════════════
@@ -3618,7 +3628,7 @@ cmdAsfull.solve = async (ctx, msg, cmdArgs) => {
       });
       pvpPromises.push(promise);
     } else {
-      // setab 0/1 mode: local binding + mark as full
+      // 战斗前预存绑定（模式2也支持），供后端开战时使用
       storeLocalBinding(uid, serial, gid);
       const fullKey = `bta_asfull_${gid}_${uid}`;
       const existing = ext.storageGet(fullKey);
@@ -3979,8 +3989,8 @@ cmdUnbind.solve = (ctx, msg, cmdArgs) => {
       const charLabel = charInfo && charInfo.name ? `【${serial}】${charInfo.name}` : `【${serial}】`;
       if (abMode === 2) {
         outputs.push(`${seal.format(ctx, '{$t玩家}')} 已解除对${charLabel}的控制（服务端同步中）`);
-      } else if (abMode === 1) {
-        outputs.push(`${seal.format(ctx, '{$t玩家}')} 已解除对${charLabel}的控制`);
+      // } else if (abMode === 1) { // 旧本地模式提示已退役
+      //   outputs.push(`${seal.format(ctx, '{$t玩家}')} 已解除对${charLabel}的控制`);
       } else {
         outputs.push(`${seal.format(ctx, '{$t玩家}')} 已解除对${charLabel}的绑定`);
       }
@@ -4248,181 +4258,200 @@ cmdCm.solve = (ctx, msg, cmdArgs) => {
 //  这些在 makeBtaCmd 的 solve 开头统一处理。
 // ============================================================
 function handleKpCommand(ctx, msg, cmdArgs) {
-  const args = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
-  if (args.length < 1) return false;
-  const sub = args[0].toLowerCase();
-
+  const sub = (cmdArgs.getArgN(1) || '').toLowerCase();
   if (sub === 'start') {
-    // .bta start → delegate to btastart
-    seal.replyToSender(ctx, msg, '请使用 .btastart 或 .btastartfull 指令开始战斗。');
+    seal.replyToSender(ctx, msg, '请使用 .btast 或 .btastartfullai 开始Python后端战斗。');
     return true;
   }
   if (sub === 'end') {
-    // .bta end → delegate to btaend
-    seal.replyToSender(ctx, msg, '请使用 .btaend 指令结束战斗。');
+    cmdBtaEnd.solve(ctx, msg, cmdArgs);
     return true;
   }
-
-  if (sub === 'setreaction') {
-    // .bta setreaction X1 d/c
-    if (args.length < 3) {
-      seal.replyToSender(ctx, msg, '用法：.bta setreaction <编号> <d/c>（如 .bta setreaction X1 d）');
-      return true;
-    }
-    const npcId = args[1];
-    const reactType = args[2].toLowerCase();
-    if (reactType !== 'd' && reactType !== 'c') {
-      seal.replyToSender(ctx, msg, '反应类型必须是 d（闪避）或 c（反击）');
-      return true;
-    }
-    const gid = getGid(ctx);
-    const reKey = `bta_npc_reaction_${gid}`;
-    let reactions = {};
-    const raw = ext.storageGet(reKey);
-    if (raw) { try { reactions = JSON.parse(raw); } catch(e) {} }
-    reactions[npcId] = reactType;
-    ext.storageSet(reKey, JSON.stringify(reactions));
-    seal.replyToSender(ctx, msg, `NPC【${npcId}】默认反应已设为：${reactType === 'd' ? '闪避' : '反击'}`);
+  if (['int', 'setreaction', 'new', 'map', 'add', 'save', 'import'].includes(sub)) {
+    seal.replyToSender(ctx, msg,
+      '此本地战斗管理指令已停用。请使用 .btast 开始后端战斗，.tlist 查看先攻，.e d/c 99# 设置自动反应。');
     return true;
   }
-
-  if (sub === 'failedreaction') {
-    // .bta failedreaction on/off — 控制失败/大失败的攻击是否允许反应
-    // 对应海豹配置项「失败攻击允许反应」，可通过 .ext config 或此指令修改
-    const configKey = '失败攻击允许反应';
-    if (args.length < 2) {
-      const curVal = seal.ext.getIntConfig(ext, configKey);
-      const status = curVal === 0 ? '关闭（失败攻击跳过反应）' : '开启（失败攻击允许反应）';
-      seal.replyToSender(ctx, msg, `【失败反应机制】当前状态：${status}\n用法：.bta failedreaction on / off（或通过 .ext config 配置）`);
-      return true;
-    }
-    const toggle = args[1].toLowerCase();
-    if (toggle !== 'on' && toggle !== 'off' && toggle !== '1' && toggle !== '0') {
-      seal.replyToSender(ctx, msg, '用法：.bta failedreaction on/off（或 1/0）');
-      return true;
-    }
-    const val = (toggle === 'on' || toggle === '1') ? 1 : 0;
-    ext.storageSet(configKey, String(val));
-    const label = val === 1 ? '开启（失败攻击允许反应）' : '关闭（失败攻击跳过反应）';
-    seal.replyToSender(ctx, msg, `【失败反应机制】已设为：${label}`);
-    return true;
-  }
-
-  if (sub === 'new') {
-    const tplName = args[1] || 'default';
-    const gid = getGid(ctx);
-    const tplKey = `bta_template_${gid}_${tplName}`;
-    ext.storageSet(tplKey, JSON.stringify({
-      name: tplName, createdAt: Date.now(),
-      map: null, initiative: [], participants: {},
-      npcReactions: {}
-    }));
-    seal.replyToSender(ctx, msg, `已创建战斗模板【${tplName}】（群: ${gid}）\n可通过 .bta import ${tplName} 载入。`);
-    return true;
-  }
-
-  if (sub === 'int') {
-    seal.replyToSender(ctx, msg, '用法：.bta int team=Y pos=F/M/B（或直接使用 .btaint 指令）\n' +
-      'team: 阵营  pos: F(前部,入口+3) M(中部,入口+2) B(后部,入口+1)');
-    return true;
-  }
-
-  if (sub === 'map') {
-    const dimArg = args[1] || '10*10';
-    const dimMatch = dimArg.match(/^(\d+)\*(\d+)$/);
-    if (!dimMatch) {
-      seal.replyToSender(ctx, msg, '用法：.bta map [宽*高]（如 .bta map 10*10）');
-      return true;
-    }
-    const w = parseInt(dimMatch[1]), h = parseInt(dimMatch[2]);
-    const gid = getGid(ctx);
-    const mapKey = `combat_map_${gid}`;
-    const entryRow = Math.ceil(h / 2);
-    const mapData = {
-      width: w, height: h, entryCol: 'A', entryRow,
-      obstacles: {}, occupants: {},
-      createdAt: Date.now()
-    };
-    ext.storageSet(mapKey, JSON.stringify(mapData));
-    // Render text map
-    let mapOut = `地图 ${w}×${h}（入口: A${entryRow}）\n`;
-    mapOut += '```\n';
-    // Column headers
-    mapOut += '   ';
-    for (let c = 0; c < w; c++) mapOut += ` ${String.fromCharCode(65 + c)} `;
-    mapOut += '\n';
-    for (let r = h; r >= 1; r--) {
-      mapOut += r.toString().padStart(2) + ' ';
-      for (let c = 0; c < w; c++) {
-        const coord = `${String.fromCharCode(65 + c)}${r}`;
-        mapOut += r === entryRow && c === 0 ? '[门]' : '[  ]';
-      }
-      mapOut += '\n';
-    }
-    mapOut += '```\n';
-    mapOut += '使用 .bta add <人物> <坐标> 放置参与者。';
-    seal.replyToSender(ctx, msg, mapOut);
-    return true;
-  }
-
-  if (sub === 'add') {
-    if (args.length < 3) {
-      seal.replyToSender(ctx, msg, '用法：.bta add <人物编号> <坐标>（如 .bta add Y12 A1）');
-      return true;
-    }
-    const charId = args[1], coord = args[2].toUpperCase();
-    const gid = getGid(ctx);
-    const mapKey = `combat_map_${gid}`;
-    const raw = ext.storageGet(mapKey);
-    if (!raw) {
-      seal.replyToSender(ctx, msg, '请先使用 .bta map 创建地图！');
-      return true;
-    }
-    const mapData = JSON.parse(raw);
-    if (!mapData.occupants) mapData.occupants = {};
-    // Faction obstacle check: different factions cannot share cells
-    const existingOcc = mapData.occupants[coord];
-    if (existingOcc) {
-      const myFaction = String(charId).charAt(0).toUpperCase();
-      const occFaction = String(existingOcc).charAt(0).toUpperCase();
-      if (myFaction !== occFaction && /^[A-Z]$/.test(myFaction) && /^[A-Z]$/.test(occFaction)) {
-        seal.replyToSender(ctx, msg, `${coord} 已被【${existingOcc}】（阵营${occFaction}）占据，不同阵营不可共格！`);
-        return true;
-      }
-    }
-    mapData.occupants[coord] = charId;
-    ext.storageSet(mapKey, JSON.stringify(mapData));
-    seal.replyToSender(ctx, msg, `已将【${charId}】放置到地图坐标 ${coord}。`);
-    return true;
-  }
-
-  if (sub === 'save') {
-    seal.replyToSender(ctx, msg, '当前地图状态已自动保存。使用 .bta import <名称> 可载入战斗模板。');
-    return true;
-  }
-
-  if (sub === 'import') {
-    const tplName = args[1] || 'default';
-    const gid = getGid(ctx);
-    const tplKey = `bta_template_${gid}_${tplName}`;
-    const raw = ext.storageGet(tplKey);
-    if (!raw) {
-      seal.replyToSender(ctx, msg, `未找到战斗模板【${tplName}】！请先 .bta new ${tplName}`);
-      return true;
-    }
-    try {
-      const tpl = JSON.parse(raw);
-      if (tpl.map) ext.storageSet(`combat_map_${gid}`, JSON.stringify(tpl.map));
-      seal.replyToSender(ctx, msg, `已载入战斗模板【${tplName}】（创建于 ${new Date(tpl.createdAt).toLocaleString()}）`);
-    } catch(e) {
-      seal.replyToSender(ctx, msg, '模板数据损坏，请重新创建。');
-    }
-    return true;
-  }
-
-  return false;  // not a kp command
+  return false;
 }
 
+// [已退役 setab 0/1] 旧GM实现，仅供查阅。
+// function handleKpCommand(ctx, msg, cmdArgs) {
+//   const args = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
+//   if (args.length < 1) return false;
+//   const sub = args[0].toLowerCase();
+//
+//   if (sub === 'start') {
+//     // .bta start → delegate to btastart
+//     seal.replyToSender(ctx, msg, '请使用 .btastart 或 .btastartfull 指令开始战斗。');
+//     return true;
+//   }
+//   if (sub === 'end') {
+//     // .bta end → delegate to btaend
+//     seal.replyToSender(ctx, msg, '请使用 .btaend 指令结束战斗。');
+//     return true;
+//   }
+//
+//   if (sub === 'setreaction') {
+//     // .bta setreaction X1 d/c
+//     if (args.length < 3) {
+//       seal.replyToSender(ctx, msg, '用法：.bta setreaction <编号> <d/c>（如 .bta setreaction X1 d）');
+//       return true;
+//     }
+//     const npcId = args[1];
+//     const reactType = args[2].toLowerCase();
+//     if (reactType !== 'd' && reactType !== 'c') {
+//       seal.replyToSender(ctx, msg, '反应类型必须是 d（闪避）或 c（反击）');
+//       return true;
+//     }
+//     const gid = getGid(ctx);
+//     const reKey = `bta_npc_reaction_${gid}`;
+//     let reactions = {};
+//     const raw = ext.storageGet(reKey);
+//     if (raw) { try { reactions = JSON.parse(raw); } catch(e) {} }
+//     reactions[npcId] = reactType;
+//     ext.storageSet(reKey, JSON.stringify(reactions));
+//     seal.replyToSender(ctx, msg, `NPC【${npcId}】默认反应已设为：${reactType === 'd' ? '闪避' : '反击'}`);
+//     return true;
+//   }
+//
+//   if (sub === 'failedreaction') {
+//     // .bta failedreaction on/off — 控制失败/大失败的攻击是否允许反应
+//     // 对应海豹配置项「失败攻击允许反应」，可通过 .ext config 或此指令修改
+//     const configKey = '失败攻击允许反应';
+//     if (args.length < 2) {
+//       const curVal = seal.ext.getIntConfig(ext, configKey);
+//       const status = curVal === 0 ? '关闭（失败攻击跳过反应）' : '开启（失败攻击允许反应）';
+//       seal.replyToSender(ctx, msg, `【失败反应机制】当前状态：${status}\n用法：.bta failedreaction on / off（或通过 .ext config 配置）`);
+//       return true;
+//     }
+//     const toggle = args[1].toLowerCase();
+//     if (toggle !== 'on' && toggle !== 'off' && toggle !== '1' && toggle !== '0') {
+//       seal.replyToSender(ctx, msg, '用法：.bta failedreaction on/off（或 1/0）');
+//       return true;
+//     }
+//     const val = (toggle === 'on' || toggle === '1') ? 1 : 0;
+//     ext.storageSet(configKey, String(val));
+//     const label = val === 1 ? '开启（失败攻击允许反应）' : '关闭（失败攻击跳过反应）';
+//     seal.replyToSender(ctx, msg, `【失败反应机制】已设为：${label}`);
+//     return true;
+//   }
+//
+//   if (sub === 'new') {
+//     const tplName = args[1] || 'default';
+//     const gid = getGid(ctx);
+//     const tplKey = `bta_template_${gid}_${tplName}`;
+//     ext.storageSet(tplKey, JSON.stringify({
+//       name: tplName, createdAt: Date.now(),
+//       map: null, initiative: [], participants: {},
+//       npcReactions: {}
+//     }));
+//     seal.replyToSender(ctx, msg, `已创建战斗模板【${tplName}】（群: ${gid}）\n可通过 .bta import ${tplName} 载入。`);
+//     return true;
+//   }
+//
+//   if (sub === 'int') {
+//     seal.replyToSender(ctx, msg, '用法：.bta int team=Y pos=F/M/B（或直接使用 .btaint 指令）\n' +
+//       'team: 阵营  pos: F(前部,入口+3) M(中部,入口+2) B(后部,入口+1)');
+//     return true;
+//   }
+//
+//   if (sub === 'map') {
+//     const dimArg = args[1] || '10*10';
+//     const dimMatch = dimArg.match(/^(\d+)\*(\d+)$/);
+//     if (!dimMatch) {
+//       seal.replyToSender(ctx, msg, '用法：.bta map [宽*高]（如 .bta map 10*10）');
+//       return true;
+//     }
+//     const w = parseInt(dimMatch[1]), h = parseInt(dimMatch[2]);
+//     const gid = getGid(ctx);
+//     const mapKey = `combat_map_${gid}`;
+//     const entryRow = Math.ceil(h / 2);
+//     const mapData = {
+//       width: w, height: h, entryCol: 'A', entryRow,
+//       obstacles: {}, occupants: {},
+//       createdAt: Date.now()
+//     };
+//     ext.storageSet(mapKey, JSON.stringify(mapData));
+//     // Render text map
+//     let mapOut = `地图 ${w}×${h}（入口: A${entryRow}）\n`;
+//     mapOut += '```\n';
+//     // Column headers
+//     mapOut += '   ';
+//     for (let c = 0; c < w; c++) mapOut += ` ${String.fromCharCode(65 + c)} `;
+//     mapOut += '\n';
+//     for (let r = h; r >= 1; r--) {
+//       mapOut += r.toString().padStart(2) + ' ';
+//       for (let c = 0; c < w; c++) {
+//         const coord = `${String.fromCharCode(65 + c)}${r}`;
+//         mapOut += r === entryRow && c === 0 ? '[门]' : '[  ]';
+//       }
+//       mapOut += '\n';
+//     }
+//     mapOut += '```\n';
+//     mapOut += '使用 .bta add <人物> <坐标> 放置参与者。';
+//     seal.replyToSender(ctx, msg, mapOut);
+//     return true;
+//   }
+//
+//   if (sub === 'add') {
+//     if (args.length < 3) {
+//       seal.replyToSender(ctx, msg, '用法：.bta add <人物编号> <坐标>（如 .bta add Y12 A1）');
+//       return true;
+//     }
+//     const charId = args[1], coord = args[2].toUpperCase();
+//     const gid = getGid(ctx);
+//     const mapKey = `combat_map_${gid}`;
+//     const raw = ext.storageGet(mapKey);
+//     if (!raw) {
+//       seal.replyToSender(ctx, msg, '请先使用 .bta map 创建地图！');
+//       return true;
+//     }
+//     const mapData = JSON.parse(raw);
+//     if (!mapData.occupants) mapData.occupants = {};
+//     // Faction obstacle check: different factions cannot share cells
+//     const existingOcc = mapData.occupants[coord];
+//     if (existingOcc) {
+//       const myFaction = String(charId).charAt(0).toUpperCase();
+//       const occFaction = String(existingOcc).charAt(0).toUpperCase();
+//       if (myFaction !== occFaction && /^[A-Z]$/.test(myFaction) && /^[A-Z]$/.test(occFaction)) {
+//         seal.replyToSender(ctx, msg, `${coord} 已被【${existingOcc}】（阵营${occFaction}）占据，不同阵营不可共格！`);
+//         return true;
+//       }
+//     }
+//     mapData.occupants[coord] = charId;
+//     ext.storageSet(mapKey, JSON.stringify(mapData));
+//     seal.replyToSender(ctx, msg, `已将【${charId}】放置到地图坐标 ${coord}。`);
+//     return true;
+//   }
+//
+//   if (sub === 'save') {
+//     seal.replyToSender(ctx, msg, '当前地图状态已自动保存。使用 .bta import <名称> 可载入战斗模板。');
+//     return true;
+//   }
+//
+//   if (sub === 'import') {
+//     const tplName = args[1] || 'default';
+//     const gid = getGid(ctx);
+//     const tplKey = `bta_template_${gid}_${tplName}`;
+//     const raw = ext.storageGet(tplKey);
+//     if (!raw) {
+//       seal.replyToSender(ctx, msg, `未找到战斗模板【${tplName}】！请先 .bta new ${tplName}`);
+//       return true;
+//     }
+//     try {
+//       const tpl = JSON.parse(raw);
+//       if (tpl.map) ext.storageSet(`combat_map_${gid}`, JSON.stringify(tpl.map));
+//       seal.replyToSender(ctx, msg, `已载入战斗模板【${tplName}】（创建于 ${new Date(tpl.createdAt).toLocaleString()}）`);
+//     } catch(e) {
+//       seal.replyToSender(ctx, msg, '模板数据损坏，请重新创建。');
+//     }
+//     return true;
+//   }
+//
+//   return false;  // not a kp command
+// }
+//
 // ============================================================
 //  .setab 2 — Python HTTP 后端工具函数
 // ============================================================
@@ -4895,14 +4924,38 @@ function formatBattleMessage(sections, layout = {}) {
   return pages;
 }
 
-/** Get the current auto-battle mode. */
+/** 统一迁移旧群变量；不读取旧配置值，避免旧安装再次启用本地模式。
+ *  不清除历史本地战斗/角色数据，也不将它们恢复为后端战斗。 */
 function getAutoMode(ctx) {
   const v = seal.vars.intGet(ctx, '$gAutoBattleMode');
-  return v[1] ? v[0] : 0;  // default to 0 (minimal auto)
+  if (!v[1] || v[0] !== 2) seal.vars.intSet(ctx, '$gAutoBattleMode', 2);
+  return 2;
+}
+
+/** 无后端战斗时直接返回；禁止读取旧本地状态继续结算。 */
+function replyBackendBattleRequired(ctx, msg) {
+  seal.replyToSender(ctx, msg,
+    '当前没有Python后端战斗。本地模式0/1已停用。\n' +
+    '请确认 battle_http_server.py 已启动，使用 .btast 或 .btastartfullai 开始战斗。');
+  return seal.ext.newCmdExecuteResult(true);
+}
+
+/** 覆盖旧命令注册（包括热重载），保留可理解的迁移提示。 */
+function makeRetiredLocalCmd(name) {
+  const cmd = seal.ext.newCmdItemInfo();
+  cmd.name = name;
+  cmd.help = `.${name} 已停用。请使用Python后端战斗指令。`;
+  cmd.solve = (ctx, msg) => {
+    getAutoMode(ctx);
+    seal.replyToSender(ctx, msg, `.${name} 属于已停用的本地战斗功能。\n` +
+      '请使用 .btast 开始战斗、.tlist 查看先攻，物品操作使用 .a eat / .a give。');
+    return seal.ext.newCmdExecuteResult(true);
+  };
+  return cmd;
 }
 
 // ============================================================
-//  .setab 1 战斗引擎 — 状态管理
+//  历史本地状态 / 后端响应缓存工具（保留共享读写与渲染函数）
 // ============================================================
 
 /** Get current combat state for a group */
@@ -5260,176 +5313,178 @@ function renderMap(groupId) {
 //  .bta int  — 加入战斗（先攻初始化）
 //  语法: .bta int team=Y pos=F/M/B card=本群卡
 // ============================================================
-const cmdBtaInt = seal.ext.newCmdItemInfo();
-cmdBtaInt.name = 'bta int';
-cmdBtaInt.help =
-  '.bta int team=Y pos=F/M/B // 加入战斗，自动投掷敏捷确定先攻\n' +
-  'team: 阵营标识 (Y=友方, X/Z=敌方)\n' +
-  'pos: F(前部,入口+3) M(中部,入口+2) B(后部,入口+1)\n' +
-  '使用 .bta start 开始战斗';
-cmdBtaInt.solve = (ctx, msg, cmdArgs) => {
-  const mctx = seal.getCtxProxyFirst(ctx, cmdArgs) || ctx;
-  const gid = getGid(ctx);
-
-  // Parse args
-  const args = (cmdArgs.cleanArgs || '').split(/\s+/).filter(a => a.length > 0);
-  let team = 'Y', pos = 'M', card = '本群卡';
-  for (const a of args) {
-    if (/^team=/i.test(a)) team = a.split('=')[1].toUpperCase();
-    if (/^pos=/i.test(a)) pos = a.split('=')[1].toUpperCase();
-    if (/^card=/i.test(a)) card = a.split('=')[1];
-  }
-
-  // Validate position & map
-  const mapRaw = ext.storageGet(`combat_map_${gid}`);
-  if (!mapRaw) {
-    seal.replyToSender(ctx, msg, '请先使用 .bta map 创建地图！');
-    return seal.ext.newCmdExecuteResult(true);
-  }
-  const mapData = JSON.parse(mapRaw);
-  const entryRow = mapData.entryRow || Math.ceil(mapData.height / 2);
-  const entryCoord = formatCoord(0, entryRow - 1);
-
-  // Determine coordinate: F/M/B preset OR custom coordinate string (e.g. A5)
-  let coord;
-  const posUpper = pos.toUpperCase();
-  if (/^[A-Z]\d+$/i.test(posUpper)) {
-    // Custom coordinate
-    const parsed = parseCoord(posUpper);
-    if (!parsed || parsed.col >= mapData.width || parsed.row >= mapData.height) {
-      seal.replyToSender(ctx, msg, `坐标 ${posUpper} 超出地图范围 (${mapData.width}×${mapData.height})！`);
-      return seal.ext.newCmdExecuteResult(true);
-    }
-    coord = posUpper;
-  } else {
-    const posMap = { 'F': 3, 'M': 2, 'B': 1 };
-    const offset = posMap[posUpper] || 2;
-    const targetCol = 0;
-    const targetRow = Math.min(mapData.height - 1, entryRow - 1 + offset);
-    coord = formatCoord(targetCol, targetRow);
-  }
-
-  // Validate distance from entry ≤ MOV
-  const parsedCoord = parseCoord(coord);
-  const parsedEntry = parseCoord(entryCoord);
-  const mov = getAttr(mctx, '行动力', 8);
-  if (parsedCoord && parsedEntry) {
-    const dist = Math.abs(parsedCoord.col - parsedEntry.col) + Math.abs(parsedCoord.row - parsedEntry.row);
-    if (dist > mov) {
-      seal.replyToSender(ctx, msg, `位置 ${coord} 距离入口 ${entryCoord} 为 ${dist} 格，超过行动力 ${mov}！`);
-      return seal.ext.newCmdExecuteResult(true);
-    }
-  }
-
-  // Roll COC DEX for initiative (COC skill check against DEX)
-  const dex = getAttr(mctx, '敏捷', 50);
-  const { result: initRoll, detail: bpDetail } = rollD100(ctx, '');
-  const initRank = successRank(initRoll, dex);
-  const userId = mctx.player.userId;
-  const pn = seal.format(mctx, '{$t玩家}');
-
-  // Update initiative list
-  let initList = getInitiative(gid);
-  // Remove previous entry for this user
-  initList = initList.filter(e => e.userId !== userId);
-  initList.push({ userId, name: pn, team, pos, dex, initRoll, initRank, coord, joinedAt: Date.now() });
-  // Sort by initRank descending (大成功 first), then dex, then initRoll
-  initList.sort((a, b) => b.initRank - a.initRank || b.dex - a.dex || b.initRoll - a.initRoll);
-  setInitiative(gid, initList);
-
-  // Check faction obstacle: different factions cannot share the same cell
-  if (!mapData.occupants) mapData.occupants = {};
-  if (!canEnterCell(mapData, gid, coord, userId)) {
-    seal.replyToSender(ctx, msg, `${coord} 已被不同阵营的角色占据，无法在此格加入战斗！`);
-    return seal.ext.newCmdExecuteResult(true);
-  }
-
-  // Place on map — use absolute serial if available, otherwise character name
-  const bindRaw = ext.storageGet(`bta_bind_${gid}_${userId}`);
-  if (bindRaw) {
-    try {
-      const bind = JSON.parse(bindRaw);
-      mapData.occupants[coord] = bind.serial;
-    } catch(e) {}
-  } else {
-    // No absolute serial — use name as placeholder (never generate relative number)
-    mapData.occupants[coord] = pn;
-  }
-  ext.storageSet(`combat_map_${gid}`, JSON.stringify(mapData));
-
-  // Init combat HP
-  initCombatHP(gid, userId, mctx, userId, mctx);
-
-  seal.replyToSender(ctx, msg,
-    `${pn} 已加入战斗！\n` +
-    `阵营: ${team}  位置: ${pos}(${coord})  敏捷: ${dex}  先攻检定: ${initRoll}\n` +
-    `当前先攻表 (${initList.length}人):\n` +
-    initList.map((e, i) => `  ${i+1}. ${e.name} [${e.team}] DEX${e.dex}+${e.initRoll}  ${e.coord}`).join('\n'));
-  return seal.ext.newCmdExecuteResult(true);
-};
-
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+// const cmdBtaInt = seal.ext.newCmdItemInfo();
+// cmdBtaInt.name = 'bta int';
+// cmdBtaInt.help =
+//   '.bta int team=Y pos=F/M/B // 加入战斗，自动投掷敏捷确定先攻\n' +
+//   'team: 阵营标识 (Y=友方, X/Z=敌方)\n' +
+//   'pos: F(前部,入口+3) M(中部,入口+2) B(后部,入口+1)\n' +
+//   '使用 .bta start 开始战斗';
+// cmdBtaInt.solve = (ctx, msg, cmdArgs) => {
+//   const mctx = seal.getCtxProxyFirst(ctx, cmdArgs) || ctx;
+//   const gid = getGid(ctx);
+//
+//   // Parse args
+//   const args = (cmdArgs.cleanArgs || '').split(/\s+/).filter(a => a.length > 0);
+//   let team = 'Y', pos = 'M', card = '本群卡';
+//   for (const a of args) {
+//     if (/^team=/i.test(a)) team = a.split('=')[1].toUpperCase();
+//     if (/^pos=/i.test(a)) pos = a.split('=')[1].toUpperCase();
+//     if (/^card=/i.test(a)) card = a.split('=')[1];
+//   }
+//
+//   // Validate position & map
+//   const mapRaw = ext.storageGet(`combat_map_${gid}`);
+//   if (!mapRaw) {
+//     seal.replyToSender(ctx, msg, '请先使用 .bta map 创建地图！');
+//     return seal.ext.newCmdExecuteResult(true);
+//   }
+//   const mapData = JSON.parse(mapRaw);
+//   const entryRow = mapData.entryRow || Math.ceil(mapData.height / 2);
+//   const entryCoord = formatCoord(0, entryRow - 1);
+//
+//   // Determine coordinate: F/M/B preset OR custom coordinate string (e.g. A5)
+//   let coord;
+//   const posUpper = pos.toUpperCase();
+//   if (/^[A-Z]\d+$/i.test(posUpper)) {
+//     // Custom coordinate
+//     const parsed = parseCoord(posUpper);
+//     if (!parsed || parsed.col >= mapData.width || parsed.row >= mapData.height) {
+//       seal.replyToSender(ctx, msg, `坐标 ${posUpper} 超出地图范围 (${mapData.width}×${mapData.height})！`);
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//     coord = posUpper;
+//   } else {
+//     const posMap = { 'F': 3, 'M': 2, 'B': 1 };
+//     const offset = posMap[posUpper] || 2;
+//     const targetCol = 0;
+//     const targetRow = Math.min(mapData.height - 1, entryRow - 1 + offset);
+//     coord = formatCoord(targetCol, targetRow);
+//   }
+//
+//   // Validate distance from entry ≤ MOV
+//   const parsedCoord = parseCoord(coord);
+//   const parsedEntry = parseCoord(entryCoord);
+//   const mov = getAttr(mctx, '行动力', 8);
+//   if (parsedCoord && parsedEntry) {
+//     const dist = Math.abs(parsedCoord.col - parsedEntry.col) + Math.abs(parsedCoord.row - parsedEntry.row);
+//     if (dist > mov) {
+//       seal.replyToSender(ctx, msg, `位置 ${coord} 距离入口 ${entryCoord} 为 ${dist} 格，超过行动力 ${mov}！`);
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//   }
+//
+//   // Roll COC DEX for initiative (COC skill check against DEX)
+//   const dex = getAttr(mctx, '敏捷', 50);
+//   const { result: initRoll, detail: bpDetail } = rollD100(ctx, '');
+//   const initRank = successRank(initRoll, dex);
+//   const userId = mctx.player.userId;
+//   const pn = seal.format(mctx, '{$t玩家}');
+//
+//   // Update initiative list
+//   let initList = getInitiative(gid);
+//   // Remove previous entry for this user
+//   initList = initList.filter(e => e.userId !== userId);
+//   initList.push({ userId, name: pn, team, pos, dex, initRoll, initRank, coord, joinedAt: Date.now() });
+//   // Sort by initRank descending (大成功 first), then dex, then initRoll
+//   initList.sort((a, b) => b.initRank - a.initRank || b.dex - a.dex || b.initRoll - a.initRoll);
+//   setInitiative(gid, initList);
+//
+//   // Check faction obstacle: different factions cannot share the same cell
+//   if (!mapData.occupants) mapData.occupants = {};
+//   if (!canEnterCell(mapData, gid, coord, userId)) {
+//     seal.replyToSender(ctx, msg, `${coord} 已被不同阵营的角色占据，无法在此格加入战斗！`);
+//     return seal.ext.newCmdExecuteResult(true);
+//   }
+//
+//   // Place on map — use absolute serial if available, otherwise character name
+//   const bindRaw = ext.storageGet(`bta_bind_${gid}_${userId}`);
+//   if (bindRaw) {
+//     try {
+//       const bind = JSON.parse(bindRaw);
+//       mapData.occupants[coord] = bind.serial;
+//     } catch(e) {}
+//   } else {
+//     // No absolute serial — use name as placeholder (never generate relative number)
+//     mapData.occupants[coord] = pn;
+//   }
+//   ext.storageSet(`combat_map_${gid}`, JSON.stringify(mapData));
+//
+//   // Init combat HP
+//   initCombatHP(gid, userId, mctx, userId, mctx);
+//
+//   seal.replyToSender(ctx, msg,
+//     `${pn} 已加入战斗！\n` +
+//     `阵营: ${team}  位置: ${pos}(${coord})  敏捷: ${dex}  先攻检定: ${initRoll}\n` +
+//     `当前先攻表 (${initList.length}人):\n` +
+//     initList.map((e, i) => `  ${i+1}. ${e.name} [${e.team}] DEX${e.dex}+${e.initRoll}  ${e.coord}`).join('\n'));
+//   return seal.ext.newCmdExecuteResult(true);
+// };
+//
 // ============================================================
 //  .bta start (增强版) — 开始战斗
 //  锁定先攻表，自动变身，初始化行动次数
 // ============================================================
-const cmdBtaStartFull = seal.ext.newCmdItemInfo();
-cmdBtaStartFull.name = 'btastartfull';
-cmdBtaStartFull.help = '.btastartfull // .setab 1 模式开始战斗（初始化先攻与行动次数）\n等同于 .btastart + 先攻锁定 + 行动数分配';
-cmdBtaStartFull.solve = (ctx, msg, cmdArgs) => {
-  const mctx = seal.getCtxProxyFirst(ctx, cmdArgs) || ctx;
-  const gid = mctx.group ? mctx.group.groupId : 'private';
-
-  // Run the basic btastart logic
-  const snapKey = `bta_snapshot_${mctx.player.userId}`;
-  const snapshot = {};
-  const baseAttrs = ['力量','体型','体质','敏捷','外貌','教育','智力','意志','幸运'];
-  for (const a of baseAttrs) {
-    const v = seal.vars.intGet(mctx, a); snapshot[a] = v[1] ? v[0] : 0;
-  }
-  for (const s of ALL_COMBAT_SKILLS) {
-    const v = seal.vars.intGet(mctx, s); snapshot[s] = v[1] ? v[0] : 0;
-  }
-  snapshot['闪避'] = getAttr(mctx, '闪避');
-  snapshot['体力'] = getAttr(mctx, '体力', 10);
-  snapshot['体力上限'] = getAttr(mctx, '体力上限', 10);
-  snapshot['魔力'] = getAttr(mctx, '魔力') || getAttr(mctx, 'mp', 10);
-  snapshot['魔力上限'] = getAttr(mctx, '魔力上限') || getAttr(mctx, 'mp', 10);
-  snapshot['理智'] = getAttr(mctx, '理智') || getAttr(mctx, 'san', 50);
-  ext.storageSet(snapKey, JSON.stringify(snapshot));
-  seal.vars.intSet(mctx, '$gCombatActive', 1);
-  initCombatHP(gid, mctx.player.userId, mctx, mctx.player.userId, mctx);
-
-  // .setab 1 extras: initialize actions
-  const initList = getInitiative(gid);
-  let actions = getActions(gid);
-  for (const e of initList) {
-    if (!actions[e.userId]) {
-      actions[e.userId] = { 附加: 3, 主动: calcMainActions(gid, e.userId) };
-    }
-  }
-  setActions(gid, actions);
-
-  // Auto-transform all non-transformed participants
-  for (const e of initList) {
-    const uid2 = e.userId;
-    // We can't easily get ctx for other users, so skip auto-transform here
-    // (in practice, each player should .hs themselves before .bta start)
-  }
-
-  // Set combat state
-  setCombatState(gid, { phase: 'active', round: 1, activeIndex: 0 });
-
-  const pn = seal.format(mctx, '{$t玩家}');
-  let out = `${pn} 的战斗已开始！\n`;
-  out += `先攻表 (${initList.length}人):\n`;
-  out += initList.map((e, i) => `  ${i+1}. ${e.name} [${e.team}] ${e.coord}  附加×3 主动×${calcMainActions(gid, e.userId)}`).join('\n');
-  out += `\n\n` + renderMap(gid);
-  out += `\n\n当前回合: 1 | 行动顺序: ${initList[0] ? initList[0].name : '(无)'}\n`;
-  out += `使用 .sN 释放技能  .m 坐标 移动  .sN 附加动作技能`;
-  seal.replyToSender(ctx, msg, out);
-  return seal.ext.newCmdExecuteResult(true);
-};
-
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+// const cmdBtaStartFull = seal.ext.newCmdItemInfo();
+// cmdBtaStartFull.name = 'btastartfull';
+// cmdBtaStartFull.help = '.btastartfull // .setab 1 模式开始战斗（初始化先攻与行动次数）\n等同于 .btastart + 先攻锁定 + 行动数分配';
+// cmdBtaStartFull.solve = (ctx, msg, cmdArgs) => {
+//   const mctx = seal.getCtxProxyFirst(ctx, cmdArgs) || ctx;
+//   const gid = mctx.group ? mctx.group.groupId : 'private';
+//
+//   // Run the basic btastart logic
+//   const snapKey = `bta_snapshot_${mctx.player.userId}`;
+//   const snapshot = {};
+//   const baseAttrs = ['力量','体型','体质','敏捷','外貌','教育','智力','意志','幸运'];
+//   for (const a of baseAttrs) {
+//     const v = seal.vars.intGet(mctx, a); snapshot[a] = v[1] ? v[0] : 0;
+//   }
+//   for (const s of ALL_COMBAT_SKILLS) {
+//     const v = seal.vars.intGet(mctx, s); snapshot[s] = v[1] ? v[0] : 0;
+//   }
+//   snapshot['闪避'] = getAttr(mctx, '闪避');
+//   snapshot['体力'] = getAttr(mctx, '体力', 10);
+//   snapshot['体力上限'] = getAttr(mctx, '体力上限', 10);
+//   snapshot['魔力'] = getAttr(mctx, '魔力') || getAttr(mctx, 'mp', 10);
+//   snapshot['魔力上限'] = getAttr(mctx, '魔力上限') || getAttr(mctx, 'mp', 10);
+//   snapshot['理智'] = getAttr(mctx, '理智') || getAttr(mctx, 'san', 50);
+//   ext.storageSet(snapKey, JSON.stringify(snapshot));
+//   seal.vars.intSet(mctx, '$gCombatActive', 1);
+//   initCombatHP(gid, mctx.player.userId, mctx, mctx.player.userId, mctx);
+//
+//   // .setab 1 extras: initialize actions
+//   const initList = getInitiative(gid);
+//   let actions = getActions(gid);
+//   for (const e of initList) {
+//     if (!actions[e.userId]) {
+//       actions[e.userId] = { 附加: 3, 主动: calcMainActions(gid, e.userId) };
+//     }
+//   }
+//   setActions(gid, actions);
+//
+//   // Auto-transform all non-transformed participants
+//   for (const e of initList) {
+//     const uid2 = e.userId;
+//     // We can't easily get ctx for other users, so skip auto-transform here
+//     // (in practice, each player should .hs themselves before .bta start)
+//   }
+//
+//   // Set combat state
+//   setCombatState(gid, { phase: 'active', round: 1, activeIndex: 0 });
+//
+//   const pn = seal.format(mctx, '{$t玩家}');
+//   let out = `${pn} 的战斗已开始！\n`;
+//   out += `先攻表 (${initList.length}人):\n`;
+//   out += initList.map((e, i) => `  ${i+1}. ${e.name} [${e.team}] ${e.coord}  附加×3 主动×${calcMainActions(gid, e.userId)}`).join('\n');
+//   out += `\n\n` + renderMap(gid);
+//   out += `\n\n当前回合: 1 | 行动顺序: ${initList[0] ? initList[0].name : '(无)'}\n`;
+//   out += `使用 .sN 释放技能  .m 坐标 移动  .sN 附加动作技能`;
+//   seal.replyToSender(ctx, msg, out);
+//   return seal.ext.newCmdExecuteResult(true);
+// };
+//
 // ============================================================
 //  .btastartfull2  — .setab 2 PvP 模式开始战斗
 //  使用 Python HTTP 后端
@@ -5438,12 +5493,13 @@ const cmdBtaStartFull2 = seal.ext.newCmdItemInfo();
 cmdBtaStartFull2.name = 'btastartfull2';
 cmdBtaStartFull2.help =
   '.btastartfull2 // .setab 2 PvP模式开始战斗（Python后端）\n' +
-  '.btast / .btastt2  // 简写别名\n' +
+  '.btast / .btastt2 / .btastart / .btastartfull  // 兼容别名\n' +
   '.btast TEAM1 vs TEAM2  // 多人PvP格式：两队使用空格分隔的序号或TN战队别名\n' +
   '使用前确保 battle_http_server.py 已启动';
 cmdBtaStartFull2.solve = (ctx, msg, cmdArgs) => {
+  getAutoMode(ctx);
   const mctx = seal.getCtxProxyFirst(ctx, cmdArgs) || ctx;
-  const gid = mctx.group ? mctx.group.groupId : 'private';
+  const gid = getGid(ctx);
   const rawArgs = (cmdArgs.cleanArgs || '').trim();
   console.log('UI:1002', `[DEBUG btast] cmdBtaStartFull2 入口 rawArgs="${rawArgs}"`);
 
@@ -5601,13 +5657,13 @@ cmdBtaStartFull2.solve = (ctx, msg, cmdArgs) => {
   let mapData = null;
   if (mapRaw) { try { mapData = JSON.parse(mapRaw); } catch(e) {} }
   if (!mapData) {
-    seal.replyToSender(ctx, msg, '请先使用 .bta map 创建地图！或使用 .btast Y1 Y2 vs Y3 Y4 格式。');
+    seal.replyToSender(ctx, msg, '请使用 .btast Y1 Y2 vs Y3 Y4 格式开始战斗。旧本地地图指令已停用。');
     return seal.ext.newCmdExecuteResult(true);
   }
 
   const initList = getInitiative(gid);
   if (initList.length < 2) {
-    seal.replyToSender(ctx, msg, '至少需要2人加入战斗（使用 .bta int）！或使用 .btast Y1 Y2 vs Y3 Y4 格式。');
+    seal.replyToSender(ctx, msg, '请使用 .btast Y1 Y2 vs Y3 Y4 格式开始战斗。旧本地先攻指令已停用。');
     return seal.ext.newCmdExecuteResult(true);
   }
 
@@ -5719,6 +5775,7 @@ cmdBtaStartFullAI.help =
   '  .btastartfullai Y3 as Y1 with Y2  // 你操控Y1 + AI队友Y2 vs 对手Y3\n' +
   '  .btastartfullai Y12 Y1 as Y9      // 你操控Y9 vs 对手Y12+Y1';
 cmdBtaStartFullAI.solve = (ctx, msg, cmdArgs) => {
+  getAutoMode(ctx);
   const gid = getGid(ctx);
   const rawArgs = (cmdArgs.cleanArgs || '').split(/\s+/).filter(a => a.length > 0);
 
@@ -6105,7 +6162,7 @@ ext.cmdMap['clist'] = cmdClist;
 
 
 // ============================================================
-//  .s0/.s1...  — 技能使用指令 (.setab 1 & .setab 2)
+//  .s0/.s1...  — 技能使用指令 (.setab 2)
 //  语法: .s2 Y12 / .s2 @张三 / .s3 A1
 // ============================================================
 // ============================================================
@@ -7060,455 +7117,457 @@ function makeSkillCmd(skillNum) {
       return seal.ext.newCmdExecuteResult(true);
     }
 
-    // --- .setab 0/1: local state must be active ---
-    const state = getCombatState(gid);
-    if (!state || state.phase !== 'active') {
-      seal.replyToSender(ctx, msg, '当前不在战斗中！请先使用 .bta start 开始战斗。');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    // --- .sN end — manually end persistent effects (.setab 0/1 only) ---
-    const endArgs = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
-    if (endArgs.length >= 1 && endArgs[0].toLowerCase() === 'end') {
-      return endPersistentSpell(ctx, msg, gid, skillNum);
-    }
-
-    // --- Extract n# count from args (e.g. .s1 Y13 2#) ---
-    let skillCount = 1;
-    const filteredArgs = endArgs.filter(a => {
-      const m = a.match(/^(\d+)#$/);
-      if (m) { skillCount = Math.max(1, Math.min(99, parseInt(m[1]))); return false; }
-      return true;
-    });
-
-    // Verify it's this player's turn
-    const initList = getInitiative(gid);
-    const actions = getActions(gid);
-    const userId = ctx.player.userId;
-    const activeEntry = initList[state.activeIndex];
-    if (!activeEntry || activeEntry.userId !== userId) {
-      seal.replyToSender(ctx, msg, `现在不是你的回合！当前行动: ${activeEntry ? activeEntry.name : '?'}`);
-      return seal.ext.newCmdExecuteResult(true);
-    }
-    // Check remaining actions
-    const myActions = actions[userId] || { 附加: 0, 主动: 0 };
-    if (myActions.主动 < skillCount) {
-      seal.replyToSender(ctx, msg, `主动作不足！需要 ${skillCount} 次，剩余 ${myActions.主动} 次。`);
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    let output = '';
-    let isPassive = false;  // scoped for use in action decrement
-    const mctx = seal.getCtxProxyFirst(ctx, cmdArgs);
-    let actualExecCount = skillCount;  // actual executions (may be less if target dies)
-
-    if (skillNum === 0) {
-      // Basic melee attack — use best melee skill
-      const best = getBestMeleeSkill(ctx);
-      const pn = seal.format(ctx, '{$t玩家}');
-      if (mctx) {
-        const targetName = seal.format(mctx, '{$t玩家}');
-        initCombatHP(gid, userId, ctx, mctx.player.userId, mctx);
-
-        // --- Melee range check: 5x5 square centered on attacker ---
-        const mapRaw5 = ext.storageGet(`combat_map_${gid}`);
-        if (mapRaw5) {
-          try {
-            const md5 = JSON.parse(mapRaw5);
-            if (md5.occupants) {
-              let atkCoord = '', tgtCoord = '';
-              for (const [c, occ] of Object.entries(md5.occupants)) {
-                if (occ === userId || occ === pn) atkCoord = c;
-                if (occ === mctx.player.userId || occ === targetName) tgtCoord = c;
-              }
-              if (atkCoord && tgtCoord && !isInMeleeRange(atkCoord, tgtCoord)) {
-                seal.replyToSender(ctx, msg,
-                  `目标 ${targetName} 不在近战范围内！（近战范围：以自身为中心的5×5正方形）\n` +
-                  `你的位置: ${atkCoord}  目标位置: ${tgtCoord}`);
-                return seal.ext.newCmdExecuteResult(true);
-              }
-            }
-          } catch(e) {}
-        }
-
-        // Roll skillCount attacks, accumulate results
-        const allAtkResults = [];
-        const allAtkLines = [];
-        for (let ec = 0; ec < skillCount; ec++) {
-          const atkRollInfo = rollD100(ctx, '');
-          const atkRank = successRank(atkRollInfo.result, best.value);
-          const bpD = atkRollInfo.detail ? `, ${atkRollInfo.detail}` : '';
-          const line = `D100=${atkRollInfo.result}/${best.value}` +
-            (bpD ? ` (${atkRollInfo.result}[D100=${atkRollInfo.result}${bpD}])` : '') +
-            ` ${rankText(ctx, atkRank)}`;
-          allAtkResults.push({ roll: atkRollInfo.result, rank: atkRank, detail: atkRollInfo.detail });
-          allAtkLines.push(line);
-          // Check if target died (stop rolling if target HP <= 0)
-          if (ec < skillCount - 1) {
-            const hpCheck = getCombatHP(gid);
-            if (hpCheck[mctx.player.userId] !== undefined && hpCheck[mctx.player.userId] <= 0) break;
-          }
-        }
-        const actualMeleeCount = allAtkResults.length;
-
-        output = `${pn} 使用基础近战攻击【${best.name}=${best.value}】→ ${targetName}`;
-        if (skillCount > 1) output += ` ×${actualMeleeCount}`;
-        output += '\n';
-        output += allAtkLines.join('\n') + '\n';
-
-        if (isRangedSkill(best.name)) {
-          // Direct damage for each hit
-          let totalDmg = 0;
-          for (const ar of allAtkResults) {
-            if (ar.rank > 0) {
-              totalDmg += calcDamageAndSyncCard(mctx, ctx, mctx.player.userId, userId, gid,
-                ar.rank, ar.roll, '1d4', 1, 0, false, false);
-            }
-          }
-          if (totalDmg > 0) {
-            output += `直接命中 ${actualMeleeCount} 次，造成 ${totalDmg} 点伤害。\n`;
-          } else {
-            output += `${actualMeleeCount} 次攻击均未命中！\n`;
-          }
-        } else {
-          // Melee: store combined pending for all attacks
-          const pKey = `pending_atk_${gid}_${mctx.player.userId}`;
-          initCombatHP(gid, userId, ctx, mctx.player.userId, mctx);
-          ext.storageSet(pKey, JSON.stringify({
-            attackerName: pn, attackerUserId: userId,
-            skillName: best.name, skillValue: best.value,
-            atkResults: allAtkResults, atkCount: actualMeleeCount,
-            damageDice: '1d4', penetration: 1, lethality: 0,
-            bpSuffix: '', dmgAdvantage: false, dmgDisadvantage: false,
-            targetName, targetUserId: mctx.player.userId,
-            groupId: gid, subTarget: '', atkResultLine: output,
-            attackerRestimMode: 0, ts: Date.now()
-          }));
-          const tgtKey = `pending_targets_${gid}`;
-          const tgtRaw = ext.storageGet(tgtKey);
-          let tids = [];
-          if (tgtRaw) { try { tids = JSON.parse(tgtRaw); } catch(e) {} }
-          if (!tids.includes(mctx.player.userId)) { tids.push(mctx.player.userId); ext.storageSet(tgtKey, JSON.stringify(tids)); }
-          output += `@${targetName} 请做出反应：\n.e 闪避 / .e d  /  .e 格挡 / .e b  /  .e 反击 / .e c`;
-          if (actualMeleeCount > 1) output += `\n（${actualMeleeCount}次攻击，可使用 .ec ${actualMeleeCount}# 等批量反应）`;
-          actualExecCount = actualMeleeCount;
-        }
-      } else {
-        output = `${pn} 使用基础近战攻击【${best.name}=${best.value}】\n（请 @目标 指定攻击对象）`;
-        actualExecCount = 0;  // no target, no action consumed
-      }
-    } else {
-      // Spell execution: load spells and find spell N
-      const spells = getCachedSpells(ctx, gid);
-      const spell = spells.find(s => s.index === skillNum);
-      if (!spell) {
-        seal.replyToSender(ctx, msg, `未找到技能${skillNum}！请先使用 .st 录入法术数据。`);
-        return seal.ext.newCmdExecuteResult(true);
-      }
-      // Check spell timing — prefer additional action when available
-      const timing = spell['时机'] || 2;
-      isPassive = hasTiming(timing, 1);            // 1 = 被动
-      const isMain = hasTiming(timing, 2);         // 2 = 主动作
-      const isAdditional = hasTiming(timing, 3);   // 3 = 附加动作
-      if (!isMain && !isAdditional && !isPassive) {
-        seal.replyToSender(ctx, msg, `【${spell.name}】不能在主动作阶段使用（时机: ${TIMING_NAMES[timing]||timing}）`);
-        return seal.ext.newCmdExecuteResult(true);
-      }
-      // Determine which slot to consume (附加优先)
-      let useSlot = '主动';
-      if (isAdditional && myActions.附加 > 0) {
-        useSlot = '附加';
-      } else if (isMain && myActions.主动 > 0) {
-        useSlot = '主动';
-      } else if (isAdditional) {
-        seal.replyToSender(ctx, msg, '附加动作次数已用尽！');
-        return seal.ext.newCmdExecuteResult(true);
-      } else if (isMain) {
-        seal.replyToSender(ctx, msg, '主动作次数已用尽！');
-        return seal.ext.newCmdExecuteResult(true);
-      }
-      // Execute spell skillCount times
-      const spellOutputs = [];
-      for (let sc = 0; sc < skillCount; sc++) {
-        spellOutputs.push(executeSpell(ctx, mctx, spell, gid, isPassive ? 'passive' : 'main'));
-        // Check if target still alive
-        if (sc < skillCount - 1 && mctx && mctx.player) {
-          const hpCheck2 = getCombatHP(gid);
-          if (hpCheck2[mctx.player.userId] !== undefined && hpCheck2[mctx.player.userId] <= 0) break;
-        }
-      }
-      actualExecCount = spellOutputs.length;
-      output = spellOutputs.join('\n');
-      if (skillCount > 1) {
-        output = `【${spell.name}】×${spellOutputs.length}:\n` + output;
-      }
-    }
-
-    // Decrement action (passives don't consume actions; .s0 always uses 主动)
-    if (skillNum === 0) {
-      myActions.主动 -= actualExecCount;
-    } else if (!isPassive) {
-      myActions[useSlot] -= actualExecCount;
-    } else {
-      output += '\n（被动法术，不消耗主动作）';
-    }
-    setActions(gid, actions);
-
-    // Advance turn if out of main actions (skip for passives)
-    if (!isPassive && myActions.主动 <= 0) {
-      state.activeIndex = (state.activeIndex + 1) % initList.length;
-      if (state.activeIndex === 0) {
-        state.round++;
-        output += `\n===== 第 ${state.round} 回合 =====\n`;
-        // Show initiative table for the new round
-        const hpStoreRoundStart2 = getCombatHP(gid);
-        output += `先攻表:\n`;
-        output += formatInitiativeTable(initList, hpStoreRoundStart2);
-
-        // --- Tick down combat effects (回合后结算) ---
-        const effKey = `combat_effects_${gid}`;
-        const effRaw = ext.storageGet(effKey);
-        if (effRaw) {
-          try {
-            let effects = JSON.parse(effRaw);
-            let expiredMsgs = [];
-            effects = effects.filter(eff => {
-              // --- Craft countdown (制造剩余回合) ---
-              if (eff.type === 'create' && eff.craftRoundsRemaining !== undefined && eff.craftRoundsRemaining > 0) {
-                eff.craftRoundsRemaining -= 1;
-                if (eff.craftRoundsRemaining <= 0) {
-                  expiredMsgs.push(`制造完成：【${eff.template || eff.spellName}】已就绪！可使用 .g ${eff.template || eff.craftId} @目标 转移。`);
-                }
-              }
-              // --- Trigger countdown (引发延迟) ---
-              if (eff.type === 'trigger') {
-                eff.remainingRounds = (eff.remainingRounds || 0) - 1;
-                if (eff.remainingRounds <= 0) {
-                  if (eff.persistent) {
-                    // End the persistent source spell's effects (形态转换)
-                    effects = effects.filter(e => !(e.spellIndex === eff.sourceSpellIndex && e !== eff));
-                    expiredMsgs.push(`【${eff.sourceSpellName}】法术形态转换中...`);
-                  }
-                  expiredMsgs.push(`引发：自动释放技能${eff.triggerSpellIndex}！`);
-                  return false;  // remove trigger effect
-                }
-                return true;  // still counting down
-              }
-              // --- DOT damage application (before countdown) ---
-              if (eff.type === 'dot' && eff.dotDice && eff.targetUserId) {
-                const dotDmg = rollDice({}, eff.dotDice);  // ctx-less roll
-                if (dotDmg > 0) {
-                  const dotResult = absorbDamageWithShield(gid, eff.targetUserId, dotDmg);
-                  const actualDotDmg = dotResult.remainingDamage;
-                  const hpStore3 = getCombatHP(gid);
-                  let dotTargetHP = hpStore3[eff.targetUserId];
-                  if (dotTargetHP === undefined) dotTargetHP = 10;
-                  dotTargetHP = Math.max(0, dotTargetHP - actualDotDmg);
-                  hpStore3[eff.targetUserId] = dotTargetHP;
-                  setCombatHP(gid, hpStore3);
-                  if (dotResult.absorbedByShield > 0) expiredMsgs.push(...dotResult.shieldMsgs);
-                  expiredMsgs.push(`持续伤害【${eff.spellName || ''}】→ ${eff.dotDice}=${dotDmg}，造成 ${actualDotDmg} 点伤害（目标HP: ${dotTargetHP}）`);
-                  if (dotTargetHP <= 0) {
-                    expiredMsgs.push(`目标因持续伤害死亡，退出战斗！`);
-                    // Remove from initiative
-                    const dotInit = getInitiative(gid);
-                    setInitiative(gid, dotInit.filter(e => e.userId !== eff.targetUserId));
-                  }
-                }
-              }
-
-              // --- Zone effect processing ---
-              if (eff.type === 'zone') {
-                const mapRaw5 = ext.storageGet(`combat_map_${gid}`);
-                if (mapRaw5 && eff.radius > 0) {
-                  try {
-                    const md5 = JSON.parse(mapRaw5);
-                    // Update center if zone follows caster
-                    if (eff.centerFollows) {
-                      for (const [c, occ] of Object.entries(md5.occupants || {})) {
-                        if (occ === eff.sourceUserId) { eff.center = c; break; }
-                      }
-                    }
-                    const cp = parseCoord(eff.center);
-                    if (cp && md5.occupants) {
-                      for (const [coord, occId] of Object.entries(md5.occupants)) {
-                        const tp = parseCoord(coord);
-                        if (!tp) continue;
-                        const dist = Math.max(Math.abs(tp.col - cp.col), Math.abs(tp.row - cp.row));  // Chebyshev
-                        if (dist > eff.radius) continue;
-                        // 隔离：不受领域效果影响
-                        if (hasPhysicalIsolation(effects, occId)) continue;
-                        // 客体筛选（完整 token，35/135 含自身，3 不含自身）
-                        if (!zoneIncludes(eff.filter === undefined ? 35 : eff.filter,
-                                          occId, eff.sourceUserId, gid)) continue;
-                        const occTeam = getCharFaction(gid, occId);
-                        const isAlly = (occTeam === (getCharFaction(gid, eff.sourceUserId) || 'Y'));
-
-                        // Apply zone effects to this occupant
-                        if (eff.tickDmg && !(eff.ally_safe && isAlly)) {
-                          const zDmg = rollDice({}, eff.tickDmg);
-                          if (zDmg > 0) {
-                            const zResult = absorbDamageWithShield(gid, occId, zDmg);
-                            const zActual = zResult.remainingDamage;
-                            const hpSZ = getCombatHP(gid);
-                            let zHP = hpSZ[occId] || 10;
-                            zHP = Math.max(0, zHP - zActual);
-                            hpSZ[occId] = zHP;
-                            setCombatHP(gid, hpSZ);
-                            expiredMsgs.push(`领域【${eff.spellName || ''}】→ ${coord} 受到 ${zActual} 点伤害`);
-                          }
-                        }
-                        if (eff.tickHealHp && isAlly) {
-                          const zHeal = rollDice({}, eff.tickHealHp);
-                          if (zHeal > 0) {
-                            const hpSZ = getCombatHP(gid);
-                            let zHP = hpSZ[occId] || 10;
-                            zHP = Math.min(zHP + zHeal, (eff.maxHp || zHP + zHeal));
-                            hpSZ[occId] = zHP;
-                            setCombatHP(gid, hpSZ);
-                            expiredMsgs.push(`领域【${eff.spellName || ''}】→ ${coord} 回复 ${zHeal} HP`);
-                          }
-                        }
-                        if (eff.tickHealMp && isAlly) {
-                          const zMp = rollDice({}, eff.tickHealMp);
-                          // MP is tracked indirectly; store as note
-                          expiredMsgs.push(`领域【${eff.spellName || ''}】→ ${coord} 回复 ${zMp} MP`);
-                        }
-                      }
-                    }
-                  } catch(e) {}
-                }
-              }
-
-              // --- Regular duration tick-down ---
-              eff.remainingRounds = (eff.remainingRounds || 0) - 1;
-              if (eff.remainingRounds <= 0) {
-                // Persistent effects: don't expire, enter sustained state
-                if (eff.persistent) {
-                  eff.remainingRounds = -1;  // sentinel for "persistent, no countdown"
-                  eff.persistentActive = true;
-                  expiredMsgs.push(`持续效果【${eff.spellName || ''}】进入延续状态（使用 .s${eff.spellIndex || '?'} end 手动结束）`);
-                  return true;  // keep
-                }
-                expiredMsgs.push(`${eff.type === 'shield' ? '护盾' : eff.type === 'buff' ? '辅助效果' : eff.type === 'summon' ? '召唤物' : eff.type === 'create' ? '制造物' : '效果'}【${eff.spellName || ''}】已过期`);
-                // Remove summon from map
-                if (eff.type === 'summon' && eff.summonId) {
-                  const mapRaw3 = ext.storageGet(`combat_map_${gid}`);
-                  if (mapRaw3) {
-                    try {
-                      const md3 = JSON.parse(mapRaw3);
-                      if (md3.occupants) {
-                        for (const [coord, occ] of Object.entries(md3.occupants)) {
-                          if (occ === eff.summonId) { delete md3.occupants[coord]; break; }
-                        }
-                        ext.storageSet(`combat_map_${gid}`, JSON.stringify(md3));
-                      }
-                    } catch(e) {}
-                  }
-                }
-                // Remove craft from map
-                if (eff.type === 'create' && eff.craftId) {
-                  const mapRaw4 = ext.storageGet(`combat_map_${gid}`);
-                  if (mapRaw4) {
-                    try {
-                      const md4 = JSON.parse(mapRaw4);
-                      if (md4.occupants) {
-                        for (const [coord, occ] of Object.entries(md4.occupants)) {
-                          if (occ === eff.craftId) { delete md4.occupants[coord]; break; }
-                        }
-                        ext.storageSet(`combat_map_${gid}`, JSON.stringify(md4));
-                      }
-                    } catch(e) {}
-                  }
-                }
-                return false;  // remove
-              }
-              return true;  // keep
-            });
-            ext.storageSet(effKey, effects.length > 0 ? JSON.stringify(effects) : '');
-            if (expiredMsgs.length > 0) {
-              output += expiredMsgs.join('\n') + '\n';
-            }
-            if (effects.length > 0) {
-              output += `活跃效果: ${effects.map(e => `${e.spellName||'?'}(${e.remainingRounds}回合)`).join(', ')}\n`;
-            }
-          } catch(e) {}
-        }
-
-        // --- Chant countdown (吟唱回合倒数) ---
-        // Each round-end: for each active character, decrement spell 吟唱回合.
-        // When 吟唱回合 reaches 0, the spell is ready to execute.
-        const chantKey = `combat_chant_${gid}`;
-        const chantRaw = ext.storageGet(chantKey);
-        let chantData = {};
-        if (chantRaw) { try { chantData = JSON.parse(chantRaw); } catch(e) {} }
-        const currentUserId = initList[state.activeIndex] ? initList[state.activeIndex].userId : null;
-        // Only process the current character's chanting spells once per round
-        if (currentUserId) {
-          const userChants = chantData[currentUserId] || [];
-          let chantMsgs = [];
-          chantData[currentUserId] = userChants.filter(sc => {
-            sc.remainingChant = (sc.remainingChant || 0) - 1;
-            if (sc.remainingChant <= 0) {
-              chantMsgs.push(`吟唱完成！【${sc.spellName}】准备就绪，可以释放！`);
-              return false;  // remove from chant list
-            }
-            return true;
-          });
-          if (chantMsgs.length > 0) output += chantMsgs.join('\n') + '\n';
-          if (userChants.length > 0) {
-            output += `吟唱中: ${userChants.map(sc => `${sc.spellName}(${sc.remainingChant}回合)`).join(', ')}\n`;
-          }
-          ext.storageSet(chantKey, JSON.stringify(chantData));
-        }
-        // Expiry is settled before the new round's action budget is allocated,
-        // so a zone that just disappeared no longer grants MOV-based actions.
-        const actsNew = getActions(gid);
-        for (const k in actsNew) { actsNew[k] = { 附加: 3, 主动: calcMainActions(gid, k) }; }
-        setActions(gid, actsNew);
-      }
-      // --- HP threshold triggers ---
-      const thresholdMsgs = checkHpThresholds(gid, getInitiative(gid));
-      if (thresholdMsgs.length > 0) output += thresholdMsgs.join('\n') + '\n';
-
-      setCombatState(gid, state);
-      const next = initList[state.activeIndex];
-      // Show member status for the next character's turn
-      if (next) {
-        output += `\n【${next.name} 的回合！】\n`;
-        // ── 控制状态显示 ──
-        const statusBuffs = getActiveBuffs(gid, next.userId).filter(b => CONTROL_STATUS_TYPES.includes(b.auxType));
-        if (statusBuffs.length > 0) {
-          const statusStrs = statusBuffs.map(b => {
-            let s = `${b.auxType}(${b.remainingRounds}回合)`;
-            if (b.auxType === '击晕') s += `[保护:${String(b.auxVal) === '0' ? '不可攻击' : '可攻击'}]`;
-            return s;
-          });
-          output += `状态: ${statusStrs.join(' | ')}\n`;
-          if (!canBasicAttack(gid, next.userId)) output += '⚠ 无法普通攻击（缴械/击晕中）\n';
-          if (!canCastSkill(gid, next.userId)) output += '⚠ 无法释放技能（沉默/击晕中）\n';
-          if (!canMove(gid, next.userId)) output += '⚠ 无法移动（禁锢/击晕中）\n';
-        }
-        output += `成员状态:\n`;
-        const hpStoreMember2 = getCombatHP(gid);
-        output += initList.map(e => `  ${e.name} HP:${hpStoreMember2[e.userId] || 0}`).join('\n');
-      }
-      output += `\n下一位: ${next ? next.name : '?'}（${state.round ? '第'+state.round+'回合' : ''}）`;
-    } else {
-      output += `\n剩余主动作: ${myActions.主动}`;
-    }
-
-    // Split into action result (chunk 1) and turn info (chunk 2)
-    const chunks = [];
-    const roundStartIdx = output.indexOf('\n===== 第');
-    if (roundStartIdx > 0) {
-      chunks.push(output.substring(0, roundStartIdx).trim());
-      chunks.push(output.substring(roundStartIdx).trim());
-    } else {
-      chunks.push(output);
-    }
-    await sendTurnMessages(ctx, msg, chunks);
-    return seal.ext.newCmdExecuteResult(true);
+    return replyBackendBattleRequired(ctx, msg);
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+//     // --- .setab 0/1: local state must be active ---
+//     const state = getCombatState(gid);
+//     if (!state || state.phase !== 'active') {
+//       seal.replyToSender(ctx, msg, '当前不在战斗中！请先使用 .bta start 开始战斗。');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     // --- .sN end — manually end persistent effects (.setab 0/1 only) ---
+//     const endArgs = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
+//     if (endArgs.length >= 1 && endArgs[0].toLowerCase() === 'end') {
+//       return endPersistentSpell(ctx, msg, gid, skillNum);
+//     }
+//
+//     // --- Extract n# count from args (e.g. .s1 Y13 2#) ---
+//     let skillCount = 1;
+//     const filteredArgs = endArgs.filter(a => {
+//       const m = a.match(/^(\d+)#$/);
+//       if (m) { skillCount = Math.max(1, Math.min(99, parseInt(m[1]))); return false; }
+//       return true;
+//     });
+//
+//     // Verify it's this player's turn
+//     const initList = getInitiative(gid);
+//     const actions = getActions(gid);
+//     const userId = ctx.player.userId;
+//     const activeEntry = initList[state.activeIndex];
+//     if (!activeEntry || activeEntry.userId !== userId) {
+//       seal.replyToSender(ctx, msg, `现在不是你的回合！当前行动: ${activeEntry ? activeEntry.name : '?'}`);
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//     // Check remaining actions
+//     const myActions = actions[userId] || { 附加: 0, 主动: 0 };
+//     if (myActions.主动 < skillCount) {
+//       seal.replyToSender(ctx, msg, `主动作不足！需要 ${skillCount} 次，剩余 ${myActions.主动} 次。`);
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     let output = '';
+//     let isPassive = false;  // scoped for use in action decrement
+//     const mctx = seal.getCtxProxyFirst(ctx, cmdArgs);
+//     let actualExecCount = skillCount;  // actual executions (may be less if target dies)
+//
+//     if (skillNum === 0) {
+//       // Basic melee attack — use best melee skill
+//       const best = getBestMeleeSkill(ctx);
+//       const pn = seal.format(ctx, '{$t玩家}');
+//       if (mctx) {
+//         const targetName = seal.format(mctx, '{$t玩家}');
+//         initCombatHP(gid, userId, ctx, mctx.player.userId, mctx);
+//
+//         // --- Melee range check: 5x5 square centered on attacker ---
+//         const mapRaw5 = ext.storageGet(`combat_map_${gid}`);
+//         if (mapRaw5) {
+//           try {
+//             const md5 = JSON.parse(mapRaw5);
+//             if (md5.occupants) {
+//               let atkCoord = '', tgtCoord = '';
+//               for (const [c, occ] of Object.entries(md5.occupants)) {
+//                 if (occ === userId || occ === pn) atkCoord = c;
+//                 if (occ === mctx.player.userId || occ === targetName) tgtCoord = c;
+//               }
+//               if (atkCoord && tgtCoord && !isInMeleeRange(atkCoord, tgtCoord)) {
+//                 seal.replyToSender(ctx, msg,
+//                   `目标 ${targetName} 不在近战范围内！（近战范围：以自身为中心的5×5正方形）\n` +
+//                   `你的位置: ${atkCoord}  目标位置: ${tgtCoord}`);
+//                 return seal.ext.newCmdExecuteResult(true);
+//               }
+//             }
+//           } catch(e) {}
+//         }
+//
+//         // Roll skillCount attacks, accumulate results
+//         const allAtkResults = [];
+//         const allAtkLines = [];
+//         for (let ec = 0; ec < skillCount; ec++) {
+//           const atkRollInfo = rollD100(ctx, '');
+//           const atkRank = successRank(atkRollInfo.result, best.value);
+//           const bpD = atkRollInfo.detail ? `, ${atkRollInfo.detail}` : '';
+//           const line = `D100=${atkRollInfo.result}/${best.value}` +
+//             (bpD ? ` (${atkRollInfo.result}[D100=${atkRollInfo.result}${bpD}])` : '') +
+//             ` ${rankText(ctx, atkRank)}`;
+//           allAtkResults.push({ roll: atkRollInfo.result, rank: atkRank, detail: atkRollInfo.detail });
+//           allAtkLines.push(line);
+//           // Check if target died (stop rolling if target HP <= 0)
+//           if (ec < skillCount - 1) {
+//             const hpCheck = getCombatHP(gid);
+//             if (hpCheck[mctx.player.userId] !== undefined && hpCheck[mctx.player.userId] <= 0) break;
+//           }
+//         }
+//         const actualMeleeCount = allAtkResults.length;
+//
+//         output = `${pn} 使用基础近战攻击【${best.name}=${best.value}】→ ${targetName}`;
+//         if (skillCount > 1) output += ` ×${actualMeleeCount}`;
+//         output += '\n';
+//         output += allAtkLines.join('\n') + '\n';
+//
+//         if (isRangedSkill(best.name)) {
+//           // Direct damage for each hit
+//           let totalDmg = 0;
+//           for (const ar of allAtkResults) {
+//             if (ar.rank > 0) {
+//               totalDmg += calcDamageAndSyncCard(mctx, ctx, mctx.player.userId, userId, gid,
+//                 ar.rank, ar.roll, '1d4', 1, 0, false, false);
+//             }
+//           }
+//           if (totalDmg > 0) {
+//             output += `直接命中 ${actualMeleeCount} 次，造成 ${totalDmg} 点伤害。\n`;
+//           } else {
+//             output += `${actualMeleeCount} 次攻击均未命中！\n`;
+//           }
+//         } else {
+//           // Melee: store combined pending for all attacks
+//           const pKey = `pending_atk_${gid}_${mctx.player.userId}`;
+//           initCombatHP(gid, userId, ctx, mctx.player.userId, mctx);
+//           ext.storageSet(pKey, JSON.stringify({
+//             attackerName: pn, attackerUserId: userId,
+//             skillName: best.name, skillValue: best.value,
+//             atkResults: allAtkResults, atkCount: actualMeleeCount,
+//             damageDice: '1d4', penetration: 1, lethality: 0,
+//             bpSuffix: '', dmgAdvantage: false, dmgDisadvantage: false,
+//             targetName, targetUserId: mctx.player.userId,
+//             groupId: gid, subTarget: '', atkResultLine: output,
+//             attackerRestimMode: 0, ts: Date.now()
+//           }));
+//           const tgtKey = `pending_targets_${gid}`;
+//           const tgtRaw = ext.storageGet(tgtKey);
+//           let tids = [];
+//           if (tgtRaw) { try { tids = JSON.parse(tgtRaw); } catch(e) {} }
+//           if (!tids.includes(mctx.player.userId)) { tids.push(mctx.player.userId); ext.storageSet(tgtKey, JSON.stringify(tids)); }
+//           output += `@${targetName} 请做出反应：\n.e 闪避 / .e d  /  .e 格挡 / .e b  /  .e 反击 / .e c`;
+//           if (actualMeleeCount > 1) output += `\n（${actualMeleeCount}次攻击，可使用 .ec ${actualMeleeCount}# 等批量反应）`;
+//           actualExecCount = actualMeleeCount;
+//         }
+//       } else {
+//         output = `${pn} 使用基础近战攻击【${best.name}=${best.value}】\n（请 @目标 指定攻击对象）`;
+//         actualExecCount = 0;  // no target, no action consumed
+//       }
+//     } else {
+//       // Spell execution: load spells and find spell N
+//       const spells = getCachedSpells(ctx, gid);
+//       const spell = spells.find(s => s.index === skillNum);
+//       if (!spell) {
+//         seal.replyToSender(ctx, msg, `未找到技能${skillNum}！请先使用 .st 录入法术数据。`);
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//       // Check spell timing — prefer additional action when available
+//       const timing = spell['时机'] || 2;
+//       isPassive = hasTiming(timing, 1);            // 1 = 被动
+//       const isMain = hasTiming(timing, 2);         // 2 = 主动作
+//       const isAdditional = hasTiming(timing, 3);   // 3 = 附加动作
+//       if (!isMain && !isAdditional && !isPassive) {
+//         seal.replyToSender(ctx, msg, `【${spell.name}】不能在主动作阶段使用（时机: ${TIMING_NAMES[timing]||timing}）`);
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//       // Determine which slot to consume (附加优先)
+//       let useSlot = '主动';
+//       if (isAdditional && myActions.附加 > 0) {
+//         useSlot = '附加';
+//       } else if (isMain && myActions.主动 > 0) {
+//         useSlot = '主动';
+//       } else if (isAdditional) {
+//         seal.replyToSender(ctx, msg, '附加动作次数已用尽！');
+//         return seal.ext.newCmdExecuteResult(true);
+//       } else if (isMain) {
+//         seal.replyToSender(ctx, msg, '主动作次数已用尽！');
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//       // Execute spell skillCount times
+//       const spellOutputs = [];
+//       for (let sc = 0; sc < skillCount; sc++) {
+//         spellOutputs.push(executeSpell(ctx, mctx, spell, gid, isPassive ? 'passive' : 'main'));
+//         // Check if target still alive
+//         if (sc < skillCount - 1 && mctx && mctx.player) {
+//           const hpCheck2 = getCombatHP(gid);
+//           if (hpCheck2[mctx.player.userId] !== undefined && hpCheck2[mctx.player.userId] <= 0) break;
+//         }
+//       }
+//       actualExecCount = spellOutputs.length;
+//       output = spellOutputs.join('\n');
+//       if (skillCount > 1) {
+//         output = `【${spell.name}】×${spellOutputs.length}:\n` + output;
+//       }
+//     }
+//
+//     // Decrement action (passives don't consume actions; .s0 always uses 主动)
+//     if (skillNum === 0) {
+//       myActions.主动 -= actualExecCount;
+//     } else if (!isPassive) {
+//       myActions[useSlot] -= actualExecCount;
+//     } else {
+//       output += '\n（被动法术，不消耗主动作）';
+//     }
+//     setActions(gid, actions);
+//
+//     // Advance turn if out of main actions (skip for passives)
+//     if (!isPassive && myActions.主动 <= 0) {
+//       state.activeIndex = (state.activeIndex + 1) % initList.length;
+//       if (state.activeIndex === 0) {
+//         state.round++;
+//         output += `\n===== 第 ${state.round} 回合 =====\n`;
+//         // Show initiative table for the new round
+//         const hpStoreRoundStart2 = getCombatHP(gid);
+//         output += `先攻表:\n`;
+//         output += formatInitiativeTable(initList, hpStoreRoundStart2);
+//
+//         // --- Tick down combat effects (回合后结算) ---
+//         const effKey = `combat_effects_${gid}`;
+//         const effRaw = ext.storageGet(effKey);
+//         if (effRaw) {
+//           try {
+//             let effects = JSON.parse(effRaw);
+//             let expiredMsgs = [];
+//             effects = effects.filter(eff => {
+//               // --- Craft countdown (制造剩余回合) ---
+//               if (eff.type === 'create' && eff.craftRoundsRemaining !== undefined && eff.craftRoundsRemaining > 0) {
+//                 eff.craftRoundsRemaining -= 1;
+//                 if (eff.craftRoundsRemaining <= 0) {
+//                   expiredMsgs.push(`制造完成：【${eff.template || eff.spellName}】已就绪！可使用 .g ${eff.template || eff.craftId} @目标 转移。`);
+//                 }
+//               }
+//               // --- Trigger countdown (引发延迟) ---
+//               if (eff.type === 'trigger') {
+//                 eff.remainingRounds = (eff.remainingRounds || 0) - 1;
+//                 if (eff.remainingRounds <= 0) {
+//                   if (eff.persistent) {
+//                     // End the persistent source spell's effects (形态转换)
+//                     effects = effects.filter(e => !(e.spellIndex === eff.sourceSpellIndex && e !== eff));
+//                     expiredMsgs.push(`【${eff.sourceSpellName}】法术形态转换中...`);
+//                   }
+//                   expiredMsgs.push(`引发：自动释放技能${eff.triggerSpellIndex}！`);
+//                   return false;  // remove trigger effect
+//                 }
+//                 return true;  // still counting down
+//               }
+//               // --- DOT damage application (before countdown) ---
+//               if (eff.type === 'dot' && eff.dotDice && eff.targetUserId) {
+//                 const dotDmg = rollDice({}, eff.dotDice);  // ctx-less roll
+//                 if (dotDmg > 0) {
+//                   const dotResult = absorbDamageWithShield(gid, eff.targetUserId, dotDmg);
+//                   const actualDotDmg = dotResult.remainingDamage;
+//                   const hpStore3 = getCombatHP(gid);
+//                   let dotTargetHP = hpStore3[eff.targetUserId];
+//                   if (dotTargetHP === undefined) dotTargetHP = 10;
+//                   dotTargetHP = Math.max(0, dotTargetHP - actualDotDmg);
+//                   hpStore3[eff.targetUserId] = dotTargetHP;
+//                   setCombatHP(gid, hpStore3);
+//                   if (dotResult.absorbedByShield > 0) expiredMsgs.push(...dotResult.shieldMsgs);
+//                   expiredMsgs.push(`持续伤害【${eff.spellName || ''}】→ ${eff.dotDice}=${dotDmg}，造成 ${actualDotDmg} 点伤害（目标HP: ${dotTargetHP}）`);
+//                   if (dotTargetHP <= 0) {
+//                     expiredMsgs.push(`目标因持续伤害死亡，退出战斗！`);
+//                     // Remove from initiative
+//                     const dotInit = getInitiative(gid);
+//                     setInitiative(gid, dotInit.filter(e => e.userId !== eff.targetUserId));
+//                   }
+//                 }
+//               }
+//
+//               // --- Zone effect processing ---
+//               if (eff.type === 'zone') {
+//                 const mapRaw5 = ext.storageGet(`combat_map_${gid}`);
+//                 if (mapRaw5 && eff.radius > 0) {
+//                   try {
+//                     const md5 = JSON.parse(mapRaw5);
+//                     // Update center if zone follows caster
+//                     if (eff.centerFollows) {
+//                       for (const [c, occ] of Object.entries(md5.occupants || {})) {
+//                         if (occ === eff.sourceUserId) { eff.center = c; break; }
+//                       }
+//                     }
+//                     const cp = parseCoord(eff.center);
+//                     if (cp && md5.occupants) {
+//                       for (const [coord, occId] of Object.entries(md5.occupants)) {
+//                         const tp = parseCoord(coord);
+//                         if (!tp) continue;
+//                         const dist = Math.max(Math.abs(tp.col - cp.col), Math.abs(tp.row - cp.row));  // Chebyshev
+//                         if (dist > eff.radius) continue;
+//                         // 隔离：不受领域效果影响
+//                         if (hasPhysicalIsolation(effects, occId)) continue;
+//                         // 客体筛选（完整 token，35/135 含自身，3 不含自身）
+//                         if (!zoneIncludes(eff.filter === undefined ? 35 : eff.filter,
+//                                           occId, eff.sourceUserId, gid)) continue;
+//                         const occTeam = getCharFaction(gid, occId);
+//                         const isAlly = (occTeam === (getCharFaction(gid, eff.sourceUserId) || 'Y'));
+//
+//                         // Apply zone effects to this occupant
+//                         if (eff.tickDmg && !(eff.ally_safe && isAlly)) {
+//                           const zDmg = rollDice({}, eff.tickDmg);
+//                           if (zDmg > 0) {
+//                             const zResult = absorbDamageWithShield(gid, occId, zDmg);
+//                             const zActual = zResult.remainingDamage;
+//                             const hpSZ = getCombatHP(gid);
+//                             let zHP = hpSZ[occId] || 10;
+//                             zHP = Math.max(0, zHP - zActual);
+//                             hpSZ[occId] = zHP;
+//                             setCombatHP(gid, hpSZ);
+//                             expiredMsgs.push(`领域【${eff.spellName || ''}】→ ${coord} 受到 ${zActual} 点伤害`);
+//                           }
+//                         }
+//                         if (eff.tickHealHp && isAlly) {
+//                           const zHeal = rollDice({}, eff.tickHealHp);
+//                           if (zHeal > 0) {
+//                             const hpSZ = getCombatHP(gid);
+//                             let zHP = hpSZ[occId] || 10;
+//                             zHP = Math.min(zHP + zHeal, (eff.maxHp || zHP + zHeal));
+//                             hpSZ[occId] = zHP;
+//                             setCombatHP(gid, hpSZ);
+//                             expiredMsgs.push(`领域【${eff.spellName || ''}】→ ${coord} 回复 ${zHeal} HP`);
+//                           }
+//                         }
+//                         if (eff.tickHealMp && isAlly) {
+//                           const zMp = rollDice({}, eff.tickHealMp);
+//                           // MP is tracked indirectly; store as note
+//                           expiredMsgs.push(`领域【${eff.spellName || ''}】→ ${coord} 回复 ${zMp} MP`);
+//                         }
+//                       }
+//                     }
+//                   } catch(e) {}
+//                 }
+//               }
+//
+//               // --- Regular duration tick-down ---
+//               eff.remainingRounds = (eff.remainingRounds || 0) - 1;
+//               if (eff.remainingRounds <= 0) {
+//                 // Persistent effects: don't expire, enter sustained state
+//                 if (eff.persistent) {
+//                   eff.remainingRounds = -1;  // sentinel for "persistent, no countdown"
+//                   eff.persistentActive = true;
+//                   expiredMsgs.push(`持续效果【${eff.spellName || ''}】进入延续状态（使用 .s${eff.spellIndex || '?'} end 手动结束）`);
+//                   return true;  // keep
+//                 }
+//                 expiredMsgs.push(`${eff.type === 'shield' ? '护盾' : eff.type === 'buff' ? '辅助效果' : eff.type === 'summon' ? '召唤物' : eff.type === 'create' ? '制造物' : '效果'}【${eff.spellName || ''}】已过期`);
+//                 // Remove summon from map
+//                 if (eff.type === 'summon' && eff.summonId) {
+//                   const mapRaw3 = ext.storageGet(`combat_map_${gid}`);
+//                   if (mapRaw3) {
+//                     try {
+//                       const md3 = JSON.parse(mapRaw3);
+//                       if (md3.occupants) {
+//                         for (const [coord, occ] of Object.entries(md3.occupants)) {
+//                           if (occ === eff.summonId) { delete md3.occupants[coord]; break; }
+//                         }
+//                         ext.storageSet(`combat_map_${gid}`, JSON.stringify(md3));
+//                       }
+//                     } catch(e) {}
+//                   }
+//                 }
+//                 // Remove craft from map
+//                 if (eff.type === 'create' && eff.craftId) {
+//                   const mapRaw4 = ext.storageGet(`combat_map_${gid}`);
+//                   if (mapRaw4) {
+//                     try {
+//                       const md4 = JSON.parse(mapRaw4);
+//                       if (md4.occupants) {
+//                         for (const [coord, occ] of Object.entries(md4.occupants)) {
+//                           if (occ === eff.craftId) { delete md4.occupants[coord]; break; }
+//                         }
+//                         ext.storageSet(`combat_map_${gid}`, JSON.stringify(md4));
+//                       }
+//                     } catch(e) {}
+//                   }
+//                 }
+//                 return false;  // remove
+//               }
+//               return true;  // keep
+//             });
+//             ext.storageSet(effKey, effects.length > 0 ? JSON.stringify(effects) : '');
+//             if (expiredMsgs.length > 0) {
+//               output += expiredMsgs.join('\n') + '\n';
+//             }
+//             if (effects.length > 0) {
+//               output += `活跃效果: ${effects.map(e => `${e.spellName||'?'}(${e.remainingRounds}回合)`).join(', ')}\n`;
+//             }
+//           } catch(e) {}
+//         }
+//
+//         // --- Chant countdown (吟唱回合倒数) ---
+//         // Each round-end: for each active character, decrement spell 吟唱回合.
+//         // When 吟唱回合 reaches 0, the spell is ready to execute.
+//         const chantKey = `combat_chant_${gid}`;
+//         const chantRaw = ext.storageGet(chantKey);
+//         let chantData = {};
+//         if (chantRaw) { try { chantData = JSON.parse(chantRaw); } catch(e) {} }
+//         const currentUserId = initList[state.activeIndex] ? initList[state.activeIndex].userId : null;
+//         // Only process the current character's chanting spells once per round
+//         if (currentUserId) {
+//           const userChants = chantData[currentUserId] || [];
+//           let chantMsgs = [];
+//           chantData[currentUserId] = userChants.filter(sc => {
+//             sc.remainingChant = (sc.remainingChant || 0) - 1;
+//             if (sc.remainingChant <= 0) {
+//               chantMsgs.push(`吟唱完成！【${sc.spellName}】准备就绪，可以释放！`);
+//               return false;  // remove from chant list
+//             }
+//             return true;
+//           });
+//           if (chantMsgs.length > 0) output += chantMsgs.join('\n') + '\n';
+//           if (userChants.length > 0) {
+//             output += `吟唱中: ${userChants.map(sc => `${sc.spellName}(${sc.remainingChant}回合)`).join(', ')}\n`;
+//           }
+//           ext.storageSet(chantKey, JSON.stringify(chantData));
+//         }
+//         // Expiry is settled before the new round's action budget is allocated,
+//         // so a zone that just disappeared no longer grants MOV-based actions.
+//         const actsNew = getActions(gid);
+//         for (const k in actsNew) { actsNew[k] = { 附加: 3, 主动: calcMainActions(gid, k) }; }
+//         setActions(gid, actsNew);
+//       }
+//       // --- HP threshold triggers ---
+//       const thresholdMsgs = checkHpThresholds(gid, getInitiative(gid));
+//       if (thresholdMsgs.length > 0) output += thresholdMsgs.join('\n') + '\n';
+//
+//       setCombatState(gid, state);
+//       const next = initList[state.activeIndex];
+//       // Show member status for the next character's turn
+//       if (next) {
+//         output += `\n【${next.name} 的回合！】\n`;
+//         // ── 控制状态显示 ──
+//         const statusBuffs = getActiveBuffs(gid, next.userId).filter(b => CONTROL_STATUS_TYPES.includes(b.auxType));
+//         if (statusBuffs.length > 0) {
+//           const statusStrs = statusBuffs.map(b => {
+//             let s = `${b.auxType}(${b.remainingRounds}回合)`;
+//             if (b.auxType === '击晕') s += `[保护:${String(b.auxVal) === '0' ? '不可攻击' : '可攻击'}]`;
+//             return s;
+//           });
+//           output += `状态: ${statusStrs.join(' | ')}\n`;
+//           if (!canBasicAttack(gid, next.userId)) output += '⚠ 无法普通攻击（缴械/击晕中）\n';
+//           if (!canCastSkill(gid, next.userId)) output += '⚠ 无法释放技能（沉默/击晕中）\n';
+//           if (!canMove(gid, next.userId)) output += '⚠ 无法移动（禁锢/击晕中）\n';
+//         }
+//         output += `成员状态:\n`;
+//         const hpStoreMember2 = getCombatHP(gid);
+//         output += initList.map(e => `  ${e.name} HP:${hpStoreMember2[e.userId] || 0}`).join('\n');
+//       }
+//       output += `\n下一位: ${next ? next.name : '?'}（${state.round ? '第'+state.round+'回合' : ''}）`;
+//     } else {
+//       output += `\n剩余主动作: ${myActions.主动}`;
+//     }
+//
+//     // Split into action result (chunk 1) and turn info (chunk 2)
+//     const chunks = [];
+//     const roundStartIdx = output.indexOf('\n===== 第');
+//     if (roundStartIdx > 0) {
+//       chunks.push(output.substring(0, roundStartIdx).trim());
+//       chunks.push(output.substring(roundStartIdx).trim());
+//     } else {
+//       chunks.push(output);
+//     }
+//     await sendTurnMessages(ctx, msg, chunks);
+//     return seal.ext.newCmdExecuteResult(true);
   };
   return cmd;
 }
@@ -7568,103 +7627,105 @@ function makeAdditionalCmd() {
       return seal.ext.newCmdExecuteResult(true);
     }
 
-    const state = getCombatState(gid);
-    if (!state || state.phase !== 'active') {
-      seal.replyToSender(ctx, msg, '当前不在战斗中！请先使用 .bta start 开始战斗。');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-    const initList = getInitiative(gid);
-    const actions = getActions(gid);
-    const userId = ctx.player.userId;
-    const myActions = actions[userId] || { 附加: 3, 主动: 3 };
-    if (myActions.附加 <= 0) {
-      seal.replyToSender(ctx, msg, '你的附加动作次数已用尽！');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    const args = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
-    if (args.length < 1) {
-      seal.replyToSender(ctx, msg, '用法：.a m <坐标>（移动） 或 .a s<序号>（技能） 或 .a eat [目标]');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    let out = '';
-    const pn = seal.format(ctx, '{$t玩家}');
-
-    if (args[0].toLowerCase() === 'm' && args.length >= 2) {
-      // Movement
-      const targetCoord = args[1].toUpperCase();
-      const coord = parseCoord(targetCoord);
-      if (!coord) {
-        seal.replyToSender(ctx, msg, `无效坐标: ${targetCoord}（格式如 A1, B3）`);
-        return seal.ext.newCmdExecuteResult(true);
-      }
-      const mapRaw = ext.storageGet(`combat_map_${gid}`);
-      if (!mapRaw) {
-        seal.replyToSender(ctx, msg, '地图未初始化！请先 .bta map');
-        return seal.ext.newCmdExecuteResult(true);
-      }
-      const mapData = JSON.parse(mapRaw);
-      if (!mapData.occupants) mapData.occupants = {};
-      // Find current position
-      let oldCoord = '';
-      for (const [c, occ] of Object.entries(mapData.occupants)) {
-        if (occ === userId || occ === pn) { oldCoord = c; break; }
-      }
-      // Remove from old position
-      if (oldCoord) delete mapData.occupants[oldCoord];
-      // Place at new position (movement range: MOV or default 3)
-      const mov = getAttr(ctx, '行动力', 3);
-      if (oldCoord) {
-        const old = parseCoord(oldCoord);
-        const dist = Math.abs(coord.col - old.col) + Math.abs(coord.row - old.row);
-        if (dist > mov) {
-          seal.replyToSender(ctx, msg, `移动距离 ${dist} 超过行动力 ${mov}！`);
-          return seal.ext.newCmdExecuteResult(true);
-        }
-      }
-      // Check obstacles
-      if (mapData.obstacles && mapData.obstacles[targetCoord]) {
-        seal.replyToSender(ctx, msg, `${targetCoord} 是障碍物，无法移动到该格！`);
-        return seal.ext.newCmdExecuteResult(true);
-      }
-      // Check faction-based obstacle: different factions cannot share cells
-      if (!canEnterCell(mapData, gid, targetCoord, userId)) {
-        seal.replyToSender(ctx, msg, `${targetCoord} 已被不同阵营的角色占据，无法移动到该格！`);
-        return seal.ext.newCmdExecuteResult(true);
-      }
-      mapData.occupants[targetCoord] = userId;
-      ext.storageSet(`combat_map_${gid}`, JSON.stringify(mapData));
-      out = `${pn} 移动: ${oldCoord || '?'} → ${targetCoord}（消耗 1 附加动作，剩余 ${myActions.附加 - 1}）\n`;
-      out += renderMap(gid);
-    } else if (/^s\d+$/i.test(args[0])) {
-      // Additional action spell
-      const skillNum = parseInt(args[0].slice(1));
-      const spells = getCachedSpells(ctx, gid);
-      const spell = spells.find(s => s.index === skillNum);
-      if (!spell) {
-        seal.replyToSender(ctx, msg, `未找到技能${skillNum}！`);
-        return seal.ext.newCmdExecuteResult(true);
-      }
-      const timing = spell['时机'] || 2;
-      if (!hasTiming(timing, 3)) {  // 3 = 附加动作
-        seal.replyToSender(ctx, msg, `【${spell.name}】不能在附加动作阶段使用`);
-        return seal.ext.newCmdExecuteResult(true);
-      }
-      const mctx = seal.getCtxProxyFirst(ctx, cmdArgs);
-      out = executeSpell(ctx, mctx, spell, gid, 'additional');
-    } else {
-      seal.replyToSender(ctx, msg, '用法：.a m <坐标> 或 .a s<序号>');
-      return seal.ext.newCmdExecuteResult(true);
-    }
-
-    // Decrement additional action
-    myActions.附加 -= 1;
-    setActions(gid, actions);
-
-    out += `\n剩余: 主动×${myActions.主动} 附加×${myActions.附加}`;
-    seal.replyToSender(ctx, msg, out);
-    return seal.ext.newCmdExecuteResult(true);
+    return replyBackendBattleRequired(ctx, msg);
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+//     const state = getCombatState(gid);
+//     if (!state || state.phase !== 'active') {
+//       seal.replyToSender(ctx, msg, '当前不在战斗中！请先使用 .bta start 开始战斗。');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//     const initList = getInitiative(gid);
+//     const actions = getActions(gid);
+//     const userId = ctx.player.userId;
+//     const myActions = actions[userId] || { 附加: 3, 主动: 3 };
+//     if (myActions.附加 <= 0) {
+//       seal.replyToSender(ctx, msg, '你的附加动作次数已用尽！');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     const args = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
+//     if (args.length < 1) {
+//       seal.replyToSender(ctx, msg, '用法：.a m <坐标>（移动） 或 .a s<序号>（技能） 或 .a eat [目标]');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     let out = '';
+//     const pn = seal.format(ctx, '{$t玩家}');
+//
+//     if (args[0].toLowerCase() === 'm' && args.length >= 2) {
+//       // Movement
+//       const targetCoord = args[1].toUpperCase();
+//       const coord = parseCoord(targetCoord);
+//       if (!coord) {
+//         seal.replyToSender(ctx, msg, `无效坐标: ${targetCoord}（格式如 A1, B3）`);
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//       const mapRaw = ext.storageGet(`combat_map_${gid}`);
+//       if (!mapRaw) {
+//         seal.replyToSender(ctx, msg, '地图未初始化！请先 .bta map');
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//       const mapData = JSON.parse(mapRaw);
+//       if (!mapData.occupants) mapData.occupants = {};
+//       // Find current position
+//       let oldCoord = '';
+//       for (const [c, occ] of Object.entries(mapData.occupants)) {
+//         if (occ === userId || occ === pn) { oldCoord = c; break; }
+//       }
+//       // Remove from old position
+//       if (oldCoord) delete mapData.occupants[oldCoord];
+//       // Place at new position (movement range: MOV or default 3)
+//       const mov = getAttr(ctx, '行动力', 3);
+//       if (oldCoord) {
+//         const old = parseCoord(oldCoord);
+//         const dist = Math.abs(coord.col - old.col) + Math.abs(coord.row - old.row);
+//         if (dist > mov) {
+//           seal.replyToSender(ctx, msg, `移动距离 ${dist} 超过行动力 ${mov}！`);
+//           return seal.ext.newCmdExecuteResult(true);
+//         }
+//       }
+//       // Check obstacles
+//       if (mapData.obstacles && mapData.obstacles[targetCoord]) {
+//         seal.replyToSender(ctx, msg, `${targetCoord} 是障碍物，无法移动到该格！`);
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//       // Check faction-based obstacle: different factions cannot share cells
+//       if (!canEnterCell(mapData, gid, targetCoord, userId)) {
+//         seal.replyToSender(ctx, msg, `${targetCoord} 已被不同阵营的角色占据，无法移动到该格！`);
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//       mapData.occupants[targetCoord] = userId;
+//       ext.storageSet(`combat_map_${gid}`, JSON.stringify(mapData));
+//       out = `${pn} 移动: ${oldCoord || '?'} → ${targetCoord}（消耗 1 附加动作，剩余 ${myActions.附加 - 1}）\n`;
+//       out += renderMap(gid);
+//     } else if (/^s\d+$/i.test(args[0])) {
+//       // Additional action spell
+//       const skillNum = parseInt(args[0].slice(1));
+//       const spells = getCachedSpells(ctx, gid);
+//       const spell = spells.find(s => s.index === skillNum);
+//       if (!spell) {
+//         seal.replyToSender(ctx, msg, `未找到技能${skillNum}！`);
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//       const timing = spell['时机'] || 2;
+//       if (!hasTiming(timing, 3)) {  // 3 = 附加动作
+//         seal.replyToSender(ctx, msg, `【${spell.name}】不能在附加动作阶段使用`);
+//         return seal.ext.newCmdExecuteResult(true);
+//       }
+//       const mctx = seal.getCtxProxyFirst(ctx, cmdArgs);
+//       out = executeSpell(ctx, mctx, spell, gid, 'additional');
+//     } else {
+//       seal.replyToSender(ctx, msg, '用法：.a m <坐标> 或 .a s<序号>');
+//       return seal.ext.newCmdExecuteResult(true);
+//     }
+//
+//     // Decrement additional action
+//     myActions.附加 -= 1;
+//     setActions(gid, actions);
+//
+//     out += `\n剩余: 主动×${myActions.主动} 附加×${myActions.附加}`;
+//     seal.replyToSender(ctx, msg, out);
+//     return seal.ext.newCmdExecuteResult(true);
   };
   return cmd;
 }
@@ -8373,6 +8434,7 @@ const cmdTlist = seal.ext.newCmdItemInfo();
 cmdTlist.name = 'tlist';
 cmdTlist.help = '.tlist — 显示当前先攻表，按队伍分组显示所有角色及召唤物。';
 cmdTlist.solve = (ctx, msg, cmdArgs) => {
+  getAutoMode(ctx);
   const gid = getGid(ctx);
   const battleId = ext.storageGet(`pvp_battle_${gid}`);
 
@@ -8391,49 +8453,51 @@ cmdTlist.solve = (ctx, msg, cmdArgs) => {
     return seal.ext.newCmdExecuteResult(true);
   }
 
-  // Setab=0/1: read from local storage
-  const initRaw = ext.storageGet(`combat_initiative_${gid}`);
-  if (!initRaw) {
-    seal.replyToSender(ctx, msg, '当前无战斗，无法显示先攻表。');
-    return seal.ext.newCmdExecuteResult(true);
-  }
-  try {
-    const il = JSON.parse(initRaw);
-    const stateRaw = ext.storageGet(`combat_state_${gid}`);
-    const state = stateRaw ? JSON.parse(stateRaw) : null;
-    const rnd = state ? (state.round || 1) : 1;
-
-    // Group by team
-    const teams = {};
-    for (const e of il) {
-      const t = e.team || '?';
-      if (!teams[t]) teams[t] = [];
-      teams[t].push(e);
-    }
-
-    let out = `===== 先攻表（第${rnd}回合）=====`;
-    let idx = 0;
-    for (const [team, entries] of Object.entries(teams).sort()) {
-      const teamLabel = team === 'Y' ? 'Y队（友方）' : team === 'X' ? 'X队（敌方）' : `${team}队`;
-      out += `\n【${teamLabel}】`;
-      for (const e of entries) {
-        idx++;
-        const label = e.serial ? `【${e.serial}】${e.name || ''}` : (e.name || e.userId);
-        const hp = e.hp !== undefined ? e.hp : '?';
-        const hpMax = e.hpMax || hp;
-        const dex = e.dex || '?';
-        const roll = e.initRoll || '?';
-        const rankText = e.initRank !== undefined ? (e.initRank === 4 ? '大成功' : e.initRank === 3 ? '极难成功' : e.initRank === 2 ? '困难成功' : e.initRank === 1 ? '成功' : e.initRank === -1 ? '失败' : e.initRank === -2 ? '大失败' : '') : '';
-        const summonTag = e.isSummon ? '(召)' : '';
-        const actionLabel = e.isSummon ? '' : (e.actionLabel || '');
-        out += `\n  ${idx}. ${label}${summonTag}${actionLabel} D100=${roll}/DEX=${dex} ${rankText} HP:${hp}/${hpMax}`;
-      }
-    }
-    seal.replyToSender(ctx, msg, out.substring(0, 4000));
-  } catch (e) {
-    seal.replyToSender(ctx, msg, `[tlist] 读取先攻数据失败: ${e.message || e}`);
-  }
-  return seal.ext.newCmdExecuteResult(true);
+  return replyBackendBattleRequired(ctx, msg);
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+//   // Setab=0/1: read from local storage
+//   const initRaw = ext.storageGet(`combat_initiative_${gid}`);
+//   if (!initRaw) {
+//     seal.replyToSender(ctx, msg, '当前无战斗，无法显示先攻表。');
+//     return seal.ext.newCmdExecuteResult(true);
+//   }
+//   try {
+//     const il = JSON.parse(initRaw);
+//     const stateRaw = ext.storageGet(`combat_state_${gid}`);
+//     const state = stateRaw ? JSON.parse(stateRaw) : null;
+//     const rnd = state ? (state.round || 1) : 1;
+//
+//     // Group by team
+//     const teams = {};
+//     for (const e of il) {
+//       const t = e.team || '?';
+//       if (!teams[t]) teams[t] = [];
+//       teams[t].push(e);
+//     }
+//
+//     let out = `===== 先攻表（第${rnd}回合）=====`;
+//     let idx = 0;
+//     for (const [team, entries] of Object.entries(teams).sort()) {
+//       const teamLabel = team === 'Y' ? 'Y队（友方）' : team === 'X' ? 'X队（敌方）' : `${team}队`;
+//       out += `\n【${teamLabel}】`;
+//       for (const e of entries) {
+//         idx++;
+//         const label = e.serial ? `【${e.serial}】${e.name || ''}` : (e.name || e.userId);
+//         const hp = e.hp !== undefined ? e.hp : '?';
+//         const hpMax = e.hpMax || hp;
+//         const dex = e.dex || '?';
+//         const roll = e.initRoll || '?';
+//         const rankText = e.initRank !== undefined ? (e.initRank === 4 ? '大成功' : e.initRank === 3 ? '极难成功' : e.initRank === 2 ? '困难成功' : e.initRank === 1 ? '成功' : e.initRank === -1 ? '失败' : e.initRank === -2 ? '大失败' : '') : '';
+//         const summonTag = e.isSummon ? '(召)' : '';
+//         const actionLabel = e.isSummon ? '' : (e.actionLabel || '');
+//         out += `\n  ${idx}. ${label}${summonTag}${actionLabel} D100=${roll}/DEX=${dex} ${rankText} HP:${hp}/${hpMax}`;
+//       }
+//     }
+//     seal.replyToSender(ctx, msg, out.substring(0, 4000));
+//   } catch (e) {
+//     seal.replyToSender(ctx, msg, `[tlist] 读取先攻数据失败: ${e.message || e}`);
+//   }
+//   return seal.ext.newCmdExecuteResult(true);
 };
 
 // ============================================================
@@ -8518,7 +8582,8 @@ ext.cmdMap['ep2']       = makeECmd('ep2');
 ext.cmdMap['ep3']       = makeECmd('ep3');
 ext.cmdMap['hs']        = cmdHs;
 ext.cmdMap['unh']       = cmdUnh;
-ext.cmdMap['btastart'] = cmdBtaStart;
+// ext.cmdMap['btastart'] = cmdBtaStart; // 旧本地入口已退役
+ext.cmdMap['btastart'] = cmdBtaStartFull2;
 ext.cmdMap['btaend']   = cmdBtaEnd;
 ext.cmdMap['stb']      = cmdStb;
 ext.cmdMap['stsave']   = cmdStsave;
@@ -8531,10 +8596,12 @@ ext.cmdMap['app']      = cmdApp;
 ext.cmdMap['rem']      = cmdRem;
 ext.cmdMap['cm']       = cmdCm;
 ext.cmdMap['stc']      = cmdStc;
-ext.cmdMap['btaint']   = cmdBtaInt;
+// ext.cmdMap['btaint'] = cmdBtaInt; // 旧本地先攻已退役
+ext.cmdMap['btaint'] = makeRetiredLocalCmd('btaint');
 ext.cmdMap['a']        = makeAdditionalCmd();
 ext.cmdMap['m']        = makeMoveCmd();
-ext.cmdMap['btastartfull'] = cmdBtaStartFull;
+// ext.cmdMap['btastartfull'] = cmdBtaStartFull; // 旧本地入口已退役
+ext.cmdMap['btastartfull'] = cmdBtaStartFull2;
 ext.cmdMap['btastartfull2'] = cmdBtaStartFull2;
 ext.cmdMap['btastt2'] = cmdBtaStartFull2;
 ext.cmdMap['btastartfullai'] = cmdBtaStartFullAI;
@@ -8549,7 +8616,7 @@ ext.cmdMap['tlist']     = cmdTlist;
 
 
 // ============================================================
-//  .i end  — 手动结束当前回合 (.setab 1 & .setab 2)
+//  .i end  — 手动结束当前回合 (.setab 2)
 // ============================================================
 const cmdI = seal.ext.newCmdItemInfo();
 cmdI.name = 'i';
@@ -8590,267 +8657,269 @@ cmdI.solve = async (ctx, msg, cmdArgs) => {
     return seal.ext.newCmdExecuteResult(true);
   }
 
-  const state = getCombatState(gid);
-  if (!state || state.phase !== 'active') {
-    seal.replyToSender(ctx, msg, '当前不在战斗中！请先使用 .bta start 开始战斗。');
-    return seal.ext.newCmdExecuteResult(true);
-  }
-
-  // Verify it's this player's turn
-  const initList = getInitiative(gid);
-  const actions = getActions(gid);
-  const userId = ctx.player.userId;
-  const activeEntry = initList[state.activeIndex];
-  if (!activeEntry || activeEntry.userId !== userId) {
-    seal.replyToSender(ctx, msg, `现在不是你的回合！当前行动: ${activeEntry ? activeEntry.name : '?'}`);
-    return seal.ext.newCmdExecuteResult(true);
-  }
-
-  const pn = seal.format(ctx, '{$t玩家}');
-  let output = `${pn} 主动结束回合。\n`;
-
-  // Clear remaining actions
-  const myActions = actions[userId] || { 附加: 0, 主动: 0 };
-  const remainingMain = myActions.主动;
-  const remainingExtra = myActions.附加;
-  myActions.主动 = 0;
-  myActions.附加 = 0;
-  setActions(gid, actions);
-
-  output += `（剩余主动作×${remainingMain}、附加动作×${remainingExtra} 已清零）\n`;
-
-  // Advance turn
-  state.activeIndex = (state.activeIndex + 1) % initList.length;
-  if (state.activeIndex === 0) {
-    state.round++;
-    output += `\n===== 第 ${state.round} 回合 =====\n`;
-    // Show initiative table for the new round
-    const hpStoreRoundStart = getCombatHP(gid);
-    output += `先攻表:\n`;
-    output += formatInitiativeTable(initList, hpStoreRoundStart);
-
-    // --- Tick down combat effects (回合后结算) ---
-    const effKey = `combat_effects_${gid}`;
-    const effRaw = ext.storageGet(effKey);
-    if (effRaw) {
-      try {
-        let effects = JSON.parse(effRaw);
-        let expiredMsgs = [];
-        effects = effects.filter(eff => {
-          if (eff.type === 'create' && eff.craftRoundsRemaining !== undefined && eff.craftRoundsRemaining > 0) {
-            eff.craftRoundsRemaining -= 1;
-            if (eff.craftRoundsRemaining <= 0) {
-              expiredMsgs.push(`制造完成：【${eff.template || eff.spellName}】已就绪！可使用 .g ${eff.template || eff.craftId} @目标 转移。`);
-            }
-          }
-          if (eff.type === 'trigger') {
-            eff.remainingRounds = (eff.remainingRounds || 0) - 1;
-            if (eff.remainingRounds <= 0) {
-              if (eff.persistent) {
-                effects = effects.filter(e => !(e.spellIndex === eff.sourceSpellIndex && e !== eff));
-                expiredMsgs.push(`【${eff.sourceSpellName}】法术形态转换中...`);
-              }
-              expiredMsgs.push(`引发：自动释放技能${eff.triggerSpellIndex}！`);
-              return false;
-            }
-            return true;
-          }
-          // --- DOT damage application (before countdown) ---
-          if (eff.type === 'dot' && eff.dotDice && eff.targetUserId) {
-            const dotDmg = rollDice({}, eff.dotDice);
-            if (dotDmg > 0) {
-              const dotResult = absorbDamageWithShield(gid, eff.targetUserId, dotDmg);
-              const actualDotDmg = dotResult.remainingDamage;
-              const hpStore3 = getCombatHP(gid);
-              let dotTargetHP = hpStore3[eff.targetUserId];
-              if (dotTargetHP === undefined) dotTargetHP = 10;
-              dotTargetHP = Math.max(0, dotTargetHP - actualDotDmg);
-              hpStore3[eff.targetUserId] = dotTargetHP;
-              setCombatHP(gid, hpStore3);
-              if (dotResult.absorbedByShield > 0) expiredMsgs.push(...dotResult.shieldMsgs);
-              expiredMsgs.push(`持续伤害【${eff.spellName || ''}】→ ${eff.dotDice}=${dotDmg}，造成 ${actualDotDmg} 点伤害（目标HP: ${dotTargetHP}）`);
-            }
-          }
-          // --- Zone effect processing ---
-          if (eff.type === 'zone') {
-            const mapRaw6 = ext.storageGet(`combat_map_${gid}`);
-            if (mapRaw6 && eff.radius > 0) {
-              try {
-                const md6 = JSON.parse(mapRaw6);
-                if (eff.centerFollows) {
-                  for (const [c, occ] of Object.entries(md6.occupants || {})) {
-                    if (occ === eff.sourceUserId) { eff.center = c; break; }
-                  }
-                }
-                const cp2 = parseCoord(eff.center);
-                if (cp2 && md6.occupants) {
-                  for (const [coord, occId] of Object.entries(md6.occupants)) {
-                    const tp = parseCoord(coord);
-                    if (!tp) continue;
-                    const dist = Math.max(Math.abs(tp.col - cp2.col), Math.abs(tp.row - cp2.row));
-                    if (dist > eff.radius) continue;
-                    // 隔离：不受领域效果影响
-                    if (hasPhysicalIsolation(effects, occId)) continue;
-                    // 客体筛选（完整 token）
-                    if (!zoneIncludes(eff.filter === undefined ? 35 : eff.filter,
-                                      occId, eff.sourceUserId, gid)) continue;
-                    const occTeam = getCharFaction(gid, occId);
-                    const isAlly = (occTeam === (getCharFaction(gid, eff.sourceUserId) || 'Y'));
-                    if (eff.tickDmg && !(eff.ally_safe && isAlly)) {
-                      let zDmg = rollDice({}, eff.tickDmg);
-                      if (zDmg > 0) {
-                        // AUX 1-4,19: apply damage multipliers from zone source
-                        const srcUid = eff.sourceUserId;
-                        if (srcUid) zDmg = Math.floor(zDmg * getBuffDmgMult(gid, srcUid, occId) * getBuffDmgDiceMult(gid, srcUid));
-                        const zResult = absorbDamageWithShield(gid, occId, zDmg);
-                        const zActual = zResult.remainingDamage;
-                        const hpSZ = getCombatHP(gid);
-                        let zHP = hpSZ[occId] || 10;
-                        zHP = Math.max(0, zHP - zActual);
-                        hpSZ[occId] = zHP;
-                        setCombatHP(gid, hpSZ);
-                        expiredMsgs.push(`领域【${eff.spellName || ''}】→ ${coord} 受到 ${zActual} 点伤害`);
-                      }
-                    }
-                    if (eff.tickHealHp && isAlly) {
-                      let zHeal = rollDice({}, eff.tickHealHp);
-                      if (zHeal > 0) {
-                        zHeal = Math.floor(zHeal * getBuffHealPct(gid, occId, 'hp'));
-                        const hpSZ = getCombatHP(gid);
-                        let zHP = hpSZ[occId] || 10;
-                        zHP = Math.min(zHP + zHeal, zHP + zHeal);
-                        hpSZ[occId] = zHP;
-                        setCombatHP(gid, hpSZ);
-                        expiredMsgs.push(`领域【${eff.spellName || ''}】→ ${coord} 回复 ${zHeal} HP`);
-                      }
-                    }
-                  }
-                }
-              } catch(e) {}
-            }
-          }
-          eff.remainingRounds = (eff.remainingRounds || 0) - 1;
-          if (eff.remainingRounds <= 0) {
-            if (eff.persistent) {
-              eff.remainingRounds = -1;
-              eff.persistentActive = true;
-              expiredMsgs.push(`持续效果【${eff.spellName || ''}】进入延续状态（使用 .s${eff.spellIndex || '?'} end 手动结束）`);
-              return true;
-            }
-            expiredMsgs.push(`${eff.type === 'shield' ? '护盾' : eff.type === 'buff' ? '辅助效果' : eff.type === 'summon' ? '召唤物' : eff.type === 'create' ? '制造物' : '效果'}【${eff.spellName || ''}】已过期`);
-            if (eff.type === 'summon' && eff.summonId) {
-              const mapRaw3 = ext.storageGet(`combat_map_${gid}`);
-              if (mapRaw3) {
-                try {
-                  const md3 = JSON.parse(mapRaw3);
-                  if (md3.occupants) {
-                    for (const [coord, occ] of Object.entries(md3.occupants)) {
-                      if (occ === eff.summonId) { delete md3.occupants[coord]; break; }
-                    }
-                    ext.storageSet(`combat_map_${gid}`, JSON.stringify(md3));
-                  }
-                } catch(e) {}
-              }
-            }
-            if (eff.type === 'create' && eff.craftId) {
-              const mapRaw4 = ext.storageGet(`combat_map_${gid}`);
-              if (mapRaw4) {
-                try {
-                  const md4 = JSON.parse(mapRaw4);
-                  if (md4.occupants) {
-                    for (const [coord, occ] of Object.entries(md4.occupants)) {
-                      if (occ === eff.craftId) { delete md4.occupants[coord]; break; }
-                    }
-                    ext.storageSet(`combat_map_${gid}`, JSON.stringify(md4));
-                  }
-                } catch(e) {}
-              }
-            }
-            return false;
-          }
-          return true;
-        });
-        ext.storageSet(effKey, effects.length > 0 ? JSON.stringify(effects) : '');
-        if (expiredMsgs.length > 0) {
-          output += expiredMsgs.join('\n') + '\n';
-        }
-        if (effects.length > 0) {
-          output += `活跃效果: ${effects.map(e => `${e.spellName||'?'}(${e.remainingRounds}回合)`).join(', ')}\n`;
-        }
-      } catch(e) {}
-    }
-
-    // --- Chant countdown (吟唱回合倒数) ---
-    const chantKey = `combat_chant_${gid}`;
-    const chantRaw = ext.storageGet(chantKey);
-    if (chantRaw) {
-      try {
-        let chantData = JSON.parse(chantRaw);
-        const currentUserId = initList[state.activeIndex] ? initList[state.activeIndex].userId : null;
-        if (currentUserId) {
-          const userChants = chantData[currentUserId] || [];
-          let chantMsgs = [];
-          chantData[currentUserId] = userChants.filter(sc => {
-            sc.remainingChant = (sc.remainingChant || 0) - 1;
-            if (sc.remainingChant <= 0) {
-              chantMsgs.push(`吟唱完成！【${sc.spellName}】准备就绪，可以释放！`);
-              return false;
-            }
-            return true;
-          });
-          if (chantMsgs.length > 0) output += chantMsgs.join('\n') + '\n';
-          if (userChants.length > 0) {
-            output += `吟唱中: ${userChants.map(sc => `${sc.spellName}(${sc.remainingChant}回合)`).join(', ')}\n`;
-          }
-          ext.storageSet(chantKey, JSON.stringify(chantData));
-        }
-      } catch(e) {}
-    }
-    // Expiry is settled before the new round's action budget is allocated,
-    // so a zone that just disappeared no longer grants MOV-based actions.
-    const actsNew2 = getActions(gid);
-    for (const k in actsNew2) { actsNew2[k] = { 附加: 3, 主动: calcMainActions(gid, k) }; }
-    setActions(gid, actsNew2);
-  }
-  // --- HP threshold triggers ---
-  const thresholdMsgs2 = checkHpThresholds(gid, getInitiative(gid));
-  if (thresholdMsgs2.length > 0) output += thresholdMsgs2.join('\n') + '\n';
-
-  setCombatState(gid, state);
-  const next = initList[state.activeIndex];
-  // Show member status for the next character's turn
-  if (next) {
-    output += `\n【${next.name} 的回合！】\n`;
-    // ── 控制状态显示 ──
-    const statusBuffs2 = getActiveBuffs(gid, next.userId).filter(b => CONTROL_STATUS_TYPES.includes(b.auxType));
-    if (statusBuffs2.length > 0) {
-      const statusStrs2 = statusBuffs2.map(b => {
-        let s = `${b.auxType}(${b.remainingRounds}回合)`;
-        if (b.auxType === '击晕') s += `[保护:${String(b.auxVal) === '0' ? '不可攻击' : '可攻击'}]`;
-        return s;
-      });
-      output += `状态: ${statusStrs2.join(' | ')}\n`;
-      if (!canBasicAttack(gid, next.userId)) output += '⚠ 无法普通攻击（缴械/击晕中）\n';
-      if (!canCastSkill(gid, next.userId)) output += '⚠ 无法释放技能（沉默/击晕中）\n';
-      if (!canMove(gid, next.userId)) output += '⚠ 无法移动（禁锢/击晕中）\n';
-    }
-    output += `成员状态:\n`;
-    const hpStoreMember = getCombatHP(gid);
-    output += initList.map(e => `  ${e.name} HP:${hpStoreMember[e.userId] || 0}`).join('\n');
-  }
-  output += `\n下一位: ${next ? next.name : '?'}（${state.round ? '第'+state.round+'回合' : ''}）`;
-
-  // Split into action result and turn info chunks
-  const chunks2 = [];
-  const roundStartIdx2 = output.indexOf('\n===== 第');
-  if (roundStartIdx2 > 0) {
-    chunks2.push(output.substring(0, roundStartIdx2).trim());
-    chunks2.push(output.substring(roundStartIdx2).trim());
-  } else {
-    chunks2.push(output);
-  }
-  await sendTurnMessages(ctx, msg, chunks2);
-  return seal.ext.newCmdExecuteResult(true);
+  return replyBackendBattleRequired(ctx, msg);
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+//   const state = getCombatState(gid);
+//   if (!state || state.phase !== 'active') {
+//     seal.replyToSender(ctx, msg, '当前不在战斗中！请先使用 .bta start 开始战斗。');
+//     return seal.ext.newCmdExecuteResult(true);
+//   }
+//
+//   // Verify it's this player's turn
+//   const initList = getInitiative(gid);
+//   const actions = getActions(gid);
+//   const userId = ctx.player.userId;
+//   const activeEntry = initList[state.activeIndex];
+//   if (!activeEntry || activeEntry.userId !== userId) {
+//     seal.replyToSender(ctx, msg, `现在不是你的回合！当前行动: ${activeEntry ? activeEntry.name : '?'}`);
+//     return seal.ext.newCmdExecuteResult(true);
+//   }
+//
+//   const pn = seal.format(ctx, '{$t玩家}');
+//   let output = `${pn} 主动结束回合。\n`;
+//
+//   // Clear remaining actions
+//   const myActions = actions[userId] || { 附加: 0, 主动: 0 };
+//   const remainingMain = myActions.主动;
+//   const remainingExtra = myActions.附加;
+//   myActions.主动 = 0;
+//   myActions.附加 = 0;
+//   setActions(gid, actions);
+//
+//   output += `（剩余主动作×${remainingMain}、附加动作×${remainingExtra} 已清零）\n`;
+//
+//   // Advance turn
+//   state.activeIndex = (state.activeIndex + 1) % initList.length;
+//   if (state.activeIndex === 0) {
+//     state.round++;
+//     output += `\n===== 第 ${state.round} 回合 =====\n`;
+//     // Show initiative table for the new round
+//     const hpStoreRoundStart = getCombatHP(gid);
+//     output += `先攻表:\n`;
+//     output += formatInitiativeTable(initList, hpStoreRoundStart);
+//
+//     // --- Tick down combat effects (回合后结算) ---
+//     const effKey = `combat_effects_${gid}`;
+//     const effRaw = ext.storageGet(effKey);
+//     if (effRaw) {
+//       try {
+//         let effects = JSON.parse(effRaw);
+//         let expiredMsgs = [];
+//         effects = effects.filter(eff => {
+//           if (eff.type === 'create' && eff.craftRoundsRemaining !== undefined && eff.craftRoundsRemaining > 0) {
+//             eff.craftRoundsRemaining -= 1;
+//             if (eff.craftRoundsRemaining <= 0) {
+//               expiredMsgs.push(`制造完成：【${eff.template || eff.spellName}】已就绪！可使用 .g ${eff.template || eff.craftId} @目标 转移。`);
+//             }
+//           }
+//           if (eff.type === 'trigger') {
+//             eff.remainingRounds = (eff.remainingRounds || 0) - 1;
+//             if (eff.remainingRounds <= 0) {
+//               if (eff.persistent) {
+//                 effects = effects.filter(e => !(e.spellIndex === eff.sourceSpellIndex && e !== eff));
+//                 expiredMsgs.push(`【${eff.sourceSpellName}】法术形态转换中...`);
+//               }
+//               expiredMsgs.push(`引发：自动释放技能${eff.triggerSpellIndex}！`);
+//               return false;
+//             }
+//             return true;
+//           }
+//           // --- DOT damage application (before countdown) ---
+//           if (eff.type === 'dot' && eff.dotDice && eff.targetUserId) {
+//             const dotDmg = rollDice({}, eff.dotDice);
+//             if (dotDmg > 0) {
+//               const dotResult = absorbDamageWithShield(gid, eff.targetUserId, dotDmg);
+//               const actualDotDmg = dotResult.remainingDamage;
+//               const hpStore3 = getCombatHP(gid);
+//               let dotTargetHP = hpStore3[eff.targetUserId];
+//               if (dotTargetHP === undefined) dotTargetHP = 10;
+//               dotTargetHP = Math.max(0, dotTargetHP - actualDotDmg);
+//               hpStore3[eff.targetUserId] = dotTargetHP;
+//               setCombatHP(gid, hpStore3);
+//               if (dotResult.absorbedByShield > 0) expiredMsgs.push(...dotResult.shieldMsgs);
+//               expiredMsgs.push(`持续伤害【${eff.spellName || ''}】→ ${eff.dotDice}=${dotDmg}，造成 ${actualDotDmg} 点伤害（目标HP: ${dotTargetHP}）`);
+//             }
+//           }
+//           // --- Zone effect processing ---
+//           if (eff.type === 'zone') {
+//             const mapRaw6 = ext.storageGet(`combat_map_${gid}`);
+//             if (mapRaw6 && eff.radius > 0) {
+//               try {
+//                 const md6 = JSON.parse(mapRaw6);
+//                 if (eff.centerFollows) {
+//                   for (const [c, occ] of Object.entries(md6.occupants || {})) {
+//                     if (occ === eff.sourceUserId) { eff.center = c; break; }
+//                   }
+//                 }
+//                 const cp2 = parseCoord(eff.center);
+//                 if (cp2 && md6.occupants) {
+//                   for (const [coord, occId] of Object.entries(md6.occupants)) {
+//                     const tp = parseCoord(coord);
+//                     if (!tp) continue;
+//                     const dist = Math.max(Math.abs(tp.col - cp2.col), Math.abs(tp.row - cp2.row));
+//                     if (dist > eff.radius) continue;
+//                     // 隔离：不受领域效果影响
+//                     if (hasPhysicalIsolation(effects, occId)) continue;
+//                     // 客体筛选（完整 token）
+//                     if (!zoneIncludes(eff.filter === undefined ? 35 : eff.filter,
+//                                       occId, eff.sourceUserId, gid)) continue;
+//                     const occTeam = getCharFaction(gid, occId);
+//                     const isAlly = (occTeam === (getCharFaction(gid, eff.sourceUserId) || 'Y'));
+//                     if (eff.tickDmg && !(eff.ally_safe && isAlly)) {
+//                       let zDmg = rollDice({}, eff.tickDmg);
+//                       if (zDmg > 0) {
+//                         // AUX 1-4,19: apply damage multipliers from zone source
+//                         const srcUid = eff.sourceUserId;
+//                         if (srcUid) zDmg = Math.floor(zDmg * getBuffDmgMult(gid, srcUid, occId) * getBuffDmgDiceMult(gid, srcUid));
+//                         const zResult = absorbDamageWithShield(gid, occId, zDmg);
+//                         const zActual = zResult.remainingDamage;
+//                         const hpSZ = getCombatHP(gid);
+//                         let zHP = hpSZ[occId] || 10;
+//                         zHP = Math.max(0, zHP - zActual);
+//                         hpSZ[occId] = zHP;
+//                         setCombatHP(gid, hpSZ);
+//                         expiredMsgs.push(`领域【${eff.spellName || ''}】→ ${coord} 受到 ${zActual} 点伤害`);
+//                       }
+//                     }
+//                     if (eff.tickHealHp && isAlly) {
+//                       let zHeal = rollDice({}, eff.tickHealHp);
+//                       if (zHeal > 0) {
+//                         zHeal = Math.floor(zHeal * getBuffHealPct(gid, occId, 'hp'));
+//                         const hpSZ = getCombatHP(gid);
+//                         let zHP = hpSZ[occId] || 10;
+//                         zHP = Math.min(zHP + zHeal, zHP + zHeal);
+//                         hpSZ[occId] = zHP;
+//                         setCombatHP(gid, hpSZ);
+//                         expiredMsgs.push(`领域【${eff.spellName || ''}】→ ${coord} 回复 ${zHeal} HP`);
+//                       }
+//                     }
+//                   }
+//                 }
+//               } catch(e) {}
+//             }
+//           }
+//           eff.remainingRounds = (eff.remainingRounds || 0) - 1;
+//           if (eff.remainingRounds <= 0) {
+//             if (eff.persistent) {
+//               eff.remainingRounds = -1;
+//               eff.persistentActive = true;
+//               expiredMsgs.push(`持续效果【${eff.spellName || ''}】进入延续状态（使用 .s${eff.spellIndex || '?'} end 手动结束）`);
+//               return true;
+//             }
+//             expiredMsgs.push(`${eff.type === 'shield' ? '护盾' : eff.type === 'buff' ? '辅助效果' : eff.type === 'summon' ? '召唤物' : eff.type === 'create' ? '制造物' : '效果'}【${eff.spellName || ''}】已过期`);
+//             if (eff.type === 'summon' && eff.summonId) {
+//               const mapRaw3 = ext.storageGet(`combat_map_${gid}`);
+//               if (mapRaw3) {
+//                 try {
+//                   const md3 = JSON.parse(mapRaw3);
+//                   if (md3.occupants) {
+//                     for (const [coord, occ] of Object.entries(md3.occupants)) {
+//                       if (occ === eff.summonId) { delete md3.occupants[coord]; break; }
+//                     }
+//                     ext.storageSet(`combat_map_${gid}`, JSON.stringify(md3));
+//                   }
+//                 } catch(e) {}
+//               }
+//             }
+//             if (eff.type === 'create' && eff.craftId) {
+//               const mapRaw4 = ext.storageGet(`combat_map_${gid}`);
+//               if (mapRaw4) {
+//                 try {
+//                   const md4 = JSON.parse(mapRaw4);
+//                   if (md4.occupants) {
+//                     for (const [coord, occ] of Object.entries(md4.occupants)) {
+//                       if (occ === eff.craftId) { delete md4.occupants[coord]; break; }
+//                     }
+//                     ext.storageSet(`combat_map_${gid}`, JSON.stringify(md4));
+//                   }
+//                 } catch(e) {}
+//               }
+//             }
+//             return false;
+//           }
+//           return true;
+//         });
+//         ext.storageSet(effKey, effects.length > 0 ? JSON.stringify(effects) : '');
+//         if (expiredMsgs.length > 0) {
+//           output += expiredMsgs.join('\n') + '\n';
+//         }
+//         if (effects.length > 0) {
+//           output += `活跃效果: ${effects.map(e => `${e.spellName||'?'}(${e.remainingRounds}回合)`).join(', ')}\n`;
+//         }
+//       } catch(e) {}
+//     }
+//
+//     // --- Chant countdown (吟唱回合倒数) ---
+//     const chantKey = `combat_chant_${gid}`;
+//     const chantRaw = ext.storageGet(chantKey);
+//     if (chantRaw) {
+//       try {
+//         let chantData = JSON.parse(chantRaw);
+//         const currentUserId = initList[state.activeIndex] ? initList[state.activeIndex].userId : null;
+//         if (currentUserId) {
+//           const userChants = chantData[currentUserId] || [];
+//           let chantMsgs = [];
+//           chantData[currentUserId] = userChants.filter(sc => {
+//             sc.remainingChant = (sc.remainingChant || 0) - 1;
+//             if (sc.remainingChant <= 0) {
+//               chantMsgs.push(`吟唱完成！【${sc.spellName}】准备就绪，可以释放！`);
+//               return false;
+//             }
+//             return true;
+//           });
+//           if (chantMsgs.length > 0) output += chantMsgs.join('\n') + '\n';
+//           if (userChants.length > 0) {
+//             output += `吟唱中: ${userChants.map(sc => `${sc.spellName}(${sc.remainingChant}回合)`).join(', ')}\n`;
+//           }
+//           ext.storageSet(chantKey, JSON.stringify(chantData));
+//         }
+//       } catch(e) {}
+//     }
+//     // Expiry is settled before the new round's action budget is allocated,
+//     // so a zone that just disappeared no longer grants MOV-based actions.
+//     const actsNew2 = getActions(gid);
+//     for (const k in actsNew2) { actsNew2[k] = { 附加: 3, 主动: calcMainActions(gid, k) }; }
+//     setActions(gid, actsNew2);
+//   }
+//   // --- HP threshold triggers ---
+//   const thresholdMsgs2 = checkHpThresholds(gid, getInitiative(gid));
+//   if (thresholdMsgs2.length > 0) output += thresholdMsgs2.join('\n') + '\n';
+//
+//   setCombatState(gid, state);
+//   const next = initList[state.activeIndex];
+//   // Show member status for the next character's turn
+//   if (next) {
+//     output += `\n【${next.name} 的回合！】\n`;
+//     // ── 控制状态显示 ──
+//     const statusBuffs2 = getActiveBuffs(gid, next.userId).filter(b => CONTROL_STATUS_TYPES.includes(b.auxType));
+//     if (statusBuffs2.length > 0) {
+//       const statusStrs2 = statusBuffs2.map(b => {
+//         let s = `${b.auxType}(${b.remainingRounds}回合)`;
+//         if (b.auxType === '击晕') s += `[保护:${String(b.auxVal) === '0' ? '不可攻击' : '可攻击'}]`;
+//         return s;
+//       });
+//       output += `状态: ${statusStrs2.join(' | ')}\n`;
+//       if (!canBasicAttack(gid, next.userId)) output += '⚠ 无法普通攻击（缴械/击晕中）\n';
+//       if (!canCastSkill(gid, next.userId)) output += '⚠ 无法释放技能（沉默/击晕中）\n';
+//       if (!canMove(gid, next.userId)) output += '⚠ 无法移动（禁锢/击晕中）\n';
+//     }
+//     output += `成员状态:\n`;
+//     const hpStoreMember = getCombatHP(gid);
+//     output += initList.map(e => `  ${e.name} HP:${hpStoreMember[e.userId] || 0}`).join('\n');
+//   }
+//   output += `\n下一位: ${next ? next.name : '?'}（${state.round ? '第'+state.round+'回合' : ''}）`;
+//
+//   // Split into action result and turn info chunks
+//   const chunks2 = [];
+//   const roundStartIdx2 = output.indexOf('\n===== 第');
+//   if (roundStartIdx2 > 0) {
+//     chunks2.push(output.substring(0, roundStartIdx2).trim());
+//     chunks2.push(output.substring(roundStartIdx2).trim());
+//   } else {
+//     chunks2.push(output);
+//   }
+//   await sendTurnMessages(ctx, msg, chunks2);
+//   return seal.ext.newCmdExecuteResult(true);
 };
 ext.cmdMap['i'] = cmdI;
 // Register .s0 through .s30 skill commands
@@ -8886,97 +8955,98 @@ ext.cmdMap['c'] = cmdC;
 //  .g <物品名> @目标  — 制造物转移
 //  将已完成的制造物转移给目标角色，写入HP/MP/SAN/技能属性。
 // ============================================================
-const cmdG = seal.ext.newCmdItemInfo();
-cmdG.name = 'g';
-cmdG.help =
-  '.g <物品名> @目标 // 将制造物转移给目标角色\n' +
-  '.g 魔法药剂 @张三  // 将【魔法药剂】转移给张三\n' +
-  '转移后，物品属性（HP/MP/SAN/技能）写入目标角色卡。\n' +
-  '需在战斗中且制造物已就绪（制造回合数归零后）使用。';
-cmdG.allowDelegate = true;
-cmdG.solve = (ctx, msg, cmdArgs) => {
-  const gid = getGid(ctx);
-  const state = getCombatState(gid);
-  if (!state || state.phase !== 'active') {
-    seal.replyToSender(ctx, msg, '当前不在战斗中！请先使用 .bta start 开始战斗。');
-    return seal.ext.newCmdExecuteResult(true);
-  }
-
-  const mctx = seal.getCtxProxyFirst(ctx, cmdArgs);
-  if (!mctx || !mctx.player) {
-    seal.replyToSender(ctx, msg, '请 @目标 指定转移对象！格式：.g <物品名> @目标');
-    return seal.ext.newCmdExecuteResult(true);
-  }
-
-  const args = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
-  if (args.length < 1) {
-    seal.replyToSender(ctx, msg, '用法：.g <物品名> @目标');
-    return seal.ext.newCmdExecuteResult(true);
-  }
-  const itemName = args[0];
-
-  // Find craft effect owned by ctx.player
-  const effKey = `combat_effects_${gid}`;
-  const raw = ext.storageGet(effKey);
-  if (!raw) {
-    seal.replyToSender(ctx, msg, '没有活跃的制造物！');
-    return seal.ext.newCmdExecuteResult(true);
-  }
-  let effects;
-  try { effects = JSON.parse(raw); } catch(e) {
-    seal.replyToSender(ctx, msg, '效果数据损坏。');
-    return seal.ext.newCmdExecuteResult(true);
-  }
-
-  // Find matching craft item
-  const craftIdx = effects.findIndex(eff =>
-    eff.type === 'create' &&
-    eff.sourceUserId === ctx.player.userId &&
-    (eff.template === itemName || eff.craftId === itemName) &&
-    (eff.craftRoundsRemaining === undefined || eff.craftRoundsRemaining <= 0)
-  );
-  if (craftIdx === -1) {
-    seal.replyToSender(ctx, msg, `未找到你的制造物【${itemName}】，或该物品尚未完成制造。`);
-    return seal.ext.newCmdExecuteResult(true);
-  }
-
-  const craft = effects[craftIdx];
-
-  // Transfer: write craft attributes to target character card
-  const templates = getCachedCraftTemplates(ctx, gid);
-  const tmpl = templates.find(t => t.name === craft.template);
-  let out = `${seal.format(ctx, '{$t玩家}')} 将【${craft.template || itemName}】转移给 ${seal.format(mctx, '{$t玩家}')}\n`;
-  if (tmpl) {
-    // Write base attributes
-    if (tmpl.HP !== undefined) seal.vars.intSet(mctx, '体力', tmpl.HP);
-    if (tmpl.MP !== undefined) seal.vars.intSet(mctx, '魔力', tmpl.MP);
-    if (tmpl.SAN !== undefined) seal.vars.intSet(mctx, '理智', tmpl.SAN);
-    if (tmpl.STR !== undefined) seal.vars.intSet(mctx, '力量', tmpl.STR);
-    if (tmpl.CON !== undefined) seal.vars.intSet(mctx, '体质', tmpl.CON);
-    if (tmpl.SIZ !== undefined) seal.vars.intSet(mctx, '体型', tmpl.SIZ);
-    if (tmpl.DEX !== undefined) seal.vars.intSet(mctx, '敏捷', tmpl.DEX);
-    if (tmpl.APP !== undefined) seal.vars.intSet(mctx, '外貌', tmpl.APP);
-    if (tmpl.INT !== undefined) seal.vars.intSet(mctx, '智力', tmpl.INT);
-    if (tmpl.POW !== undefined) seal.vars.intSet(mctx, '意志', tmpl.POW);
-    if (tmpl.EDU !== undefined) seal.vars.intSet(mctx, '教育', tmpl.EDU);
-    // Write skills as item-specific attributes
-    for (let si = 0; si < tmpl.skills.length; si++) {
-      const skStr = tmpl.skills[si];
-      seal.vars.strSet(mctx, `物品技能_${itemName}_${si+1}`, skStr);
-    }
-    out += `已写入属性: HP${tmpl.HP||'?'} MP${tmpl.MP||'?'} SAN${tmpl.SAN||'?'}`;
-    if (tmpl.skills.length > 0) out += ` 技能: ${tmpl.skills.join(', ')}`;
-    out += '\n';
-  }
-
-  // Remove craft from effects
-  effects.splice(craftIdx, 1);
-  ext.storageSet(effKey, effects.length > 0 ? JSON.stringify(effects) : '');
-
-  seal.replyToSender(ctx, msg, out);
-  return seal.ext.newCmdExecuteResult(true);
-};
-
+// [已退役 setab 0/1] 以下旧本地实现仅保留供查阅，不参与执行。
+// const cmdG = seal.ext.newCmdItemInfo();
+// cmdG.name = 'g';
+// cmdG.help =
+//   '.g <物品名> @目标 // 将制造物转移给目标角色\n' +
+//   '.g 魔法药剂 @张三  // 将【魔法药剂】转移给张三\n' +
+//   '转移后，物品属性（HP/MP/SAN/技能）写入目标角色卡。\n' +
+//   '需在战斗中且制造物已就绪（制造回合数归零后）使用。';
+// cmdG.allowDelegate = true;
+// cmdG.solve = (ctx, msg, cmdArgs) => {
+//   const gid = getGid(ctx);
+//   const state = getCombatState(gid);
+//   if (!state || state.phase !== 'active') {
+//     seal.replyToSender(ctx, msg, '当前不在战斗中！请先使用 .bta start 开始战斗。');
+//     return seal.ext.newCmdExecuteResult(true);
+//   }
+//
+//   const mctx = seal.getCtxProxyFirst(ctx, cmdArgs);
+//   if (!mctx || !mctx.player) {
+//     seal.replyToSender(ctx, msg, '请 @目标 指定转移对象！格式：.g <物品名> @目标');
+//     return seal.ext.newCmdExecuteResult(true);
+//   }
+//
+//   const args = cmdArgs.cleanArgs.split(/\s+/).filter(a => a.length > 0);
+//   if (args.length < 1) {
+//     seal.replyToSender(ctx, msg, '用法：.g <物品名> @目标');
+//     return seal.ext.newCmdExecuteResult(true);
+//   }
+//   const itemName = args[0];
+//
+//   // Find craft effect owned by ctx.player
+//   const effKey = `combat_effects_${gid}`;
+//   const raw = ext.storageGet(effKey);
+//   if (!raw) {
+//     seal.replyToSender(ctx, msg, '没有活跃的制造物！');
+//     return seal.ext.newCmdExecuteResult(true);
+//   }
+//   let effects;
+//   try { effects = JSON.parse(raw); } catch(e) {
+//     seal.replyToSender(ctx, msg, '效果数据损坏。');
+//     return seal.ext.newCmdExecuteResult(true);
+//   }
+//
+//   // Find matching craft item
+//   const craftIdx = effects.findIndex(eff =>
+//     eff.type === 'create' &&
+//     eff.sourceUserId === ctx.player.userId &&
+//     (eff.template === itemName || eff.craftId === itemName) &&
+//     (eff.craftRoundsRemaining === undefined || eff.craftRoundsRemaining <= 0)
+//   );
+//   if (craftIdx === -1) {
+//     seal.replyToSender(ctx, msg, `未找到你的制造物【${itemName}】，或该物品尚未完成制造。`);
+//     return seal.ext.newCmdExecuteResult(true);
+//   }
+//
+//   const craft = effects[craftIdx];
+//
+//   // Transfer: write craft attributes to target character card
+//   const templates = getCachedCraftTemplates(ctx, gid);
+//   const tmpl = templates.find(t => t.name === craft.template);
+//   let out = `${seal.format(ctx, '{$t玩家}')} 将【${craft.template || itemName}】转移给 ${seal.format(mctx, '{$t玩家}')}\n`;
+//   if (tmpl) {
+//     // Write base attributes
+//     if (tmpl.HP !== undefined) seal.vars.intSet(mctx, '体力', tmpl.HP);
+//     if (tmpl.MP !== undefined) seal.vars.intSet(mctx, '魔力', tmpl.MP);
+//     if (tmpl.SAN !== undefined) seal.vars.intSet(mctx, '理智', tmpl.SAN);
+//     if (tmpl.STR !== undefined) seal.vars.intSet(mctx, '力量', tmpl.STR);
+//     if (tmpl.CON !== undefined) seal.vars.intSet(mctx, '体质', tmpl.CON);
+//     if (tmpl.SIZ !== undefined) seal.vars.intSet(mctx, '体型', tmpl.SIZ);
+//     if (tmpl.DEX !== undefined) seal.vars.intSet(mctx, '敏捷', tmpl.DEX);
+//     if (tmpl.APP !== undefined) seal.vars.intSet(mctx, '外貌', tmpl.APP);
+//     if (tmpl.INT !== undefined) seal.vars.intSet(mctx, '智力', tmpl.INT);
+//     if (tmpl.POW !== undefined) seal.vars.intSet(mctx, '意志', tmpl.POW);
+//     if (tmpl.EDU !== undefined) seal.vars.intSet(mctx, '教育', tmpl.EDU);
+//     // Write skills as item-specific attributes
+//     for (let si = 0; si < tmpl.skills.length; si++) {
+//       const skStr = tmpl.skills[si];
+//       seal.vars.strSet(mctx, `物品技能_${itemName}_${si+1}`, skStr);
+//     }
+//     out += `已写入属性: HP${tmpl.HP||'?'} MP${tmpl.MP||'?'} SAN${tmpl.SAN||'?'}`;
+//     if (tmpl.skills.length > 0) out += ` 技能: ${tmpl.skills.join(', ')}`;
+//     out += '\n';
+//   }
+//
+//   // Remove craft from effects
+//   effects.splice(craftIdx, 1);
+//   ext.storageSet(effKey, effects.length > 0 ? JSON.stringify(effects) : '');
+//
+//   seal.replyToSender(ctx, msg, out);
+//   return seal.ext.newCmdExecuteResult(true);
+// };
+//
 // .u — 物品使用命令（框架）
 const cmdU = seal.ext.newCmdItemInfo();
 cmdU.name = 'u';
@@ -8997,7 +9067,8 @@ cmdU.solve = (ctx, msg, cmdArgs) => {
   seal.replyToSender(ctx, msg, `${seal.format(ctx, '{$t玩家}')} 使用物品【${itemName}】：${itemVal}`);
   return seal.ext.newCmdExecuteResult(true);
 };
-ext.cmdMap['g'] = cmdG;
+// ext.cmdMap['g'] = cmdG; // 旧本地制造物转移已退役
+ext.cmdMap['g'] = makeRetiredLocalCmd('g');
 ext.cmdMap['u'] = cmdU;
 
 // Hook: track spell count / combat flag during transformation,
@@ -9082,6 +9153,6 @@ ext.onCommandReceived = (ctx, msg, cmdArgs) => {
   }
 };
 
-console.log('[autocombat] 半自动战斗扩展 v1.2.0 已加载');
-console.log('[autocombat] 指令: .setab .setrestim .btastart/.btaend .bta .e .hs .unh .stb .stsave .as .asfull .asall .cm .a .s0-.s30 .btaint .btastartfull .btastartfull2 .btastartfullai .g .i end .train .jour');
+console.log('[autocombat] 半自动战斗扩展已加载，仅启用Python后端模式（setab=2）');
+console.log('[autocombat] 指令: .setab .setrestim .btastart/.btaend .bta .e .hs .unh .stb .stsave .as .asfull .asall .cm .a .s0-.s30 .btastartfull .btastartfull2 .btastartfullai .i end .train .jour');
 console.log('[autocombat] v1.4.0: 全setab2指令代骰、AI训练(.train)、锦标赛(.jour)、整合后端');

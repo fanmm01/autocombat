@@ -1,4 +1,5 @@
 import copy
+import random
 import unittest
 from unittest.mock import patch
 
@@ -244,6 +245,200 @@ class AutoChessModeTests(unittest.TestCase):
             self.assertTrue(r.get_json()['ok'], (action, r.get_json()))
         self.assertEqual(client.delete(f'/api/ui/autochess/matches/{mid}').status_code, 200)
 
+    def test_solo_scout_api_keeps_owner_actions_and_updates_live_bot_view(self):
+        client = backend.app.test_client()
+        client.post('/api/ui/session', json={'name': 'ac-scout'})
+        created = client.post('/api/ui/autochess/matches', json={'mode': 'lobby4', 'seed': 77}).get_json()['match']
+        path = f"/api/ui/autochess/matches/{created['id']}"
+        self.addCleanup(client.delete, path)
+        owner = created['player']['id']
+        ai = next(row for row in created['commanders'] if not row['is_human'])
+
+        prep = client.get(path, query_string={'spectate': ai['id']}).get_json()['match']
+        self.assertEqual(prep['watching_cid'], ai['id'])
+        self.assertEqual(prep['lineup']['name'], ai['name'])
+        self.assertEqual(len(prep['lineup']['board']), ai['board_count'])
+        self.assertEqual(prep['player'], created['player'])
+
+        started = client.post(path + '/action', json={'action': 'start_combat'}).get_json()['match']
+        target = next(row['id'] for row in started['commanders'] if not row['is_human']
+                      and row['name'] != started['opponent_name'])
+        view = client.get(path, query_string={'spectate': target}).get_json()['match']
+        self.assertNotIn(started['player']['name'], view['combat_frames'][0]['reason'])
+        self.assertEqual(view['combat_frames'][0]['seq'], 0)
+        tick = client.post(path + '/action', json={'action': 'step_combat', 'steps': 4,
+                                                  'spectate_cid': target}).get_json()['match']
+        self.assertEqual(tick['watching_cid'], target)
+        self.assertEqual(tick['player']['id'], owner)
+        self.assertGreater(tick['combat_frames'][-1]['seq'], 0)
+        resumed = client.get(path + '/poll', query_string={'spectate': target}).get_json()['match']
+        self.assertEqual(resumed['live_snapshot'], tick['live_snapshot'])
+        self.assertEqual(client.get(path).get_json()['match']['watching_cid'], owner)
+        self.assertEqual(client.get(path, query_string={'spectate': 'unknown'}).get_json()['match']['watching_cid'], owner)
+
+    def test_pve_wave_preview_matches_reversed_live_formation(self):
+        match = AutoChessMatch(mode='pve12', arena_preset='autochess_citadel', seed=12)
+        wave = match.to_public_dict()['pve_wave']
+        preview = match.to_public_dict(spectate_cid=wave['id'])
+        self.assertEqual(preview['lineup']['id'], wave['id'])
+        self.assertTrue(preview['lineup']['board'])
+        self.assertTrue(all(unit['coord'] for unit in preview['lineup']['board']))
+        self.assertTrue(match.start_combat()[0])
+        start = match.to_public_dict(spectate_cid=wave['id'])
+        mirrored = [(unit['serial'], unit['coord']) for unit in start['live_snapshot']['units']
+                    if unit['team'] == 'Y' and not unit['is_summon']]
+        self.assertCountEqual(mirrored, [(unit['serial'], unit['coord']) for unit in preview['lineup']['board']])
+        self.assertEqual(start['opponent_name'], start['player']['name'])
+        self.assertTrue(match.resolve_combat()[0])
+        result = match.to_public_dict(spectate_cid=wave['id'])
+        self.assertEqual(result['player']['id'], match.player_id)
+        self.assertEqual(result['last_round_report'], match.round_reports[match.player_id])
+        self.assertGreater(result['combat_frames'][-1]['seq'], 0)
+
+    def test_tactical_move_is_recorded_only_on_success_and_resets_next_round(self):
+        match = AutoChessMatch(seed=73)
+        eng = match._build_battle_engine(
+            {'units': [{'serial': 'Y1'}]}, {'units': [{'serial': 'Y6'}]}, match.arena_preset, 73,
+        )
+        uid = 'Y_0_Y1'
+        seen = []
+        move_commands = iter(('.a m Z99', '.a m A1'))
+
+        def decide(engine, actor):
+            if actor != uid:
+                return '.i end', ''
+            seen.append((engine._get_state()['round'], actor in engine._moved_this_turn))
+            command = next(move_commands, '.i end')
+            return command, ''
+
+        with patch('autochess_match.decide_tactical_action', side_effect=decide), patch.object(
+            eng, '_execute_ai_command', side_effect=[
+                be.ActionExecutionResult(committed=False),
+                be.ActionExecutionResult(slot='附加'),
+            ],
+        ) as execute:
+            while eng._get_state()['round'] <= 2:
+                match._advance_one_engine_turn(eng, capture_frame=False)
+
+        self.assertEqual(seen, [(1, False), (1, False), (1, True), (2, False)])
+        self.assertEqual(execute.call_count, 2)
+
+    def test_autochess_summons_spend_remaining_actions_in_the_same_slot(self):
+        match = AutoChessMatch(seed=73)
+        owner, enemy = 'Y_0_Y10', 'X_0_Y5'
+        for variant in ('normal', 'promote', 'group_removed', 'owner_removed', 'victory'):
+            with self.subTest(variant=variant):
+                eng = match._build_battle_engine(
+                    {'units': [{'serial': 'Y10'}, {'serial': 'Y13'}]},
+                    {'units': [{'serial': 'Y5'}]}, match.arena_preset, 73,
+                )
+                representative = eng._create_summon(owner, '蜂鸟')
+                second = eng._create_summon(owner, '蜂鸟')
+                initiative = eng._get_initiative()
+                slot = next(row for row in initiative if row['userId'] == representative)
+                eng._set_initiative([slot] + [row for row in initiative if row is not slot])
+                eng._set_state(dict(eng._get_state(), activeIndex=0))
+                actions = eng._get_actions()
+                actions[representative] = {'主动': 2, '附加': 0}
+                eng._set_actions(actions)
+                calls = []
+
+                def attack(member):
+                    calls.append(member)
+                    if len(calls) == 1:
+                        if variant in ('promote', 'group_removed'):
+                            eng._set_combat_hp(representative, 0)
+                            if variant == 'group_removed':
+                                eng._set_combat_hp(second, 0)
+                            eng._reconcile_summon_groups()
+                        elif variant == 'owner_removed':
+                            for uid in (owner, representative, second):
+                                eng._set_combat_hp(uid, 0)
+                            eng._remove_summons_of_owner(owner)
+                        elif variant == 'victory':
+                            eng._set_combat_hp(enemy, -1000, bypass_conversion=True)
+                    return ['召唤物出手']
+
+                with patch.object(eng, '_summon_attack', side_effect=attack), patch.object(
+                    eng, '_end_turn', wraps=eng._end_turn,
+                ) as end_turn:
+                    frame = match._advance_one_engine_turn(eng)
+                self.assertEqual(frame['cmd'], 'summon_att')
+                self.assertEqual(frame['lines'], ['召唤物出手'] * len(calls))
+                if variant == 'normal':
+                    self.assertEqual(calls, [representative, second, representative, second])
+                    self.assertEqual(eng._get_my_actions(representative)['主动'], 0)
+                    end_turn.assert_called_once_with(representative)
+                elif variant == 'promote':
+                    self.assertEqual(calls, [representative, second, second])
+                    self.assertEqual(eng._get_my_actions(second)['主动'], 0)
+                    end_turn.assert_called_once_with(second)
+                elif variant in ('group_removed', 'owner_removed'):
+                    self.assertEqual(calls, [representative])
+                    successor = eng._get_initiative()[eng._get_state()['activeIndex']]['userId']
+                    excluded = {representative, owner} if variant == 'owner_removed' else {representative}
+                    self.assertEqual(successor, next(row['userId'] for row in initiative if row['userId'] not in excluded))
+                    if variant == 'owner_removed':
+                        end_turn.assert_not_called()
+                    else:
+                        end_turn.assert_called_once_with(representative)
+                else:
+                    self.assertEqual(calls, [representative, second])
+                    self.assertEqual(eng._battle_result['winner'], 'Y')
+                    end_turn.assert_not_called()
+
+    def test_autochess_frames_match_the_headless_combat_outcome(self):
+        match = AutoChessMatch(seed=73, ruleset='half_hs')
+        left = {'units': [{'serial': 'Y12', 'star': 2}, {'serial': 'Y10', 'star': 2}]}
+        right = {'units': [{'serial': 'Y6', 'star': 2}, {'serial': 'Y1', 'star': 2}]}
+        preset, seed = match.arena_preset, 2026
+        state = random.getstate()
+        try:
+            random.seed(seed)
+            expected = match._run_headless_bout(left, right, preset, seed, max_steps=None)
+            random.seed(seed)
+            eng = match._build_battle_engine(left, right, preset, seed)
+            frames = []
+            while eng._get_state()['phase'] == 'active' and eng._get_state()['round'] <= eng.max_rounds:
+                frame = match._advance_one_engine_turn(eng)
+                if frame:
+                    frames.append(frame)
+            self.assertTrue(any(frame['cmd'] == 'summon_att' for frame in frames))
+            self.assertEqual(match._extract_bout_outcome(eng), expected)
+        finally:
+            random.setstate(state)
+
+    def test_ranked_bot_bouts_advance_independently_of_view_and_batch_size(self):
+        def play(steps, scout):
+            random.seed(412)
+            match = AutoChessMatch(mode='ranked', seed=77, ruleset='half_hs')
+            self.assertTrue(match.start_combat()[0])
+            self.assertEqual(len(match._live_bouts), 4)
+            ai_bout = next(bout for bout in match._live_bouts
+                           if match.player_id not in (bout['left_cid'], bout['right_cid']))
+            target = ai_bout['right_cid']
+            first = match.to_public_dict(spectate_cid=target)
+            self.assertEqual(first['opponent_name'], match.commanders[ai_bout['left_cid']]['name'])
+            last_seq = 0
+            if steps is None:
+                self.assertTrue(match.resolve_combat()[0])
+            while match.phase == 'combat':
+                match.step_combat(steps, include_state=False)
+                if scout:
+                    frames = match.to_public_dict(spectate_cid=target)['combat_frames']
+                    if frames:
+                        self.assertGreaterEqual(frames[-1]['seq'], last_seq)
+                        last_seq = frames[-1]['seq']
+            return match.round_reports, match.to_dict()['commanders']
+
+        state = random.getstate()
+        try:
+            result = play(1, False)
+            self.assertEqual(result, play(4, True))
+            self.assertEqual(result, play(None, True))
+        finally:
+            random.setstate(state)
+
     def test_autochess_cd_reduction_and_summon_skill_bonus_take_effect(self):
         # 1. Cooldown reduction: 4-星祈 (+1 for 星祈 units) + aug_zone (+1 for all units)
         eng_cd = be.FullBattleEngine()
@@ -401,7 +596,7 @@ class AutoChessModeTests(unittest.TestCase):
 
     def test_cost_tier_system_six_cost_and_legacy_save_compat(self):
         expected_costs = {
-            'Y1': 2, 'Y2': 4, 'Y3': 1, 'Y4': 3, 'Y5': 3, 'Y6': 3,
+            'Y1': 2, 'Y2': 4, 'Y3': 1, 'Y4': 3, 'Y5': 3, 'Y6': 4,
             'Y7': 2, 'Y8': 1, 'Y9': 3, 'Y10': 1, 'Y11': 1, 'Y12': 6,
             'Y13': 3, 'Y14': 4, 'Y15': 2, 'Y16': 2, 'Y17': 2, 'Y18': 3, 'Y19': 3,
         }
@@ -477,8 +672,9 @@ class AutoChessModeTests(unittest.TestCase):
             m.commanders[cid]['xp'] = 0
         b = m._live_bouts[0]
         left_cid, right_cid = b['left_cid'], b['right_cid']
-        other_ids = [cid for cid in m.commanders if cid not in (left_cid, right_cid)]
-        o1, o2 = other_ids[0], other_ids[1]
+        ai_bout = m._live_bouts[1]
+        o1, o2 = ai_bout['left_cid'], ai_bout['right_cid']
+        self.assertNotIn(m.player_id, (o1, o2))
 
         # Test: left wins live bout (+1 XP); o1 loses to non-ghost o2 (o2 gets +1 XP, o1 gets 0);
         # plus ghost bout where o1 fights ghost of left_cid and loses -> ghost source left_cid must NOT get extra +1 XP.
@@ -488,11 +684,11 @@ class AutoChessModeTests(unittest.TestCase):
         }
         m._live_matchup = {
             'other_outcomes': [
-                (o1, o2, False, {'winner': 'X', 'rounds': 4, 'timeout': False, 'surviving_y': 0, 'surviving_x': 1}),
                 (o1, left_cid, True, {'winner': 'X', 'rounds': 4, 'timeout': False, 'surviving_y': 0, 'surviving_x': 1}),
             ]
         }
-        with patch.object(m, '_extract_bout_outcome', return_value=fake_live_out):
+        ai_out = dict(fake_live_out, winner='X', surviving_y=0, surviving_x=1)
+        with patch.object(m, '_extract_bout_outcome', side_effect=[fake_live_out, ai_out]):
             m._finalize_round()
 
         # Immediately after _finalize_round: winners got +1 XP (still Lv.1 since xp_to_next == 2), losers got 0 XP
@@ -595,6 +791,140 @@ class AutoChessModeTests(unittest.TestCase):
         self.assertEqual(wiki['star_stats']['3']['flat_dr'], 2)
         self.assertTrue(any('2★ 血律强化' in n for n in wiki['tuning_notes']))
         self.assertTrue(any('3★ 血律强化' in n for n in wiki['tuning_notes']))
+
+    def test_y7_three_star_healing_override_leaves_one_star_unchanged(self):
+        # 1★ must stay unchanged; 2★/3★ scale healing and revive ratio monotonically.
+        for star, expected_hp_mult, expected_mp_mult, expected_revive in (
+            (1, 1.0, 1.0, 0.4),
+            (2, 1.65, 1.5, 0.55),
+            (3, 2.5, 2.0, 0.75),
+        ):
+            with self.subTest(star=star):
+                eng = be.FullBattleEngine()
+                y_cfg = [
+                    {'uid': 'y_y7', 'serial': 'Y7', 'star': star},
+                    {'uid': 'y_y1', 'serial': 'Y1', 'star': star},
+                ]
+                x_cfg = [{'uid': 'x_y11', 'serial': 'Y11', 'star': 1}]
+                y_u, _ = ac_cat.apply_autochess_modifiers(eng, 'Y', y_cfg, ac_cat.compute_active_synergies(y_cfg))
+                x_u, _ = ac_cat.apply_autochess_modifiers(eng, 'X', x_cfg, ac_cat.compute_active_synergies(x_cfg))
+                eng.setup_battle(y_u, x_u, arena_preset='autochess_standard', autochess_mode=True)
+
+                um = eng._autochess_unit_mods['y_y7']
+                self.assertEqual(um.get('zone_heal_hp_mult', 1.0), expected_hp_mult)
+                self.assertEqual(um.get('zone_heal_mp_mult', 1.0), expected_mp_mult)
+
+                revive_sp = next(s for s in eng.load_spells('y_y7') if s.get('skill_id') == 'Y7-S003')
+                self.assertAlmostEqual(revive_sp['effects'][0]['复活回复比例'], expected_revive)
+
+                # Verify zone heal actually scales with roll_dice mocked to deterministic 4.
+                zone_sp = next(s for s in eng.load_spells('y_y7') if s.get('skill_id') == 'Y7-S002')
+                ally = eng.get_char('y_y1')
+                eng._set_combat_hp('y_y1', 1)
+                ally.set_attr('魔力', 0)
+                with patch('battle_engine.roll_dice', return_value=4):
+                    eng._execute_spell('y_y7', 'y_y7', zone_sp)
+                self.assertEqual(eng._get_combat_hp('y_y1'), 1 + int(4 * expected_hp_mult))
+                self.assertEqual(ally.get_attr('魔力'), int(4 * expected_mp_mult))
+
+        # Global CHAR_DATA_BY_SERIAL['Y7'] must remain unmutated.
+        raw_revive = next(s for s in ac_cat.CHAR_DATA_BY_SERIAL['Y7']['spells'] if s.get('skill_id') == 'Y7-S003')
+        self.assertAlmostEqual(raw_revive['effects'][0]['复活回复比例'], 0.4)
+
+        wiki = ac_cat.build_unit_wiki('Y7')
+        self.assertTrue(any('2★' in n and '治愈领域HP回复 ×1.65' in n for n in wiki['tuning_notes']))
+        self.assertTrue(any('2★' in n and '返生之花复活生命 55%' in n for n in wiki['tuning_notes']))
+        self.assertTrue(any('3★' in n and '治愈领域HP回复 ×2.5' in n for n in wiki['tuning_notes']))
+        self.assertTrue(any('3★' in n and '返生之花复活生命 75%' in n for n in wiki['tuning_notes']))
+
+    def test_y6_low_star_buff_scaling_and_classic_isolation(self):
+        cases = (
+            ('standard', 1, '+1d4', None, None),
+            ('standard', 2, '+1d6', '1d6', None),
+            ('standard', 3, '+1d6', '1d8+4', '-10'),
+            ('half_hs', 1, '+1d6', None, '-5'),
+            ('half_hs', 2, '+1d6', '1d4', '-8'),
+            ('half_hs', 3, '+1d6', '1d8+4', '-10'),
+        )
+        for ruleset, star, exp_dmg, exp_shield, exp_veil in cases:
+            with self.subTest(ruleset=ruleset, star=star):
+                eng = be.FullBattleEngine()
+                y_cfg = [
+                    {'uid': 'y_y6', 'serial': 'Y6', 'star': star},
+                    {'uid': 'y_y1', 'serial': 'Y1', 'star': star},
+                ]
+                x_cfg = [{'uid': 'x_y11', 'serial': 'Y11', 'star': 1}]
+                y_u, _ = ac_cat.apply_autochess_modifiers(eng, 'Y', y_cfg, {}, ruleset=ruleset)
+                x_u, _ = ac_cat.apply_autochess_modifiers(eng, 'X', x_cfg, {}, ruleset=ruleset)
+                eng.setup_battle(y_u, x_u, arena_preset='autochess_standard', autochess_mode=True)
+
+                spells = {s.get('skill_id'): s for s in eng.load_spells('y_y6')}
+                staff = spells['Y6-S004']
+                dmg_effs = [e for e in staff['effects'] if e.get('辅助效果') == '伤害骰加值']
+                shield_effs = [e for e in staff['effects'] if '护盾值' in e]
+                self.assertEqual([e['辅助效果值'] for e in dmg_effs], [exp_dmg])
+                if exp_shield is None:
+                    self.assertEqual(shield_effs, [])
+                else:
+                    self.assertEqual([e['护盾值'] for e in shield_effs], [exp_shield])
+
+                effs = eng._get_effects()
+                staff_shields = [e for e in effs if e.get('type') == 'shield' and e.get('spellName') == '雪之法杖']
+                self.assertEqual(len(staff_shields), 0 if exp_shield is None else 2)
+                veil_zones = [e for e in effs if e.get('type') == 'zone' and e.get('spellName') == '雪幕']
+                if exp_veil is None:
+                    self.assertNotIn('Y6-S002', spells)
+                    self.assertEqual(veil_zones, [])
+                else:
+                    self.assertEqual([z.get('auxVal') for z in veil_zones], [exp_veil])
+
+        # Global CHAR_DATA_BY_SERIAL['Y6'] and classic mode remain untouched.
+        raw_spells = {s.get('skill_id'): s for s in ac_cat.CHAR_DATA_BY_SERIAL['Y6']['spells']}
+        self.assertEqual(raw_spells['Y6-S004']['effects'][0]['辅助效果值'], '+1d6')
+        self.assertEqual(raw_spells['Y6-S004']['effects'][1]['护盾值'], '1d8+4')
+        self.assertEqual(raw_spells['Y6-S002']['effects'][0]['辅助效果值'], '-10')
+
+        eng_classic = be.FullBattleEngine()
+        cd.load_character_to_engine(eng_classic, copy.deepcopy(cd.XUEREN), 'c_y6')
+        cd.load_character_to_engine(eng_classic, copy.deepcopy(ac_cat.CHAR_DATA_BY_SERIAL['Y1']), 'c_x1')
+        eng_classic.setup_battle(['c_y6'], ['c_x1'], autochess_mode=False)
+        classic_effs = eng_classic._get_effects()
+        self.assertTrue(any(e.get('type') == 'shield' and e.get('spellName') == '雪之法杖' for e in classic_effs))
+        self.assertTrue(any(e.get('type') == 'zone' and e.get('spellName') == '雪幕' and e.get('auxVal') == '-10'
+                            for e in classic_effs))
+
+        wiki_std = ac_cat.build_unit_wiki('Y6', 'standard')
+        self.assertEqual(wiki_std['cost'], 4)
+        self.assertTrue(any('1★' in n and '+1d4' in n and '不提供护盾' in n for n in wiki_std['tuning_notes']))
+        self.assertTrue(any('2★' in n and '1d6' in n and '雪幕未解锁' in n for n in wiki_std['tuning_notes']))
+        wiki_hs = ac_cat.build_unit_wiki('Y6', 'half_hs')
+        self.assertEqual(wiki_hs['cost'], 5)
+        self.assertTrue(any('1★' in n and '不提供护盾' in n and '-5%' in n for n in wiki_hs['tuning_notes']))
+        self.assertTrue(any('2★' in n and '1d4' in n and '-8%' in n for n in wiki_hs['tuning_notes']))
+
+    def test_legacy_standard_y6_four_cost_migration(self):
+        match = AutoChessMatch(mode='ranked', ruleset='standard', seed=17)
+        self.assertEqual(match.pool['Y6'], ac_cat.POOL_COUNTS_8P[4])
+        legacy = match.to_dict()
+        legacy.pop('standard_y6_four_cost')
+        cid = match.player_id
+        cmd = legacy['commanders'][cid]
+        cmd.update(level=2, shop_locked=True, gold=10)
+        cmd['shop'] = [
+            {'serial': 'Y6', 'bought': False}, {'serial': 'Y6', 'bought': True}, None, None, None,
+        ]
+        cmd['units'].extend([
+            {'id': 'snow_three', 'serial': 'Y6', 'star': 3, 'location': 'bench', 'bench_idx': 0},
+            {'id': 'snow_two', 'serial': 'Y6', 'star': 2, 'location': 'bench', 'bench_idx': 1},
+        ])
+        legacy['pool']['Y6'] = 6  # Old 3-cost 8P cap (18) minus 12 owned
+
+        restored = AutoChessMatch.from_dict(legacy)
+        self.assertEqual(restored.pool['Y6'], 2)  # New 4-cost 8P cap (14) minus 12 owned
+        self.assertEqual(restored.commanders[cid]['shop'], [None, *cmd['shop'][1:]])
+        self.assertTrue(restored.sell_unit(cid, 'snow_two')[0])
+        self.assertEqual(restored.pool['Y6'], 5)
+        self.assertEqual(AutoChessMatch.from_dict(restored.to_dict()).pool, restored.pool)
 
 
 if __name__ == '__main__':

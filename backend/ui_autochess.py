@@ -451,8 +451,9 @@ class AutoChessUI:
 
     def match_get(self, mid):
         owner = self._owner()
-        match, _ = self._load_match(mid, owner)
-        return jsonify(match=match.to_public_dict())
+        with self.lock:
+            match, _ = self._load_match(mid, owner)
+            return jsonify(match=match.to_public_dict(spectate_cid=request.args.get('spectate')))
 
     def match_delete(self, mid):
         owner = self._owner()
@@ -498,7 +499,7 @@ class AutoChessUI:
                     updated_acc = self.auth.record_match_result(acc['id'], placement=placement, mode=match.mode)
                 stats_recorded = True
             self._save_match(match, owner, created_at=rec.get('created_at'), stats_recorded=stats_recorded)
-            pub = match.to_public_dict()
+            pub = match.to_public_dict(spectate_cid=payload.get('spectate_cid') or request.args.get('spectate'))
         resp = {'ok': bool(ok), 'message': str(msg), 'match': pub}
         if updated_acc is not None:
             resp['account'] = updated_acc
@@ -508,6 +509,7 @@ class AutoChessUI:
 
     def match_events(self, mid):
         owner = self._owner()
+        spectate_cid = request.args.get('spectate')
         self._load_match(mid, owner)
 
         def _stream():
@@ -523,7 +525,7 @@ class AutoChessUI:
                         break
                     if ver != last_ver:
                         last_ver = ver
-                        pub = self.matches[mid].to_public_dict()
+                        pub = self.matches[mid].to_public_dict(spectate_cid=spectate_cid)
                     else:
                         pub = None
                 if pub is not None:
@@ -535,6 +537,7 @@ class AutoChessUI:
 
     def match_poll(self, mid):
         owner = self._owner()
+        spectate_cid = request.args.get('spectate')
         self._load_match(mid, owner)
         try:
             since = int(request.args.get('since', '-1'))
@@ -555,7 +558,7 @@ class AutoChessUI:
                     self._load_match(mid, owner)
                 ver = self.versions.get(mid, 0)
                 if ver != since:
-                    pub = self.matches[mid].to_public_dict()
+                    pub = self.matches[mid].to_public_dict(spectate_cid=spectate_cid)
                     return jsonify(changed=True, version=ver, match=pub)
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:

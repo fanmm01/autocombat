@@ -1,5 +1,6 @@
 import {
   AUTOCHESS_ROLE_LABELS,
+  getAutoChessMatch,
   pollRoom,
   sendAutoChessAction,
   sendRoomAction,
@@ -71,11 +72,14 @@ export class MatchScene {
   private prepTimer: number | null = null;
   private roundResultTimer: number | null = null;
   private roundResultFallbackDeadline = 0;
-  private combatSpeed2x = false;
+  private combatSpeed: 1 | 2 | 4 = 1;
+  private viewSession = 0;
+  private pendingSpectate = false;
   private busy = false;
   private selectedUnitId: string | null = null;
   private hideRoundResult = false;
-  private lastFrameCount = 0;
+  private lastFrameSeq = 0;
+  private frameView = '';
   private readonly vfx = new VfxEngine();
   private readonly wikiModal = new WikiModal();
 
@@ -87,10 +91,16 @@ export class MatchScene {
     this.match = match;
     this.room = room || null;
     this.spectateCid = null;
+    this.pendingSpectate = false;
+    this.viewSession += 1;
+    this.busy = false;
+    this.combatSpeed = match.ruleset === 'half_hs' ? 2 : 1;
     this.roomVersion = -1;
     this.selectedUnitId = null;
     this.hideRoundResult = false;
-    this.lastFrameCount = match.combat_frames?.length || 0;
+    const frames = match.combat_frames || [];
+    this.lastFrameSeq = frames[frames.length - 1]?.seq ?? frames.length;
+    this.frameView = `${match.id}:${match.round_num}:${match.watching_cid ?? match.player.id}`;
     this.roundResultFallbackDeadline = match.phase === 'round_result' ? Date.now() / 1000 + 15 : 0;
     this.vfx.clear();
     this.wikiModal.close();
@@ -108,6 +118,10 @@ export class MatchScene {
   }
 
   onLeave(): void {
+    this.viewSession += 1;
+    this.pendingSpectate = false;
+    this.match = null;
+    this.room = null;
     this.stopTimers();
     this.vfx.clear();
     this.wikiModal.close();
@@ -246,7 +260,10 @@ export class MatchScene {
     if (this.roomPoller) this.roomPoller.stop();
     this.roomPoller = new LongPoller(
       async () => {
-        const res = await pollRoom(code, this.roomVersion, 8, this.spectateCid);
+        const session = this.viewSession;
+        const target = this.spectateCid;
+        const res = await pollRoom(code, this.roomVersion, 8, target);
+        if (session !== this.viewSession || target !== this.spectateCid) return 'timeout';
         this.roomVersion = res.version;
         if (res.changed && res.room) {
           this.applyRoomUpdate(res.room);
@@ -274,16 +291,24 @@ export class MatchScene {
   }
 
   private applyMatchUpdate(next: AutoChessMatchState): void {
+    if (next.phase === 'prep' && !this.room && !this.pendingSpectate &&
+        next.watching_cid === next.player.id && this.spectateCid) {
+      this.spectateCid = null;
+    }
     const prevPhase = this.match?.phase;
-    const prevFrames = this.lastFrameCount;
     this.match = next;
 
     const frames = next.combat_frames || [];
-    if (frames.length > prevFrames) {
-      const latest = frames[frames.length - 1];
+    const latest = frames[frames.length - 1];
+    const frameSeq = latest?.seq ?? frames.length;
+    const view = `${next.id}:${next.round_num}:${next.watching_cid ?? next.player.id}`;
+    if (view !== this.frameView) {
+      this.vfx.clear();
+    } else if (latest && frameSeq > this.lastFrameSeq) {
       this.vfx.trigger(latest.vfx_events);
     }
-    this.lastFrameCount = frames.length;
+    this.lastFrameSeq = frameSeq;
+    this.frameView = view;
 
     if (prevPhase !== 'round_result' && next.phase === 'round_result') {
       this.hideRoundResult = false;
@@ -316,7 +341,6 @@ export class MatchScene {
   private scheduleCombatStep(): void {
     if (this.room || !this.match || this.match.phase !== 'combat') return;
     if (this.combatTimer !== null) return;
-    const delay = this.combatSpeed2x ? 260 : 520;
     this.combatTimer = setTimeout(() => {
       this.combatTimer = null;
       if (!this.match || this.match.phase !== 'combat' || this.room) return;
@@ -324,8 +348,50 @@ export class MatchScene {
         this.scheduleCombatStep();
         return;
       }
-      void this.dispatchAction('step_combat', { steps: this.combatSpeed2x ? 2 : 1 }, true);
-    }, delay) as unknown as number;
+      void this.dispatchAction('step_combat', { steps: this.combatSpeed }, true);
+    }, 520) as unknown as number;
+  }
+
+  private selectSpectate(cid: string): void {
+    if (!this.match) return;
+    const target = cid === this.match.player.id ? null : cid;
+    if (target === this.spectateCid) return;
+    this.spectateCid = target;
+    this.selectedUnitId = null;
+    if (this.room) {
+      this.roomVersion = -1;
+      this.startRoomPoller(this.room.code);
+    } else {
+      this.pendingSpectate = true;
+      void this.refreshSpectate();
+    }
+  }
+
+  private async refreshSpectate(): Promise<void> {
+    if (!this.match || this.room || this.busy || !this.pendingSpectate) return;
+    const session = this.viewSession;
+    const target = this.spectateCid;
+    this.pendingSpectate = false;
+    this.busy = true;
+    try {
+      const next = await getAutoChessMatch(this.match.id, undefined, target);
+      if (session === this.viewSession && target === this.spectateCid) {
+        this.pendingSpectate = false;
+        this.applyMatchUpdate(next);
+      }
+    } catch (err) {
+      if (session === this.viewSession && target === this.spectateCid) {
+        this.pendingSpectate = false;
+        const watching = this.match?.watching_cid;
+        this.spectateCid = watching && watching !== this.match?.player.id ? watching : null;
+        this.host.stage.showToast(err instanceof Error ? err.message : String(err));
+      }
+    } finally {
+      if (session === this.viewSession) {
+        this.busy = false;
+        if (this.pendingSpectate) void this.refreshSpectate();
+      }
+    }
   }
 
   private async dispatchAction(
@@ -335,17 +401,21 @@ export class MatchScene {
   ): Promise<void> {
     if (!this.match || this.busy) return;
     this.busy = true;
+    const session = this.viewSession;
+    const target = this.spectateCid;
     let shouldBackoff = false;
     try {
       if (this.room) {
-        const res = await sendRoomAction(this.room.code, action, payload, this.spectateCid);
-        this.applyRoomUpdate(res.room);
+        const res = await sendRoomAction(this.room.code, action, payload, target);
+        if (session !== this.viewSession) return;
+        if (target === this.spectateCid) this.applyRoomUpdate(res.room);
         if (!res.ok) shouldBackoff = true;
         if (!res.ok || !silentSuccess) {
           if (res.message) this.host.stage.showToast(res.message);
         }
       } else {
-        const res = await sendAutoChessAction(this.match.id, action, payload);
+        const res = await sendAutoChessAction(this.match.id, action, payload, undefined, target);
+        if (session !== this.viewSession) return;
         if (res.account) {
           this.host.setAccount(res.account);
         }
@@ -359,19 +429,23 @@ export class MatchScene {
         }
       }
     } catch (err) {
+      if (session !== this.viewSession) return;
       shouldBackoff = true;
       if (this.room && err instanceof ApiError && err.status === 404) {
         this.stopTimers();
       }
       this.host.stage.showToast(err instanceof Error ? err.message : String(err));
     } finally {
-      this.busy = false;
-      if (!this.room && this.match?.phase === 'combat') {
-        this.scheduleCombatStep();
-      } else if (!this.room && this.match?.phase === 'prep') {
-        this.schedulePrepAutoStart(shouldBackoff ? 2500 : 250);
-      } else if (!this.room && this.match?.phase === 'round_result') {
-        this.scheduleRoundResultAutoNext(shouldBackoff ? 2500 : 250);
+      if (session === this.viewSession) {
+        this.busy = false;
+        if (!this.room && this.match?.phase === 'combat') {
+          this.scheduleCombatStep();
+        } else if (!this.room && this.match?.phase === 'prep') {
+          this.schedulePrepAutoStart(shouldBackoff ? 2500 : 250);
+        } else if (!this.room && this.match?.phase === 'round_result') {
+          this.scheduleRoundResultAutoNext(shouldBackoff ? 2500 : 250);
+        }
+        if (this.pendingSpectate) void this.refreshSpectate();
       }
     }
   }
@@ -495,7 +569,7 @@ export class MatchScene {
           ? '8人排位'
           : m.mode === 'pvp_room'
             ? `联机房 ${this.room?.code || ''}`
-            : '4人标准';
+            : m.ruleset === 'half_hs' ? '4人演习' : '4人标准';
     const leftSec = this.getPrepRemainingSec(m);
     const resultLeftSec = this.getRoundResultRemainingSec(m);
     const urgentPrep = m.phase === 'prep' && leftSec !== null && leftSec <= 5;
@@ -548,7 +622,7 @@ export class MatchScene {
       rx -= 92;
       drawButton(stage, ctx, { x: rx, y: 11, w: 84, h: 36 }, '一键布阵', () => {
         void this.dispatchAction('auto_arrange', {}, true);
-      }, { fontSize: 13, disabled: !canPrepAct || m.player.board.length === 0 });
+      }, { fontSize: 13, disabled: !canPrepAct || Boolean(m.lineup) || m.player.board.length === 0 });
     } else if (m.phase === 'combat') {
       if (!this.room) {
         rx -= 78;
@@ -556,8 +630,8 @@ export class MatchScene {
           void this.dispatchAction('resolve_combat', {}, true);
         }, { fontSize: 13, border: PALETTE.goldSoft, color: PALETTE.gold });
         rx -= 80;
-        drawButton(stage, ctx, { x: rx, y: 11, w: 72, h: 36 }, this.combatSpeed2x ? '2x 速度' : '1x 速度', () => {
-          this.combatSpeed2x = !this.combatSpeed2x;
+        drawButton(stage, ctx, { x: rx, y: 11, w: 72, h: 36 }, `${this.combatSpeed}x 速度`, () => {
+          this.combatSpeed = this.combatSpeed === 1 ? 2 : this.combatSpeed === 2 ? 4 : 1;
         }, { fontSize: 13, border: PALETTE.cyan, color: PALETTE.cyan });
       } else {
         const aliveHumans = (m.commanders || []).filter(c => c.is_human && !c.eliminated);
@@ -597,10 +671,11 @@ export class MatchScene {
     strokeRoundRect(ctx, x, y, w, h, 12, PALETTE.border, 1.2);
     drawClippedText(ctx, '当前羁绊', x + 14, y + 22, w - 28, PALETTE.textMain, '700 15px "PingFang SC", sans-serif');
 
-    const synergies = m.player.synergies || [];
+    const synergies = m.lineup?.synergies ?? m.player.synergies ?? [];
     const maxSynergyRows = 6;
     if (synergies.length === 0) {
-      drawClippedText(ctx, '上阵棋子激活羁绊', x + 14, y + 54, w - 28, PALETTE.textMuted, '12px "PingFang SC", sans-serif');
+      drawClippedText(ctx, m.lineup ? '当前阵容暂无羁绊' : '上阵棋子激活羁绊',
+        x + 14, y + 54, w - 28, PALETTE.textMuted, '12px "PingFang SC", sans-serif');
     } else {
       synergies.slice(0, maxSynergyRows).forEach((s, idx) => {
         const sy = y + 40 + idx * 36;
@@ -628,7 +703,7 @@ export class MatchScene {
     if (!sel) {
       drawWrappedText(
         ctx,
-        '操作提示：\n• 点备战/棋盘棋子选中\n• 点蓝色部署格上阵\n• 点另一棋子互换位置',
+        m.lineup ? '点击排行切换视角，切回自己后可调整站位。' : '操作提示：\n• 点备战/棋盘棋子选中\n• 点蓝色部署格上阵\n• 点另一棋子互换位置',
         x + 20,
         cardY + 18,
         w - 40,
@@ -665,7 +740,7 @@ export class MatchScene {
 
     const isEliminated = this.isPlayerEliminated(m);
     const canPrepAct = m.phase === 'prep' && !isEliminated;
-    const benchCap = Math.max(1, m.player.bench_capacity || 8);
+    const benchCap = m.player.bench_capacity ?? 6;
     const benchFull = m.player.bench.length >= benchCap;
 
     const stanceLabel = STANCE_LABELS[sel.stance] || sel.stance;
@@ -702,7 +777,7 @@ export class MatchScene {
     strokeRoundRect(ctx, x, y, w, h, 12, PALETTE.border, 1.2);
     drawClippedText(
       ctx,
-      this.room ? '玩家排行 (点击观战)' : '全场指挥官排行',
+      this.room ? '玩家排行 (点击观战)' : '指挥官排行 (点击查看 / 观战)',
       x + 14,
       y + 22,
       w - 28,
@@ -772,21 +847,23 @@ export class MatchScene {
         2,
       );
 
-      if (this.room && !c.eliminated) {
+      if (m.phase !== 'finished' && (!c.eliminated || isMe)) {
         stage.addHitRegion({
           x: x + 10,
           y: ry,
           w: w - 20,
           h: rowH,
-          onTap: () => {
-            this.spectateCid = c.id === m.player.id ? null : c.id;
-            this.roomVersion = -1;
-            if (this.room) {
-              this.startRoomPoller(this.room.code);
-            }
-          },
+          onTap: () => this.selectSpectate(c.id),
         });
       }
+    }
+
+    if (m.pve_wave && m.phase !== 'finished') {
+      const wave = m.pve_wave;
+      drawButton(stage, ctx, { x: x + 10, y: y + 40 + maxRows * (rowH + 4), w: w - 20, h: 40 },
+        wave.name, () => this.selectSpectate(wave.id), {
+          fontSize: 12, border: m.watching_cid === wave.id ? PALETTE.gold : PALETTE.border,
+        });
     }
   }
 
@@ -797,11 +874,13 @@ export class MatchScene {
     fillRoundRect(ctx, x, y, w, h, 14, PALETTE.bgPanel);
     strokeRoundRect(ctx, x, y, w, h, 14, PALETTE.border, 1.2);
 
-    const activeFrame =
-      m.phase === 'combat' && m.combat_frames && m.combat_frames.length > 0
-        ? m.combat_frames[m.combat_frames.length - 1]
-        : null;
-    const combatSnap = m.phase === 'combat' ? m.live_snapshot || activeFrame?.snapshot || null : null;
+    const frames = m.combat_frames || [];
+    const activeFrame = m.phase === 'prep' ? null : frames[frames.length - 1] ?? null;
+    const combatSnap = m.phase === 'combat' || (m.phase === 'round_result' && m.lineup)
+      ? m.live_snapshot || activeFrame?.snapshot || null : null;
+    const scouting = Boolean(m.lineup);
+    const displayBoard = m.lineup?.board ?? m.player.board;
+    const canEditBoard = m.phase === 'prep' && !scouting;
 
     const cols = combatSnap?.width || m.map.width;
     const rows = combatSnap?.height || m.map.height;
@@ -823,12 +902,20 @@ export class MatchScene {
           : activeFrame
             ? `[第${activeFrame.round}轮] ${activeFrame.actor_name}：${activeFrame.lines?.[0] || activeFrame.reason || ''}`
             : `战斗中 · 对手：${m.opponent_name || '星序敌军'}`
-        : `${m.arena_name} · ${this.selectedUnitId ? '点击己方蓝色格部署或点击棋子换位' : '点击棋子选中并调整站位'}`;
-    drawClippedText(ctx, bannerText, x + w / 2, y + 18, w - 32, PALETTE.textSub, '600 13px "PingFang SC", sans-serif', 'center', 'middle');
+        : scouting
+          ? '当前上阵阵容'
+          : `${m.arena_name} · ${this.selectedUnitId ? '点击己方蓝色格部署或点击棋子换位' : '点击棋子选中并调整站位'}`;
+    if (m.lineup) {
+      drawClippedText(ctx, `${m.lineup.name} · ${bannerText}`, x + 14, y + 18, w - 118, PALETTE.textSub, '600 13px "PingFang SC", sans-serif');
+      drawButton(stage, ctx, { x: x + w - 98, y: y + 6, w: 84, h: 24 }, '切回自己',
+        () => this.selectSpectate(m.player.id), { fontSize: 11 });
+    } else {
+      drawClippedText(ctx, bannerText, x + w / 2, y + 18, w - 32, PALETTE.textSub, '600 13px "PingFang SC", sans-serif', 'center', 'middle');
+    }
 
     const boardUnitByCoord = new Map<string, AutoChessOwnedUnit>();
-    if (m.phase !== 'combat') {
-      for (const u of m.player.board) {
+    if (canEditBoard) {
+      for (const u of displayBoard) {
         if (u.coord) boardUnitByCoord.set(u.coord, u);
       }
     }
@@ -844,7 +931,7 @@ export class MatchScene {
         const cx = gx + c * cellSize;
         const cy = gy + r * cellSize;
         const terr = terrain[coord];
-        const isDeployY = m.phase === 'prep' && deployColsY.includes(c);
+        const isDeployY = canEditBoard && deployColsY.includes(c);
 
         let fill = (c + r) % 2 === 0 ? '#181e36' : '#14192e';
         if (terr === 'wall') fill = '#2e344d';
@@ -863,7 +950,7 @@ export class MatchScene {
           drawClippedText(ctx, terrTag, cx + cellSize - 8, cy + 10, 14, 'rgba(255,255,255,0.28)', '600 10px sans-serif', 'center', 'middle');
         }
 
-        if (m.phase === 'prep') {
+        if (canEditBoard) {
           const u = boardUnitByCoord.get(coord);
           stage.addHitRegion({
             x: cx,
@@ -890,11 +977,11 @@ export class MatchScene {
       this.renderCombatUnits(ctx, combatSnap.units, cellCenter, cellSize, m);
       this.vfx.render(ctx, cellCenter);
     } else {
-      for (const u of m.player.board) {
+      for (const u of displayBoard) {
         if (!u.coord) continue;
         const center = cellCenter(u.coord);
         if (!center) continue;
-        const sel = this.selectedUnitId === u.id;
+        const sel = !scouting && this.selectedUnitId === u.id;
         const radius = Math.max(14, Math.floor(cellSize * 0.33));
         const accent = this.unitAccent(u.serial);
         if (sel) {
@@ -914,7 +1001,7 @@ export class MatchScene {
           this.unitEmblem(u.serial),
           accent,
           PALETTE.cyan,
-          this.unitCustomImage(u.serial, 'Y', false, m),
+          this.unitCustomImage(u.serial, 'Y', scouting, m),
         );
         drawClippedText(ctx, '★'.repeat(u.star), center.x, center.y - radius - 6, cellSize, PALETTE.gold, '700 10px sans-serif', 'center', 'middle');
         drawClippedText(ctx, u.name, center.x, center.y + radius + 5, cellSize + 6, PALETTE.textMain, '600 11px "PingFang SC", sans-serif', 'center', 'middle');
@@ -990,7 +1077,8 @@ export class MatchScene {
     strokeRoundRect(ctx, padX, y, totalW, h, 12, PALETTE.border, 1.2);
 
     // Top row inside dock: Bench slots
-    const benchCount = Math.max(8, p.bench_capacity || 8);
+    const benchCap = p.bench_capacity ?? 6;
+    const benchCount = Math.max(8, benchCap);
     const benchAreaW = totalW - 240;
     const slotGap = 8;
     const slotW = Math.floor((benchAreaW - (benchCount - 1) * slotGap) / benchCount);
@@ -999,10 +1087,11 @@ export class MatchScene {
     const by0 = y + 10;
 
     for (let i = 0; i < benchCount; i += 1) {
-      const unit = p.bench.find(u => u.bench_idx === i);
+      const locked = i >= benchCap;
+      const unit = locked ? undefined : p.bench.find(u => u.bench_idx === i);
       const sx = bx0 + i * (slotW + slotGap);
       const selected = Boolean(unit && this.selectedUnitId === unit.id);
-      fillRoundRect(ctx, sx, by0, slotW, slotH, 8, unit ? PALETTE.bgCard : '#12172b');
+      fillRoundRect(ctx, sx, by0, slotW, slotH, 8, locked ? '#151722' : unit ? PALETTE.bgCard : '#12172b');
       strokeRoundRect(
         ctx,
         sx,
@@ -1010,7 +1099,7 @@ export class MatchScene {
         slotW,
         slotH,
         8,
-        selected ? PALETTE.gold : unit ? costColor(unit.cost) : '#252e4c',
+        locked ? '#292c3a' : selected ? PALETTE.gold : unit ? costColor(unit.cost) : '#252e4c',
         selected ? 2 : 1.1,
       );
       if (unit) {
@@ -1034,7 +1123,8 @@ export class MatchScene {
           onTap: () => this.handleTapUnit(unit),
         });
       } else {
-        drawClippedText(ctx, `席${i + 1}`, sx + slotW / 2, by0 + slotH / 2, slotW - 8, '#3d476c', '11px sans-serif', 'center', 'middle');
+        drawClippedText(ctx, locked ? '未解锁' : `席${i + 1}`, sx + slotW / 2, by0 + slotH / 2, slotW - 8,
+          locked ? PALETTE.textMuted : '#3d476c', '11px sans-serif', 'center', 'middle');
       }
     }
 
@@ -1133,7 +1223,6 @@ export class MatchScene {
     const cardGap = 10;
     const cardW = Math.floor((shopTotalW - 4 * cardGap) / 5);
 
-    const benchCap = Math.max(1, p.bench_capacity || 8);
     const benchFull = p.bench.length >= benchCap;
     const boardFull = p.board.length >= p.max_pop;
     const ownedAll = this.allOwnedUnits(m);

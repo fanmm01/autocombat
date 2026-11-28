@@ -73,8 +73,13 @@ export async function createAutoChessMatch(params: {
   return res.match;
 }
 
-export async function getAutoChessMatch(id: string, playerName?: string): Promise<AutoChessMatchState> {
-  const res = await withSession(() => api<{ match: AutoChessMatchState }>(`/autochess/matches/${id}`), playerName);
+export async function getAutoChessMatch(
+  id: string,
+  playerName?: string,
+  spectateCid?: string | null,
+): Promise<AutoChessMatchState> {
+  const query = spectateCid ? `?spectate=${encodeURIComponent(spectateCid)}` : '';
+  const res = await withSession(() => api<{ match: AutoChessMatchState }>(`/autochess/matches/${id}${query}`), playerName);
   return res.match;
 }
 
@@ -91,6 +96,7 @@ export async function sendAutoChessAction(
   action: string,
   payload: Record<string, unknown> = {},
   playerName?: string,
+  spectateCid?: string | null,
 ): Promise<{
   ok: boolean;
   message: string;
@@ -109,6 +115,7 @@ export async function sendAutoChessAction(
       }>(`/autochess/matches/${id}/action`, {
         action,
         ...payload,
+        ...(spectateCid ? { spectate_cid: spectateCid } : {}),
       }),
     playerName,
   );

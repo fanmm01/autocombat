@@ -39,15 +39,20 @@ LEVEL_TABLE = {
     7: {'max_pop': 8, 'xp_to_next': 0, 'odds': {1: 5, 2: 15, 3: 30, 4: 35, 5: 0, 6: 15}},
 }
 
+HALF_HS_FIVE_COST_SERIALS = ('Y6', 'Y12')
+HALF_HS_FIVE_COST_SWAP_SERIALS = ('Y12', 'Y14')
+HALF_HS_REPRICED_SERIALS = ('Y2', 'Y3', 'Y7', 'Y18')
+
 HALF_HS_COST_OVERRIDES = {
-    # 1G (4张): Y17, Y10, Y11, Y7
-    'Y17': 1, 'Y10': 1, 'Y11': 1, 'Y7': 1,
-    # 2G (4张): Y8, Y18, Y13, Y3
-    'Y8': 2, 'Y18': 2, 'Y13': 2, 'Y3': 2,
-    # 3G (5张): Y19, Y15, Y5, Y9, Y2
-    'Y19': 3, 'Y15': 3, 'Y5': 3, 'Y9': 3, 'Y2': 3,
-    # 4G (6张): Y14, Y4, Y12, Y16, Y1, Y6
-    'Y14': 4, 'Y4': 4, 'Y12': 4, 'Y16': 4, 'Y1': 4, 'Y6': 4,
+    # 1G (4张)
+    'Y17': 1, 'Y10': 1, 'Y11': 1, 'Y3': 1,
+    # 2G (4张)
+    'Y8': 2, 'Y2': 2, 'Y13': 2, 'Y7': 2,
+    # 3G (5张)
+    'Y19': 3, 'Y15': 3, 'Y5': 3, 'Y9': 3, 'Y18': 3,
+    # 4G (4张)
+    'Y4': 4, 'Y14': 4, 'Y16': 4, 'Y1': 4,
+    **dict.fromkeys(HALF_HS_FIVE_COST_SERIALS, 5),
 }
 
 LEVEL_TABLE_HALF_HS = {
@@ -55,9 +60,9 @@ LEVEL_TABLE_HALF_HS = {
     2: {'max_pop': 3, 'xp_to_next': 6,  'odds': {1: 55, 2: 35, 3: 10, 4: 0,  5: 0, 6: 0}},
     3: {'max_pop': 4, 'xp_to_next': 10, 'odds': {1: 30, 2: 40, 3: 25, 4: 5,  5: 0, 6: 0}},
     4: {'max_pop': 5, 'xp_to_next': 16, 'odds': {1: 18, 2: 34, 3: 33, 4: 15, 5: 0, 6: 0}},
-    5: {'max_pop': 6, 'xp_to_next': 24, 'odds': {1: 15, 2: 23, 3: 36, 4: 26, 5: 0, 6: 0}},
-    6: {'max_pop': 7, 'xp_to_next': 32, 'odds': {1: 10, 2: 18, 3: 34, 4: 38, 5: 0, 6: 0}},
-    7: {'max_pop': 8, 'xp_to_next': 0,  'odds': {1: 5,  2: 15, 3: 30, 4: 50, 5: 0, 6: 0}},
+    5: {'max_pop': 6, 'xp_to_next': 24, 'odds': {1: 15, 2: 23, 3: 36, 4: 22, 5: 4,  6: 0}},
+    6: {'max_pop': 7, 'xp_to_next': 32, 'odds': {1: 10, 2: 18, 3: 34, 4: 28, 5: 10, 6: 0}},
+    7: {'max_pop': 8, 'xp_to_next': 0,  'odds': {1: 5,  2: 15, 3: 30, 4: 34, 5: 16, 6: 0}},
 }
 
 STAR_SCALING = {
@@ -95,6 +100,10 @@ BIHAMI_CAKE_SCALING = {
         'move_bonus': 6, 'utility_rounds': 6},
     3: {'recovery_mult': 2.5, 'combat_bonus': 25, 'combat_rounds': 3,
         'move_bonus': 7, 'utility_rounds': 7},
+}
+HALF_HS_BIHAMI_CAKE_OVERRIDES = {
+    2: {'recovery_mult': 1.0},
+    3: {'recovery_mult': 1.2},
 }
 BIHAMI_FEAST_ITEMS = {'Y8-S004': '蛋糕HP', 'Y8-S007': '蛋糕幸运'}
 
@@ -134,6 +143,15 @@ SHARED_STAR_OVERRIDES = {
         },
     },
     'Y6': {
+        1: {
+            'staff_dmg': '+1d4',
+            'staff_shield': None,
+            'disable_veil': True,
+        },
+        2: {
+            'staff_shield': '1d6',
+            'disable_veil': True,
+        },
         3: {
             'hp_mult': 2.20,
             'summon_hp_mult': 1.85,
@@ -147,6 +165,18 @@ SHARED_STAR_OVERRIDES = {
             'summon_hp_mult': 2.65,
             'summon_skill_bonus': 22,
             'flat_dr': 2,
+        },
+    },
+    'Y7': {
+        2: {
+            'zone_heal_hp_mult': 1.65,
+            'zone_heal_mp_mult': 1.5,
+            'revive_hp_ratio': 0.55,
+        },
+        3: {
+            'zone_heal_hp_mult': 2.5,
+            'zone_heal_mp_mult': 2.0,
+            'revive_hp_ratio': 0.75,
         },
     },
 }
@@ -188,7 +218,7 @@ UNIT_CATALOG = {
         'tag': '空袭吸血', 'blurb': '飞行越障切入后排，攻击附带吸血续航。',
     },
     'Y6': {
-        'serial': 'Y6', 'name': '雪人', 'cost': 3, 'role': 'ranged',
+        'serial': 'Y6', 'name': '雪人', 'cost': 4, 'role': 'ranged',
         'traits': ['破空', '秘愈'], 'range': 7,
         'tag': '霜雪控场', 'blurb': '远程雪球与雪带限制敌方走位与节奏。',
     },
@@ -382,7 +412,13 @@ PVE_WAVES = [
 ]
 
 
-HALF_HS_STAR_OVERRIDES = {'Y16': {1: {'hp_mult': 0.80}}}
+HALF_HS_STAR_OVERRIDES = {
+    'Y16': {1: {'hp_mult': 0.80}},
+    'Y6': {
+        1: {'staff_dmg': '+1d6', 'staff_shield': None, 'disable_veil': False, 'veil_dr': -5},
+        2: {'staff_shield': '1d4', 'disable_veil': False, 'veil_dr': -8},
+    },
+}
 
 
 def normalize_ruleset(ruleset=None):
@@ -393,6 +429,15 @@ def get_unit_cost(serial, ruleset=DEFAULT_RULESET):
     if ruleset == 'half_hs' and serial in HALF_HS_COST_OVERRIDES:
         return HALF_HS_COST_OVERRIDES[serial]
     return UNIT_CATALOG[serial]['cost']
+
+
+def get_bihami_cake_scaling(star, ruleset=DEFAULT_RULESET):
+    base = BIHAMI_CAKE_SCALING.get(star)
+    if base is None:
+        return None
+    if ruleset == 'half_hs':
+        return {**base, **HALF_HS_BIHAMI_CAKE_OVERRIDES.get(star, {})}
+    return dict(base)
 
 
 def get_level_table(ruleset=DEFAULT_RULESET):
@@ -624,6 +669,41 @@ def apply_autochess_modifiers(engine, team_code, unit_configs, active_synergies,
                     for eff in spell.get('effects', []):
                         if eff.get('辅助效果') == '受到伤害加值':
                             eff['辅助效果值'] = guard_val
+        if serial == 'Y7' and star_ov.get('revive_hp_ratio') is not None:
+            revive_ratio = float(star_ov['revive_hp_ratio'])
+            for spell in cdata.get('spells', []):
+                if spell.get('skill_id') == 'Y7-S003':
+                    for eff in spell.get('effects', []):
+                        if '复活回复比例' in eff:
+                            eff['复活回复比例'] = revive_ratio
+        if serial == 'Y6':
+            for spell in cdata.get('spells', []):
+                sid = spell.get('skill_id')
+                if sid == 'Y6-S004':
+                    if 'staff_dmg' in star_ov:
+                        dmg_val = star_ov['staff_dmg']
+                        if dmg_val is None:
+                            spell['effects'] = [e for e in spell.get('effects', []) if e.get('辅助效果') != '伤害骰加值']
+                        else:
+                            for eff in spell.get('effects', []):
+                                if eff.get('辅助效果') == '伤害骰加值':
+                                    eff['辅助效果值'] = str(dmg_val)
+                    if 'staff_shield' in star_ov:
+                        shield_val = star_ov['staff_shield']
+                        if shield_val is None:
+                            spell['effects'] = [e for e in spell.get('effects', []) if '护盾值' not in e]
+                        else:
+                            for eff in spell.get('effects', []):
+                                if '护盾值' in eff:
+                                    eff['护盾值'] = str(shield_val)
+                elif sid == 'Y6-S002':
+                    if star_ov.get('disable_veil'):
+                        spell['_disabled'] = True
+                    elif star_ov.get('veil_dr') is not None:
+                        veil_val = str(int(star_ov['veil_dr']))
+                        for eff in spell.get('effects', []):
+                            if eff.get('辅助效果') == '受到伤害百分比':
+                                eff['辅助效果值'] = veil_val
         load_character_to_engine(engine, cdata, uid)
         if ruleset == 'half_hs':
             apply_half_hs_transform(engine, uid, serial)
@@ -711,8 +791,14 @@ def apply_autochess_modifiers(engine, team_code, unit_configs, active_synergies,
             'zone_radius_bonus': syn_zone_r,
             'low_hp_bonuses': syn_low_hp,
         }
-        if serial == 'Y8' and star in BIHAMI_CAKE_SCALING:
-            unit_mods[uid]['cake_star'] = star
+        if serial == 'Y8':
+            cake = get_bihami_cake_scaling(star, ruleset)
+            if cake:
+                unit_mods[uid].update(cake_star=star, cake_scaling=cake)
+        if star_ov.get('zone_heal_hp_mult') is not None:
+            unit_mods[uid]['zone_heal_hp_mult'] = float(star_ov['zone_heal_hp_mult'])
+        if star_ov.get('zone_heal_mp_mult') is not None:
+            unit_mods[uid]['zone_heal_mp_mult'] = float(star_ov['zone_heal_mp_mult'])
         if syn_rng:
             range_bonus[uid] = syn_rng
         if syn_mv:
@@ -892,7 +978,8 @@ def build_unit_wiki(serial, ruleset=DEFAULT_RULESET):
         tuning_notes.append('半变身：开局使用 1/2 经典变身和半量召唤物模板')
     if serial == 'Y8':
         tuning_notes.append('1★ 使用基础蛋糕效果')
-        for star, cake in BIHAMI_CAKE_SCALING.items():
+        for star in BIHAMI_CAKE_SCALING:
+            cake = get_bihami_cake_scaling(star, ruleset)
             tuning_notes.append(
                 f"{star}★ 蛋糕回复 ×{cake['recovery_mult']:g}，闪避或斗殴 +{cake['combat_bonus']}"
                 f"（{cake['combat_rounds']} 回合），轻盈 MOV +{cake['move_bonus']}、"
@@ -941,8 +1028,22 @@ def build_unit_wiki(serial, ruleset=DEFAULT_RULESET):
                 'extra_dmg_pct': ('额外伤害百分比', '+'),
                 'extra_flat_dmg': ('额外附伤', '+'),
                 'extra_bloodmoon_leech_pct': ('额外吸血百分比', '+'),
+                'zone_heal_hp_mult': ('治愈领域HP回复', '×'),
+                'zone_heal_mp_mult': ('治愈领域MP回复', '×'),
             }
             changes = [f'{label} {prefix}{ov[key]:g}' for key, (label, prefix) in labels.items() if key in ov]
+            if 'revive_hp_ratio' in ov:
+                changes.append(f"返生之花复活生命 {int(round(float(ov['revive_hp_ratio']) * 100))}%")
+            if 'staff_dmg' in ov and ov['staff_dmg'] != '+1d6':
+                dmg_val = ov['staff_dmg']
+                changes.append('雪之法杖不提供伤害附魔' if dmg_val is None else f'雪之法杖伤害附魔 {dmg_val}')
+            if 'staff_shield' in ov:
+                shield_val = ov['staff_shield']
+                changes.append('雪之法杖不提供护盾' if shield_val is None else f'雪之法杖护盾 {shield_val}')
+            if ov.get('disable_veil'):
+                changes.append('雪幕未解锁（3★ 解锁）')
+            elif ov.get('veil_dr') is not None:
+                changes.append(f"雪幕减伤 {int(ov['veil_dr'])}%")
             if changes:
                 tuning_notes.append(f'{star}★ ' + '，'.join(changes))
         star_stats[str(star)] = {
