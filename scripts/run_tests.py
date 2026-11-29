@@ -11,7 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     with tempfile.TemporaryDirectory(prefix='autocombat-tests-') as runtime:
         env = dict(os.environ, AUTOCOMBAT_RUNTIME_DIR=runtime,
-                   AUTOCOMBAT_NO_FILE_LOG='1', PYTHONIOENCODING='utf-8')
+                   AUTOCOMBAT_NO_FILE_LOG='1', PYTHONIOENCODING='utf-8',
+                   AUTOCOMBAT_PRIMARY_ADMIN_USERNAME='test_operator',
+                   AUTOCOMBAT_PRIMARY_ADMIN_PASSWORD='isolated-test-password',
+                   AUTOCOMBAT_PLUGIN_API_TOKEN='isolated-plugin-test-token')
         paths = [ROOT / 'backend', ROOT / 'dev', ROOT / 'dev/tests', ROOT / 'scripts']
         env['PYTHONPATH'] = os.pathsep.join(map(str, paths)) + (
             os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')

@@ -1,4 +1,8 @@
-"""Parallel Monte Carlo calibration & verification for 6-tier 12-archetype Auto-Chess AI."""
+"""Legacy two-seat diagnostic; not certification of full-table ranked difficulty.
+
+Use scripts/analysis/evaluate_ai_v2.py --kind commander for complete shared-pool
+multiplayer schedules, seat rotation, confidence intervals and calibration files.
+"""
 
 import argparse
 from concurrent.futures import ProcessPoolExecutor

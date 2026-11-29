@@ -79,6 +79,8 @@ def main():
         env = os.environ.copy()
         env.pop('PYTHONPATH', None)
         env.update(AUTOCOMBAT_RUNTIME_DIR=str(Path(folder) / 'runtime'), AUTOCOMBAT_NO_FILE_LOG='1',
+                   AUTOCOMBAT_PRIMARY_ADMIN_USERNAME='release_smoke_admin',
+                   AUTOCOMBAT_PRIMARY_ADMIN_PASSWORD='release_smoke_password_123',
                    PYTHONIOENCODING='utf-8')
         smoke = """import autocombat_backend as b
 import time

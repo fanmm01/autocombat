@@ -1,0 +1,85 @@
+[2026-11-29 01:18:15.316] _run_ai_turns: BREAK human turn — 斯瑞提卡 team=X
+[2026-11-29 01:18:15.325] _run_ai_turns: BREAK human turn — 血天使 team=Y
+127.0.0.1 - - [29/Nov/2026 01:18:19] "POST /api/ui/sync/exchange HTTP/1.1" 200 -
+127.0.0.1 - - [29/Nov/2026 01:18:19] "POST /api/ui/sync/exchange HTTP/1.1" 200 -
+127.0.0.1 - - [29/Nov/2026 01:18:19] "POST /api/ui/sync/exchange HTTP/1.1" 200 -
+[2026-11-29 01:18:20.999] === /api/pvp/create ENTRY === group=ui_4B401D mode='multi_pvp'
+[2026-11-29 01:18:20.999]   request keys: ['group_id', 'map_size', 'mode', 'seed', 'team_a', 'team_b']
+[2026-11-29 01:18:20.999]   team_a=['Y4'] team_b=['Y1']
+[2026-11-29 01:18:20.999]   player_bindings keys=[]
+[2026-11-29 01:18:21.001] multi_pvp CREATED: team_a=['Y4'] team_b=['Y1']
+[2026-11-29 01:18:21.001]   all_uids=['y_Y4_3903', 'x_Y1_7285']
+[2026-11-29 01:18:21.001]   initiative teams: [('星闪 (行动1)', 'Y', 'y_Y4_3903'), ('炎焱 (行动1)', 'X', 'x_Y1_7285')]
+[2026-11-29 01:18:21.001]   player_controllers: {}
+[2026-11-29 01:18:21.001]   char uid=y_Y4_3903 name=星闪 serial=Y4 hp=121
+[2026-11-29 01:18:21.001]   char uid=x_Y1_7285 name=炎焱 serial=Y1 hp=195
+[2026-11-29 01:18:21.002] _initiative_list_text: label_mode='neutral' teams=[('星闪', 'Y'), ('炎焱', 'X')]
+[2026-11-29 01:18:21.002] === create_battle RESPONSE === battle_id=ui_4B401D mode='multi_pvp' phase=preparation
+[2026-11-29 01:18:21.002]   final il teams: [('星闪 (行动1)', 'Y'), ('炎焱 (行动1)', 'X')]
+[2026-11-29 01:18:21.002]   player_controllers: {}
+[2026-11-29 01:18:21.002]   output length: 195 chars
+[2026-11-29 01:18:21.002]   output preview: === 战斗准备阶段 ===
+
+── 先攻顺序 ──
+  [1] [Y队] 【Y4】星闪  HP:121/121  先攻:5 ◀当前行动
+  [2] [X队] 【Y1】炎焱  HP:195/195  先攻:69
+
+准备阶段 — 可以 .as/.unbind 绑定解绑，.a m 移动位置，.app <序号> <Y|X> 添加角色，.rem <序号> 移除角色。
+输入 .pr 正式开始战斗。
+[2026-11-29 01:18:25.299] === /api/pvp/create ENTRY === group=card-sync-test mode='pvp'
+[2026-11-29 01:18:25.300]   request keys: ['group_id']
+错误: 不支持的赛制: 4v4。可用: 1v1, 2v2, 3v3 (或 all)
+错误: 不支持的赛制: foo。可用: 1v1, 2v2, 3v3 (或 all)
+错误: --format 需要至少一个赛制, 可用: 1v1, 2v2, 3v3, all
+错误: 轮数必须 > 0, 收到: 0
+错误: workers 必须 > 0, 收到: 0
+错误: season 必须在 0-100 之间, 收到: 101
+错误: season 必须在 0-100 之间, 收到: -1
+错误: 参数 -n 需要一个整数, 收到: abc
+预赛平均战绩: 1轮, 赛制=1v1,2v2,3v3, 8并行线程, seed=84066
+usage: python.exe -m unittest [-h] [--characters Y编号 [Y编号 ...] |
+                              --character Y编号]
+python.exe -m unittest: error: argument --characters: not allowed with argument --character
+Q-Learning AI Trainer
+Generations: 1, Battles/gen: 8
+Alpha=0.1, Gamma=0.9, Temperature=1.0
+
+Training characters: ['Y2', 'Y3']
+Participant pool: ['Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9', 'Y10', 'Y11', 'Y12', 'Y13', 'Y1', 'Y14', 'Y16', 'Y15', 'Y17', 'Y18', 'Y19']
+Training summons: ['使魔']
+Preserved character tables (not trained): ['Y1', 'Y10', 'Y11', 'Y12', 'Y13', 'Y14', 'Y15', 'Y16', 'Y17', 'Y18', 'Y19', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9']
+Preserved summon tables (not trained): ['unrelated', '仙境生灵', '小雪人', '影之克隆', '生灵', '藤蔓', '虚假之月', '蜂鸟', '锋叶魔物']
+  [12/12] char_battles=8 avg_reward~1.000
+Gen   1: 8 battles, 3 Q-entries, avg_reward=1.125
+       solo:1 team:1 summon:1
+Q-Learning AI Trainer
+Generations: 1, Battles/gen: 8
+Alpha=0.1, Gamma=0.9, Temperature=1.0
+
+Training characters: ['Y2', 'Y3']
+Participant pool: ['Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9', 'Y10', 'Y11', 'Y12', 'Y13', 'Y1', 'Y14', 'Y16', 'Y15', 'Y17', 'Y18', 'Y19']
+Training summons: ['使魔']
+Preserved character tables (not trained): ['Y1', 'Y10', 'Y11', 'Y12', 'Y13', 'Y14', 'Y15', 'Y16', 'Y17', 'Y18', 'Y19', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9']
+Preserved summon tables (not trained): ['unrelated', '仙境生灵', '小雪人', '影之克隆', '生灵', '藤蔓', '虚假之月', '蜂鸟', '锋叶魔物']
+  [12/12] char_battles=8 avg_reward~1.000
+Gen   1: 8 battles, 5 Q-entries, avg_reward=1.875
+       solo:2 team:2 summon:1
+Saved Q-tables to C:\Users\fanmm\AppData\Local\Temp\tmpmx32qjp2\weights.json
+Q-Learning AI Trainer
+Generations: 1, Battles/gen: 8
+Alpha=0.1, Gamma=0.9, Temperature=1.0
+
+Training characters: ['Y2', 'Y3']
+Participant pool: ['Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9', 'Y10', 'Y11', 'Y12', 'Y13', 'Y1', 'Y14', 'Y16', 'Y15', 'Y17', 'Y18', 'Y19']
+Training summons: ['使魔']
+Preserved character tables (not trained): ['Y1', 'Y10', 'Y11', 'Y12', 'Y13', 'Y14', 'Y15', 'Y16', 'Y17', 'Y18', 'Y19', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9']
+Preserved summon tables (not trained): ['unrelated', '仙境生灵', '小雪人', '影之克隆', '生灵', '藤蔓', '虚假之月', '蜂鸟', '锋叶魔物']
+  [12/12] char_battles=8 avg_reward~1.000
+Gen   1: 8 battles, 5 Q-entries, avg_reward=1.875
+       solo:2 team:2 summon:1
+Saved Q-tables to C:\Users\fanmm\AppData\Local\Temp\tmpe8no4r70\weights.json
+[2026-11-29 01:25:47.851] _run_ai_turns: BREAK human turn — 炎焱 team=X
+----------------------------------------------------------------------
+Ran 626 tests in 536.191s
+
+OK

@@ -1,0 +1,9 @@
+test_simulation_timeout_terminates_owned_process (tests.test_review_fixes.ReviewFixTests.test_simulation_timeout_terminates_owned_process) ... ok
+test_http_simulation_job_and_private_exports (tests.test_ui.BrowserUITests.test_http_simulation_job_and_private_exports) ... ok
+test_concurrent_prelims_share_the_server_queue (tests.test_ui.BrowserUITests.test_concurrent_prelims_share_the_server_queue) ... ok
+test_real_ai_two_waves (tests.test_ui_story.StoryUITests.test_real_ai_two_waves) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 97.678s
+
+OK

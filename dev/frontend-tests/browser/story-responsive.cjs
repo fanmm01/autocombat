@@ -4,7 +4,7 @@ const {chromium}=require(path.resolve(__dirname,'../../../frontend/node_modules/
 const base=process.env.UI_BASE_URL||'http://127.0.0.1:8895';
 const artifacts=process.env.UI_TEST_ARTIFACTS||path.resolve(__dirname,'../../../.tmpwork/story-responsive-artifacts');
 (async()=>{
-  const root=fs.mkdtempSync(path.join(os.tmpdir(),'story-responsive-'));
+  const fixtureParent=process.env.UI_STORY_FIXTURE_ROOT;if(!fixtureParent)throw new Error('Set UI_STORY_FIXTURE_ROOT to an approved isolated directory');const root=fs.mkdtempSync(path.join(fixtureParent,'story-responsive-'));
   const id='responsive-'+Date.now();
   fs.mkdirSync(path.join(root,'background'));
   fs.copyFileSync(path.resolve(__dirname,'../../../story-projects/demo/background/courtyard.svg'),path.join(root,'background/courtyard.svg'));
@@ -19,7 +19,7 @@ const artifacts=process.env.UI_TEST_ARTIFACTS||path.resolve(__dirname,'../../../
   try{
     const page=await browser.newPage({viewport:{width:430,height:900},isMobile:true,hasTouch:true});const errors=[];
     page.on('pageerror',error=>errors.push(error.message));
-    const auth=await page.request.post(base+'/api/ui/autochess/auth/login',{data:{username:'fanmm01',password:'fanmm0829'}});assert.equal(auth.status(),200);
+    const auth=await page.request.post(base+'/api/ui/autochess/auth/login',{data:{username:process.env.UI_ADMIN_USERNAME,password:process.env.UI_ADMIN_PASSWORD}});assert.equal(auth.status(),200);
     await page.goto(base+'/ui/story');await page.getByRole('button',{name:'创作工作区'}).click();
     await page.getByRole('textbox',{name:'工作区目录'}).fill(root);await page.getByRole('button',{name:'打开目录',exact:true}).click();
     const files=page.getByRole('button',{name:'文件',exact:true});await files.waitFor();assert.equal(await files.getAttribute('aria-expanded'),'false');
@@ -95,5 +95,5 @@ const artifacts=process.env.UI_TEST_ARTIFACTS||path.resolve(__dirname,'../../../
     await page.waitForFunction(async()=>{const run=await fetch('/api/ui/story/runs/'+localStorage.getItem('story-run')).then(response=>response.json());return run.status==='text';});
     await page.getByRole('button',{name:'退出全屏',exact:true}).click();
     assert.deepEqual(errors,[]);console.log('Story responsive browser: portrait editor, graph file navigation, manual advance, autoplay controls, landscape, settings and fullscreen choice passed');
-  }finally{await browser.close();if(!path.resolve(root).startsWith(path.resolve(os.tmpdir())+path.sep+'story-responsive-'))throw new Error('Unexpected fixture path');fs.rmSync(root,{recursive:true,force:true});}
+  }finally{await browser.close();if(!path.resolve(root).startsWith(path.resolve(fixtureParent)+path.sep+'story-responsive-'))throw new Error('Unexpected fixture path');fs.rmSync(root,{recursive:true,force:true});}
 })().catch(error=>{console.error(error);process.exit(1);});

@@ -1,0 +1,9 @@
+All checks passed!
+16 files already formatted
+autocombat_backend.py is up to date
+
+> autocombat-ui@1.0.0 format:check
+> prettier --check src/story/StoryProvider.tsx src/autochess/api.ts ../scripts/build_frontends.cjs ../minigame/src/net/autochessApi.ts
+
+Checking formatting...
+All matched files use Prettier code style!

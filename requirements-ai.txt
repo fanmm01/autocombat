@@ -1,0 +1,4 @@
+# Offline training only. The game server can load exported JSON without torch.
+# For NVIDIA Blackwell install torch from https://download.pytorch.org/whl/cu128
+torch>=2.11,<3
+numpy>=2,<3

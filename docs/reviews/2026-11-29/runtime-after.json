@@ -1,0 +1,87 @@
+{
+  "label": "after",
+  "backend": "D:\\Datastruct\\logai\\autocombat\\backend",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.14.4 (tags/v3.14.4:23116f9, Apr  7 2026, 14:10:54) [MSC v.1944 64 bit (AMD64)]",
+  "storage": [
+    {
+      "records": 100,
+      "payload_bytes": 2048,
+      "repetitions": 30,
+      "query": "indexed summary",
+      "matching_ids": [
+        "0"
+      ],
+      "median_ms": 1.3021500199101865,
+      "p95_ms": 2.143200021237135,
+      "decoded_documents": 1
+    },
+    {
+      "records": 1000,
+      "payload_bytes": 2048,
+      "repetitions": 30,
+      "query": "indexed summary",
+      "matching_ids": [
+        "0"
+      ],
+      "median_ms": 1.3892999850213528,
+      "p95_ms": 2.485899953171611,
+      "decoded_documents": 1
+    },
+    {
+      "records": 5000,
+      "payload_bytes": 2048,
+      "repetitions": 30,
+      "query": "indexed summary",
+      "matching_ids": [
+        "0"
+      ],
+      "median_ms": 1.5943499747663736,
+      "p95_ms": 3.247799933888018,
+      "decoded_documents": 1
+    }
+  ],
+  "randomness": {
+    "seeds": [
+      20261128,
+      20261129,
+      20261130,
+      20261131,
+      20261132,
+      20261133,
+      20261134,
+      20261135,
+      20261136,
+      20261137,
+      20261138,
+      20261139,
+      20261140,
+      20261141,
+      20261142,
+      20261143,
+      20261144,
+      20261145,
+      20261146,
+      20261147
+    ],
+    "restored_shop_equal": {
+      "success": 20,
+      "trials": 20
+    },
+    "ambient_rng_independent": {
+      "success": 20,
+      "trials": 20
+    },
+    "operating_rng_unchanged_by_battle": {
+      "success": 40,
+      "trials": 40
+    }
+  },
+  "multiplayer": {
+    "all_ready_before": false,
+    "raw_start_allowed": false,
+    "state_unchanged": true
+  },
+  "malformed_3v3": [],
+  "note": "Isolated fixtures; no running service. Both five-hour rating jobs may run concurrently; latency is a developer baseline, not a capacity claim."
+}

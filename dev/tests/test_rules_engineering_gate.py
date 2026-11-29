@@ -19,7 +19,7 @@ class EngineeringGateTests(unittest.TestCase):
             en.get_char('actor').set_attr('魔力', 5)
             en.get_char('enemy').set_attr('魔力', 19)
             fog = next(s for s in en.load_spells('actor') if s['name'] == '黑雾笼罩')
-            with patch.object(be.random, 'random', return_value=0):
+            with patch.object(en._rng, 'random', return_value=0):
                 en._execute_spell('actor', 'enemy', fog)
                 self.assertEqual(en.get_char('enemy').get_attr('魔力'), 12)
                 self.assertEqual(en._zone_attr_mod('enemy', '闪避'), -20)

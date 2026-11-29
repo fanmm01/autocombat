@@ -1,7 +1,7 @@
 """Versioned, JSON-native story contracts and source diagnostics."""
 from dataclasses import dataclass, asdict
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 class StoryError(ValueError):
@@ -21,7 +21,7 @@ class SourceSpan:
 
 
 def validate_checkpoint_version(value):
-    if value.get('schema', SCHEMA_VERSION) != SCHEMA_VERSION:
+    if value.get('schema', 1) not in (1, SCHEMA_VERSION):
         raise StoryError('不支持的存档版本')
 
 

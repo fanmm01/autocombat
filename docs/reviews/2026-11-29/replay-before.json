@@ -1,0 +1,53 @@
+{
+  "folder": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v2-before-20261129-5h",
+  "method": "paired-replacement-v2",
+  "analysis_hash": "0c8ce45a1ca4b87dea1440202ee05efd9468c028b26ef6da0e4d9c598093d5d0",
+  "selected_task_ids": [
+    "0ec5e1864e43e31ccfe6d76f6ecb06be28cdb0ebafceefc69de07739246f51ad",
+    "041c052471eb96eb70099ab069cbcd47263663f6d225716094040849b361b7aa",
+    "0be9de16158a83b0d3914ec13e780b423a3f11c7e8dcc1314dab390cf95dfaa9",
+    "002b6323207e27794ab2adfce8181382f71691a33abe371ae118b6f011a66a60",
+    "07c078c568bb83562646fb73d67ce5f2ddabe3ac387425ad5f3298cd7d6ccfb8",
+    "06c616b99e5e4842cb88d00b7c9644c2d66f86e753c2955c203a4b7b21e55a32",
+    "005d0b58d3bc0d65274608784843aafe817a65bd09af3aef72f22af7a7cd0a0c",
+    "03198fa47936a7f3c08e89f7b162fd37424b95cc9cb3794e12d65df8b246211a",
+    "07e65135670874548d1c1b866cfe13ed4e2fefc363d5646f61368759aee3483e",
+    "08a2ee5a329391d15478dfc896ebc4583240e90271fd6537676dcc5604cdc8f3",
+    "0d7a5d5fc44727db6bacf66f51b4a1b0011973e5c920c70cd3da437970016066",
+    "018941577f6e8ae6bc00259174d21fa898a13257b1213b0b5ac9ff196e6b05fa",
+    "160930fadc0e7f5e95b62588d9cc2938630badaa57c7afc62d29fcf486c26b16",
+    "1b5c46fb79a0a4755d7bf18e5f694e2d4d8570e25075c34db278bb7eb663e493",
+    "01fb23f44d0dbec4ff499cc31f10c858ff1a1ca67afd0610497714a6a0f0bebc",
+    "0007eab6d686748b0ff03ad9df69f1015732c2831f6e3c21bcee9a567f10fdc4",
+    "00038d7570c1e829d326784ec1fa554b135c9e01c5138bbd7de2805604ef967f",
+    "00022ebf029e721838cf71a2e49abcad069905d47c18510313c290039e217336",
+    "015b01a5e6999641259fda81274e716fce2c4e9cdac90adb0a8090d116db75b0",
+    "01093d4d8669f0d853948226bc5583cd4a55c8696f950cc4d6ec8072f64b29e8",
+    "0159b1cfeaeab0f689fb6d508015813142fb0eafdb38fb82a4af258c68d924c0",
+    "07dd7228c1a14bd1f1b0a76fe85cbf257056a7528ab92d193186843063366e69",
+    "0859012fdc2f69ca4cb995d71c40708a45b6bbb0869d312a6d97ed67de430d9f",
+    "08b00708faae4f763e2bc00166ef99498047ee740207c582e5181381e20ee76f",
+    "02766504a14a1d052d8bb05003f4c908212d94ec4ab89f71045252a6426796aa"
+  ],
+  "reference_manifest_sha256": "4ebfde9884d9ff90e0ecca9e832742c9d366e3113be84839feaea8e88c9e1b44",
+  "runs": [
+    {
+      "workers": 1,
+      "order": "forward",
+      "tasks": 25,
+      "bouts": 196,
+      "mismatches": [],
+      "passed": true
+    },
+    {
+      "workers": 4,
+      "order": "reverse",
+      "tasks": 25,
+      "bouts": 196,
+      "mismatches": [],
+      "passed": true
+    }
+  ],
+  "passed": true,
+  "scope": "25 predetermined tasks per source snapshot, all suites/stars/sizes and auxiliary kinds; sample verification, not exhaustive replay."
+}

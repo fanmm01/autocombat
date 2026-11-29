@@ -1,0 +1,1 @@
+Story editor browser: workspace, graph-to-source, save, new file, publication and isolated preview passed

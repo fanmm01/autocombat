@@ -47,7 +47,12 @@ class BackendContractTests(unittest.TestCase):
     def test_integrated_import_api_and_policy_adapter(self):
         # Import in a child process: the generated deployment installs module aliases.
         result = subprocess.run([sys.executable, '-c', '''
-import autocombat_backend as backend
+import types
+import merge_backend
+backend = types.ModuleType('autocombat_backend')
+backend.__file__ = str(__import__('pathlib').Path(merge_backend.BASE) / 'autocombat_backend.py')
+__import__('sys').modules[backend.__name__] = backend
+exec(compile(merge_backend.render_backend(), backend.__file__, 'exec'), backend.__dict__)
 import ai_trainer_pvp as adapter
 from unittest.mock import patch
 assert callable(adapter.encode_state)
@@ -64,7 +69,7 @@ actor = engine.get_char('wood')
 mp = actor.get_attr('魔力')
 actor.set_attr('理智', 1)
 engine._set_combat_hp('wood', 1)
-with patch.object(backend.random, 'randint', side_effect=[99, 99, 99, 100]), patch.object(backend, 'roll_dice', return_value=12):
+with patch.object(engine._rng, 'randint', side_effect=[99, 99, 99, 100]), patch.object(backend, 'roll_dice', return_value=12):
     engine._check_hp_triggers()
 assert actor.phase == 2
 assert actor.get_attr('魔力') == mp - 1

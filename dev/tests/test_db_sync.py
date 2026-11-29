@@ -12,7 +12,7 @@ from unittest import mock
 from flask import Blueprint, Flask, request
 from werkzeug.serving import make_server
 
-import autocombat_backend as backend
+import battle_http_server as backend
 from autochess_auth import (
     AutoChessAuthService,
     KIND_ACCOUNT,
@@ -167,8 +167,8 @@ class DatabaseSyncTests(unittest.TestCase):
         with db:
             db.execute('CREATE TABLE records (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id))')
             legacy_admin = {
-                'id': PRIMARY_ADMIN_ID,
-                'username': PRIMARY_ADMIN_ID,
+                'id': 'fanmm01',
+                'username': 'fanmm01',
                 'display_name': '主服管理员',
                 'role': 'super_admin',
                 'password_salt': '00112233445566778899aabbccddeeff',
@@ -188,7 +188,7 @@ class DatabaseSyncTests(unittest.TestCase):
                 legacy_admin['password_hash'] = _hash_password('custom-prod-pw', legacy_admin['password_salt'])
             legacy_match = {
                 'id': 'ac_legacy_01',
-                'owner': f'acc:{PRIMARY_ADMIN_ID}',
+                'owner': f'acc:{'fanmm01'}',
                 'mode': 'ranked',
                 'ranked_tier': 'platinum',
                 'arena_preset': 'autochess_standard',
@@ -198,7 +198,7 @@ class DatabaseSyncTests(unittest.TestCase):
                 'created_at': 1795460463.0,
                 'state': {'id': 'ac_legacy_01', 'mode': 'ranked'},
             }
-            db.execute('INSERT INTO records VALUES (?,?,?)', (KIND_ACCOUNT, PRIMARY_ADMIN_ID, json.dumps(legacy_admin)))
+            db.execute('INSERT INTO records VALUES (?,?,?)', (KIND_ACCOUNT, 'fanmm01', json.dumps(legacy_admin)))
             db.execute('INSERT INTO records VALUES (?,?,?)', ('autochess_match', 'ac_legacy_01', json.dumps(legacy_match)))
         db.close()
 
@@ -212,8 +212,8 @@ class DatabaseSyncTests(unittest.TestCase):
         self.assertTrue(res['ok'], res)
 
         # After sync: node_b receives real fanmm01 and legacy match; node_a keeps its real fanmm01!
-        synced_admin_b = node_b.store.get(KIND_ACCOUNT, PRIMARY_ADMIN_ID)
-        synced_admin_a = node_a.store.get(KIND_ACCOUNT, PRIMARY_ADMIN_ID)
+        synced_admin_b = node_b.store.get(KIND_ACCOUNT, 'fanmm01')
+        synced_admin_a = node_a.store.get(KIND_ACCOUNT, 'fanmm01')
         self.assertEqual(synced_admin_b['ranked']['lp'], 1520)
         self.assertEqual(synced_admin_b['stats']['wins'], 9)
         self.assertEqual(synced_admin_a['ranked']['lp'], 1520)
@@ -221,7 +221,7 @@ class DatabaseSyncTests(unittest.TestCase):
 
         # Confirm real password works on node_b
         cb = node_b.app.test_client()
-        login_res = cb.post('/api/ui/autochess/auth/login', json={'username': PRIMARY_ADMIN_ID, 'password': 'custom-prod-pw'})
+        login_res = cb.post('/api/ui/autochess/auth/login', json={'username': 'fanmm01', 'password': 'custom-prod-pw'})
         self.assertEqual(login_res.status_code, 200, login_res.get_data(as_text=True))
 
     def test_bidirectional_accounts_wechat_bind_tokens_and_matches(self):

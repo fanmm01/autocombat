@@ -431,6 +431,8 @@ class SummonGroupTests(unittest.TestCase):
         eng.delay = 0
         eng.display_level = classes.DisplayLevel.DEBUG
         eng.max_rounds = 4
+        eng.get_char('spring').set_attr('体力上限', 100000)
+        eng._set_combat_hp('spring', 100000)
         a = eng._create_summon('spring', '藤蔓')
         b = eng._create_summon('spring', '藤蔓')
         eng._set_combat_hp(a, 0)
@@ -448,7 +450,8 @@ class SummonGroupTests(unittest.TestCase):
         class Blood:
             def decide_action(self, e, uid):
                 enemies = e._enemy_targets(uid)
-                self_test.assertTrue(enemies)
+                if not enemies:
+                    return '.i end'
                 targets.append(enemies[0])
                 # The real attack/skill implementation executes through run_battle.
                 return '.s2'

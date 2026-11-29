@@ -358,7 +358,7 @@ def generate_random_bot_names(count=7, rng=None):
     return names
 
 
-def build_ranked_ai_profile(tier_id, archetype_def):
+def build_legacy_ranked_ai_profile(tier_id, archetype_def):
     """Compose a concrete ranked AI profile from tier baseline + strategy archetype."""
     tid = tier_id if tier_id in TIER_AI_BASELINES else 'bronze'
     base = TIER_AI_BASELINES[tid]
@@ -399,6 +399,15 @@ def build_ranked_ai_profile(tier_id, archetype_def):
             'skill_scale': round(s_scale, 3),
         },
     }
+
+
+def build_ranked_ai_profile(tier_id, archetype_def):
+    from ai_policy import AI_VERSION, SHARED_TACTICS, TIER_STRENGTH
+    profile = build_legacy_ranked_ai_profile(tier_id, archetype_def)
+    profile.update(version=AI_VERSION, strength=TIER_STRENGTH.get(tier_id, 10),
+                   style=archetype_def.get('personality', 'balanced'), band='mid',
+                   shop_noise=0.0, tactics_profile=dict(SHARED_TACTICS))
+    return profile
 
 
 def generate_ranked_bots(tier_id, count=7, rng=None):
@@ -468,7 +477,7 @@ def _evaluate_shop_offer(commander, serial, occupied_traits, ruleset='standard')
     if not meta:
         return -999.0
     units = commander.get('units', [])
-    owned_same = [u for u in units if u['serial'] == serial]
+    owned_same = [u for u in units if u['serial'] == serial and u.get('star', 1) == 1]
     score = get_unit_cost(serial, ruleset) * 8.0 + len(owned_same) * 26.0
     if len(owned_same) == 2:
         score += 45.0  # Instant 2-star!
@@ -491,14 +500,14 @@ def _evaluate_ranked_shop_offer(match, cid, commander, serial, occupied_traits, 
         return -999.0
     units = commander.get('units', [])
     board = [u for u in units if u.get('location') == 'board']
-    owned_same = [u for u in units if u['serial'] == serial]
+    owned_same = [u for u in units if u['serial'] == serial and u.get('star', 1) == 1]
     pair_scale = float(profile.get('pair_bonus_scale', 1.0))
     syn_look = float(profile.get('synergy_lookahead', 0.4))
 
     score = get_unit_cost(serial, getattr(match, 'ruleset', 'standard')) * 7.5 + len(owned_same) * 25.0 * pair_scale
     if len(owned_same) == 2:
         score += 46.0 * pair_scale
-    if any(u['star'] == 2 for u in owned_same):
+    if any(u['serial'] == serial and u['star'] == 2 for u in units):
         score += 18.0 * pair_scale
 
     # Preferred archetype traits
@@ -565,7 +574,8 @@ def _legacy_commander_prep(match, cid):
             break
 
     max_rerolls = 3 if personality == 'reroll' else (2 if personality == 'fast_lv' else 1)
-    for step in range(max_rerolls + 1):
+    rolls = 0
+    for _ in range(64):
         units = cmd['units']
         board_traits = {
             t for u in units if u['location'] == 'board'
@@ -601,8 +611,9 @@ def _legacy_commander_prep(match, cid):
 
         can_free = cmd.get('free_rerolls', 0) > 0
         min_gold_for_roll = 2 if can_free else (interest_floor + 2 if match.round_num > 2 else 6)
-        if step < max_rerolls and cmd['gold'] >= min_gold_for_roll:
+        if rolls < max_rerolls and cmd['gold'] >= min_gold_for_roll:
             if match.reroll_shop(cid):
+                rolls += 1
                 continue
         break
 
@@ -725,7 +736,8 @@ def _ranked_commander_prep(match, cid, profile):
     # 2. Shop offers & reroll decisions
     base_rerolls = int(profile.get('reroll_cap', 1) or 0)
     max_rerolls = base_rerolls + (2 if all_in else (1 if (personality == 'reroll' and profile.get('band') != 'weak') else 0))
-    for step in range(max_rerolls + 1):
+    rolls = 0
+    for _ in range(64):
         units = cmd['units']
         board_traits = {
             t for u in units if u['location'] == 'board'
@@ -762,8 +774,9 @@ def _ranked_commander_prep(match, cid, profile):
 
         can_free = cmd.get('free_rerolls', 0) > 0
         min_gold_for_roll = 2 if (can_free or all_in) else (interest_floor + 2 if match.round_num > 2 else 6)
-        if step < max_rerolls and cmd['gold'] >= min_gold_for_roll:
+        if rolls < max_rerolls and cmd['gold'] >= min_gold_for_roll:
             if match.reroll_shop(cid):
+                rolls += 1
                 continue
         break
 
@@ -832,6 +845,10 @@ def run_commander_prep(match, cid):
     cmd = match.commanders[cid]
     if cmd.get('eliminated'):
         return
+    config = {**getattr(match, 'ai_config', {}), **getattr(match, '_commander_configs', {}).get(cid, {})}
+    if config.get('commander_policy', 'legacy') != 'legacy':
+        from commander_planner import run_planned_prep
+        return run_planned_prep(match, cid)
     ai_profile = cmd.get('ai_profile')
     if isinstance(ai_profile, dict):
         _ranked_commander_prep(match, cid, ai_profile)

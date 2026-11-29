@@ -1,0 +1,597 @@
+{
+  "method": "paired-version-change-v3",
+  "design_hash": "9951aba8a7f93cfeff174e651d795b185fa7e6fc51838a7092157e64a0d3dcc2",
+  "rows": [
+    {
+      "panel": "uniform",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y1",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "uniform",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y2",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "uniform",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y3",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "uniform",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y4",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "uniform",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y5",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "uniform",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y6",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "archetype",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y1",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "archetype",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y2",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "archetype",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y3",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "archetype",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y4",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "archetype",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y5",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "archetype",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y6",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "anchor",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y1",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "anchor",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y2",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "anchor",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y3",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "anchor",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y4",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "anchor",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y5",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    },
+    {
+      "panel": "anchor",
+      "suite": "classic",
+      "star": 1,
+      "serial": "Y6",
+      "change": 0.0,
+      "change_ci": [
+        -100,
+        100
+      ],
+      "checkpoint": 2,
+      "formal": true,
+      "decision": "unresolved",
+      "final_change": 0.0,
+      "final_change_ci": [
+        -100.0,
+        100.0
+      ],
+      "split_half_seed_changes": [
+        0.0,
+        0.0
+      ],
+      "split_half_scope": "descriptive split of independent validation ring seeds",
+      "panel_agreement": {
+        "uniform": 0,
+        "archetype": 0,
+        "anchor": 0
+      }
+    }
+  ],
+  "alpha_ledger": {
+    "confidence": 0.95,
+    "checkpoints": 3,
+    "claims": [
+      "uniform:classic:1:Y1:baseline",
+      "uniform:classic:1:Y1:candidate",
+      "uniform:classic:1:Y1:change",
+      "uniform:classic:1:Y2:baseline",
+      "uniform:classic:1:Y2:candidate",
+      "uniform:classic:1:Y2:change",
+      "uniform:classic:1:Y3:baseline",
+      "uniform:classic:1:Y3:candidate",
+      "uniform:classic:1:Y3:change",
+      "uniform:classic:1:Y4:baseline",
+      "uniform:classic:1:Y4:candidate",
+      "uniform:classic:1:Y4:change",
+      "uniform:classic:1:Y5:baseline",
+      "uniform:classic:1:Y5:candidate",
+      "uniform:classic:1:Y5:change",
+      "uniform:classic:1:Y6:baseline",
+      "uniform:classic:1:Y6:candidate",
+      "uniform:classic:1:Y6:change",
+      "archetype:classic:1:Y1:baseline",
+      "archetype:classic:1:Y1:candidate",
+      "archetype:classic:1:Y1:change",
+      "archetype:classic:1:Y2:baseline",
+      "archetype:classic:1:Y2:candidate",
+      "archetype:classic:1:Y2:change",
+      "archetype:classic:1:Y3:baseline",
+      "archetype:classic:1:Y3:candidate",
+      "archetype:classic:1:Y3:change",
+      "archetype:classic:1:Y4:baseline",
+      "archetype:classic:1:Y4:candidate",
+      "archetype:classic:1:Y4:change",
+      "archetype:classic:1:Y5:baseline",
+      "archetype:classic:1:Y5:candidate",
+      "archetype:classic:1:Y5:change",
+      "archetype:classic:1:Y6:baseline",
+      "archetype:classic:1:Y6:candidate",
+      "archetype:classic:1:Y6:change",
+      "anchor:classic:1:Y1:baseline",
+      "anchor:classic:1:Y1:candidate",
+      "anchor:classic:1:Y1:change",
+      "anchor:classic:1:Y2:baseline",
+      "anchor:classic:1:Y2:candidate",
+      "anchor:classic:1:Y2:change",
+      "anchor:classic:1:Y3:baseline",
+      "anchor:classic:1:Y3:candidate",
+      "anchor:classic:1:Y3:change",
+      "anchor:classic:1:Y4:baseline",
+      "anchor:classic:1:Y4:candidate",
+      "anchor:classic:1:Y4:change",
+      "anchor:classic:1:Y5:baseline",
+      "anchor:classic:1:Y5:candidate",
+      "anchor:classic:1:Y5:change",
+      "anchor:classic:1:Y6:baseline",
+      "anchor:classic:1:Y6:candidate",
+      "anchor:classic:1:Y6:change"
+    ],
+    "alpha_per_claim_checkpoint": 0.00030864197530864224,
+    "total_alpha": 0.050000000000000044,
+    "method": "fixed-checkpoint-stratified-hoeffding-v1"
+  },
+  "source_changes": {
+    "source_hashes": false,
+    "weights_hash": false,
+    "costs": false
+  },
+  "limitation": "Relative pool contribution and frozen-data benchmark; no absolute combat-power claim"
+}

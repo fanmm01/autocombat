@@ -1,0 +1,3215 @@
+{
+  "serials": [
+    "Y1",
+    "Y2",
+    "Y3",
+    "Y4",
+    "Y5",
+    "Y6",
+    "Y7",
+    "Y8",
+    "Y9",
+    "Y10",
+    "Y11",
+    "Y12",
+    "Y13",
+    "Y14",
+    "Y15",
+    "Y16",
+    "Y17",
+    "Y18",
+    "Y19"
+  ],
+  "ruleset": "half_hs",
+  "seed": 20261128,
+  "rows": [
+    {
+      "serial": "Y8",
+      "name": "比哈米",
+      "star": 3,
+      "cost": 2,
+      "gold": 18,
+      "role": "support",
+      "traits": [
+        "秘愈",
+        "星祈"
+      ],
+      "power": 70.12,
+      "bt_pct": 65.9,
+      "mix_wr_pct": 81.2,
+      "peer_wr_pct": 70.0,
+      "avg_dmg": 40.7,
+      "avg_heal": 139.8,
+      "mix_games": 16,
+      "mix_wins": 13,
+      "peer_games": 10,
+      "peer_wins": 7
+    },
+    {
+      "serial": "Y12",
+      "name": "斯瑞提卡",
+      "star": 3,
+      "cost": 5,
+      "gold": 45,
+      "role": "tank",
+      "traits": [
+        "重盾",
+        "灵召"
+      ],
+      "power": 66.71,
+      "bt_pct": 64.7,
+      "mix_wr_pct": 70.0,
+      "peer_wr_pct": 71.4,
+      "avg_dmg": 19.4,
+      "avg_heal": 0.5,
+      "mix_games": 10,
+      "mix_wins": 7,
+      "peer_games": 14,
+      "peer_wins": 10
+    },
+    {
+      "serial": "Y3",
+      "name": "灵牛",
+      "star": 2,
+      "cost": 1,
+      "gold": 3,
+      "role": "bruiser",
+      "traits": [
+        "重盾",
+        "武斗"
+      ],
+      "power": 64.91,
+      "bt_pct": 62.8,
+      "mix_wr_pct": 71.4,
+      "peer_wr_pct": 62.5,
+      "avg_dmg": 161.4,
+      "avg_heal": 0.5,
+      "mix_games": 14,
+      "mix_wins": 10,
+      "peer_games": 8,
+      "peer_wins": 5
+    },
+    {
+      "serial": "Y4",
+      "name": "星闪",
+      "star": 3,
+      "cost": 4,
+      "gold": 36,
+      "role": "ranged",
+      "traits": [
+        "星祈",
+        "破空"
+      ],
+      "power": 64.22,
+      "bt_pct": 62.0,
+      "mix_wr_pct": 64.3,
+      "peer_wr_pct": 78.6,
+      "avg_dmg": 183.7,
+      "avg_heal": 1.4,
+      "mix_games": 14,
+      "mix_wins": 9,
+      "peer_games": 14,
+      "peer_wins": 11
+    },
+    {
+      "serial": "Y14",
+      "name": "余烬",
+      "star": 3,
+      "cost": 4,
+      "gold": 36,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "破空"
+      ],
+      "power": 63.22,
+      "bt_pct": 63.3,
+      "mix_wr_pct": 58.3,
+      "peer_wr_pct": 75.0,
+      "avg_dmg": 264.5,
+      "avg_heal": 2.1,
+      "mix_games": 12,
+      "mix_wins": 7,
+      "peer_games": 12,
+      "peer_wins": 9
+    },
+    {
+      "serial": "Y11",
+      "name": "蓝",
+      "star": 3,
+      "cost": 1,
+      "gold": 9,
+      "role": "assassin",
+      "traits": [
+        "血月",
+        "武斗"
+      ],
+      "power": 60.89,
+      "bt_pct": 59.3,
+      "mix_wr_pct": 75.0,
+      "peer_wr_pct": 35.7,
+      "avg_dmg": 172.5,
+      "avg_heal": 59.4,
+      "mix_games": 16,
+      "mix_wins": 12,
+      "peer_games": 14,
+      "peer_wins": 5
+    },
+    {
+      "serial": "Y5",
+      "name": "血天使",
+      "star": 3,
+      "cost": 3,
+      "gold": 27,
+      "role": "assassin",
+      "traits": [
+        "血月",
+        "破空"
+      ],
+      "power": 60.86,
+      "bt_pct": 61.7,
+      "mix_wr_pct": 56.2,
+      "peer_wr_pct": 66.7,
+      "avg_dmg": 223.8,
+      "avg_heal": 109.9,
+      "mix_games": 16,
+      "mix_wins": 9,
+      "peer_games": 12,
+      "peer_wins": 8
+    },
+    {
+      "serial": "Y9",
+      "name": "木落-荣枯",
+      "star": 2,
+      "cost": 3,
+      "gold": 9,
+      "role": "summoner",
+      "traits": [
+        "灵召",
+        "秘愈"
+      ],
+      "power": 60.3,
+      "bt_pct": 56.2,
+      "mix_wr_pct": 75.0,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 99.7,
+      "avg_heal": 10.1,
+      "mix_games": 12,
+      "mix_wins": 9,
+      "peer_games": 14,
+      "peer_wins": 7
+    },
+    {
+      "serial": "Y12",
+      "name": "斯瑞提卡",
+      "star": 2,
+      "cost": 5,
+      "gold": 15,
+      "role": "tank",
+      "traits": [
+        "重盾",
+        "灵召"
+      ],
+      "power": 59.87,
+      "bt_pct": 59.1,
+      "mix_wr_pct": 57.1,
+      "peer_wr_pct": 71.4,
+      "avg_dmg": 5.5,
+      "avg_heal": 0.0,
+      "mix_games": 14,
+      "mix_wins": 8,
+      "peer_games": 14,
+      "peer_wins": 10
+    },
+    {
+      "serial": "Y16",
+      "name": "罗杰",
+      "star": 3,
+      "cost": 4,
+      "gold": 36,
+      "role": "summoner",
+      "traits": [
+        "星祈",
+        "灵召"
+      ],
+      "power": 58.86,
+      "bt_pct": 59.2,
+      "mix_wr_pct": 50.0,
+      "peer_wr_pct": 78.6,
+      "avg_dmg": 102.8,
+      "avg_heal": 1.3,
+      "mix_games": 14,
+      "mix_wins": 7,
+      "peer_games": 14,
+      "peer_wins": 11
+    },
+    {
+      "serial": "Y6",
+      "name": "雪人",
+      "star": 3,
+      "cost": 5,
+      "gold": 45,
+      "role": "ranged",
+      "traits": [
+        "破空",
+        "秘愈"
+      ],
+      "power": 58.73,
+      "bt_pct": 55.2,
+      "mix_wr_pct": 71.4,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 88.8,
+      "avg_heal": 6.7,
+      "mix_games": 14,
+      "mix_wins": 10,
+      "peer_games": 16,
+      "peer_wins": 8
+    },
+    {
+      "serial": "Y1",
+      "name": "炎焱",
+      "star": 2,
+      "cost": 4,
+      "gold": 12,
+      "role": "bruiser",
+      "traits": [
+        "炎域",
+        "重盾"
+      ],
+      "power": 58.11,
+      "bt_pct": 55.7,
+      "mix_wr_pct": 62.5,
+      "peer_wr_pct": 62.5,
+      "avg_dmg": 117.3,
+      "avg_heal": 0.0,
+      "mix_games": 8,
+      "mix_wins": 5,
+      "peer_games": 16,
+      "peer_wins": 10
+    },
+    {
+      "serial": "Y4",
+      "name": "星闪",
+      "star": 1,
+      "cost": 4,
+      "gold": 4,
+      "role": "ranged",
+      "traits": [
+        "星祈",
+        "破空"
+      ],
+      "power": 58.08,
+      "bt_pct": 57.0,
+      "mix_wr_pct": 58.3,
+      "peer_wr_pct": 64.3,
+      "avg_dmg": 76.3,
+      "avg_heal": 2.3,
+      "mix_games": 12,
+      "mix_wins": 7,
+      "peer_games": 14,
+      "peer_wins": 9
+    },
+    {
+      "serial": "Y19",
+      "name": "木落-焚秋",
+      "star": 3,
+      "cost": 3,
+      "gold": 27,
+      "role": "assassin",
+      "traits": [
+        "炎域",
+        "血月"
+      ],
+      "power": 57.25,
+      "bt_pct": 54.8,
+      "mix_wr_pct": 62.5,
+      "peer_wr_pct": 60.0,
+      "avg_dmg": 183.0,
+      "avg_heal": 32.1,
+      "mix_games": 16,
+      "mix_wins": 10,
+      "peer_games": 10,
+      "peer_wins": 6
+    },
+    {
+      "serial": "Y7",
+      "name": "环花暖",
+      "star": 3,
+      "cost": 2,
+      "gold": 18,
+      "role": "support",
+      "traits": [
+        "星祈",
+        "秘愈"
+      ],
+      "power": 57.25,
+      "bt_pct": 52.7,
+      "mix_wr_pct": 78.6,
+      "peer_wr_pct": 33.3,
+      "avg_dmg": 60.0,
+      "avg_heal": 183.5,
+      "mix_games": 14,
+      "mix_wins": 11,
+      "peer_games": 12,
+      "peer_wins": 4
+    },
+    {
+      "serial": "Y13",
+      "name": "“巨人”",
+      "star": 1,
+      "cost": 2,
+      "gold": 2,
+      "role": "bruiser",
+      "traits": [
+        "重盾",
+        "武斗"
+      ],
+      "power": 56.21,
+      "bt_pct": 55.7,
+      "mix_wr_pct": 50.0,
+      "peer_wr_pct": 75.0,
+      "avg_dmg": 113.6,
+      "avg_heal": 0.0,
+      "mix_games": 16,
+      "mix_wins": 8,
+      "peer_games": 12,
+      "peer_wins": 9
+    },
+    {
+      "serial": "Y16",
+      "name": "罗杰",
+      "star": 1,
+      "cost": 4,
+      "gold": 4,
+      "role": "summoner",
+      "traits": [
+        "星祈",
+        "灵召"
+      ],
+      "power": 55.36,
+      "bt_pct": 55.0,
+      "mix_wr_pct": 58.3,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 28.9,
+      "avg_heal": 5.5,
+      "mix_games": 12,
+      "mix_wins": 7,
+      "peer_games": 12,
+      "peer_wins": 6
+    },
+    {
+      "serial": "Y1",
+      "name": "炎焱",
+      "star": 1,
+      "cost": 4,
+      "gold": 4,
+      "role": "bruiser",
+      "traits": [
+        "炎域",
+        "重盾"
+      ],
+      "power": 54.93,
+      "bt_pct": 53.9,
+      "mix_wr_pct": 56.2,
+      "peer_wr_pct": 58.3,
+      "avg_dmg": 73.2,
+      "avg_heal": 0.0,
+      "mix_games": 16,
+      "mix_wins": 9,
+      "peer_games": 12,
+      "peer_wins": 7
+    },
+    {
+      "serial": "Y15",
+      "name": "葬火",
+      "star": 3,
+      "cost": 3,
+      "gold": 27,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "秘愈"
+      ],
+      "power": 53.84,
+      "bt_pct": 46.3,
+      "mix_wr_pct": 75.0,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 231.7,
+      "avg_heal": 5.0,
+      "mix_games": 8,
+      "mix_wins": 6,
+      "peer_games": 16,
+      "peer_wins": 8
+    },
+    {
+      "serial": "Y3",
+      "name": "灵牛",
+      "star": 1,
+      "cost": 1,
+      "gold": 1,
+      "role": "bruiser",
+      "traits": [
+        "重盾",
+        "武斗"
+      ],
+      "power": 53.84,
+      "bt_pct": 51.6,
+      "mix_wr_pct": 58.3,
+      "peer_wr_pct": 57.1,
+      "avg_dmg": 97.3,
+      "avg_heal": 0.0,
+      "mix_games": 12,
+      "mix_wins": 7,
+      "peer_games": 14,
+      "peer_wins": 8
+    },
+    {
+      "serial": "Y13",
+      "name": "“巨人”",
+      "star": 2,
+      "cost": 2,
+      "gold": 6,
+      "role": "bruiser",
+      "traits": [
+        "重盾",
+        "武斗"
+      ],
+      "power": 53.6,
+      "bt_pct": 53.0,
+      "mix_wr_pct": 50.0,
+      "peer_wr_pct": 66.7,
+      "avg_dmg": 141.1,
+      "avg_heal": 0.0,
+      "mix_games": 14,
+      "mix_wins": 7,
+      "peer_games": 18,
+      "peer_wins": 12
+    },
+    {
+      "serial": "Y12",
+      "name": "斯瑞提卡",
+      "star": 1,
+      "cost": 5,
+      "gold": 5,
+      "role": "tank",
+      "traits": [
+        "重盾",
+        "灵召"
+      ],
+      "power": 53.51,
+      "bt_pct": 53.0,
+      "mix_wr_pct": 56.2,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 4.5,
+      "avg_heal": 0.6,
+      "mix_games": 16,
+      "mix_wins": 9,
+      "peer_games": 10,
+      "peer_wins": 5
+    },
+    {
+      "serial": "Y2",
+      "name": "达尼厄斯",
+      "star": 2,
+      "cost": 2,
+      "gold": 6,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "星祈"
+      ],
+      "power": 52.91,
+      "bt_pct": 54.5,
+      "mix_wr_pct": 50.0,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 143.6,
+      "avg_heal": 1.3,
+      "mix_games": 14,
+      "mix_wins": 7,
+      "peer_games": 14,
+      "peer_wins": 7
+    },
+    {
+      "serial": "Y18",
+      "name": "夕歌谣梦",
+      "star": 3,
+      "cost": 3,
+      "gold": 27,
+      "role": "summoner",
+      "traits": [
+        "灵召",
+        "星祈"
+      ],
+      "power": 52.0,
+      "bt_pct": 53.1,
+      "mix_wr_pct": 50.0,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 65.8,
+      "avg_heal": 33.7,
+      "mix_games": 10,
+      "mix_wins": 5,
+      "peer_games": 18,
+      "peer_wins": 9
+    },
+    {
+      "serial": "Y18",
+      "name": "夕歌谣梦",
+      "star": 1,
+      "cost": 3,
+      "gold": 3,
+      "role": "summoner",
+      "traits": [
+        "灵召",
+        "星祈"
+      ],
+      "power": 50.98,
+      "bt_pct": 49.6,
+      "mix_wr_pct": 60.0,
+      "peer_wr_pct": 37.5,
+      "avg_dmg": 22.9,
+      "avg_heal": 22.9,
+      "mix_games": 10,
+      "mix_wins": 6,
+      "peer_games": 8,
+      "peer_wins": 3
+    },
+    {
+      "serial": "Y14",
+      "name": "余烬",
+      "star": 1,
+      "cost": 4,
+      "gold": 4,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "破空"
+      ],
+      "power": 50.71,
+      "bt_pct": 52.9,
+      "mix_wr_pct": 33.3,
+      "peer_wr_pct": 80.0,
+      "avg_dmg": 118.0,
+      "avg_heal": 3.7,
+      "mix_games": 12,
+      "mix_wins": 4,
+      "peer_games": 10,
+      "peer_wins": 8
+    },
+    {
+      "serial": "Y15",
+      "name": "葬火",
+      "star": 1,
+      "cost": 3,
+      "gold": 3,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "秘愈"
+      ],
+      "power": 49.63,
+      "bt_pct": 48.4,
+      "mix_wr_pct": 55.6,
+      "peer_wr_pct": 42.9,
+      "avg_dmg": 61.1,
+      "avg_heal": 3.6,
+      "mix_games": 18,
+      "mix_wins": 10,
+      "peer_games": 14,
+      "peer_wins": 6
+    },
+    {
+      "serial": "Y9",
+      "name": "木落-荣枯",
+      "star": 3,
+      "cost": 3,
+      "gold": 27,
+      "role": "summoner",
+      "traits": [
+        "灵召",
+        "秘愈"
+      ],
+      "power": 49.28,
+      "bt_pct": 49.7,
+      "mix_wr_pct": 60.0,
+      "peer_wr_pct": 20.0,
+      "avg_dmg": 120.0,
+      "avg_heal": 14.8,
+      "mix_games": 10,
+      "mix_wins": 6,
+      "peer_games": 10,
+      "peer_wins": 2
+    },
+    {
+      "serial": "Y2",
+      "name": "达尼厄斯",
+      "star": 1,
+      "cost": 2,
+      "gold": 2,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "星祈"
+      ],
+      "power": 49.14,
+      "bt_pct": 48.7,
+      "mix_wr_pct": 50.0,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 63.9,
+      "avg_heal": 2.3,
+      "mix_games": 6,
+      "mix_wins": 3,
+      "peer_games": 14,
+      "peer_wins": 7
+    },
+    {
+      "serial": "Y19",
+      "name": "木落-焚秋",
+      "star": 2,
+      "cost": 3,
+      "gold": 9,
+      "role": "assassin",
+      "traits": [
+        "炎域",
+        "血月"
+      ],
+      "power": 49.1,
+      "bt_pct": 48.6,
+      "mix_wr_pct": 50.0,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 106.3,
+      "avg_heal": 17.4,
+      "mix_games": 12,
+      "mix_wins": 6,
+      "peer_games": 14,
+      "peer_wins": 7
+    },
+    {
+      "serial": "Y1",
+      "name": "炎焱",
+      "star": 3,
+      "cost": 4,
+      "gold": 36,
+      "role": "bruiser",
+      "traits": [
+        "炎域",
+        "重盾"
+      ],
+      "power": 49.01,
+      "bt_pct": 52.8,
+      "mix_wr_pct": 42.9,
+      "peer_wr_pct": 40.0,
+      "avg_dmg": 174.4,
+      "avg_heal": 0.0,
+      "mix_games": 14,
+      "mix_wins": 6,
+      "peer_games": 10,
+      "peer_wins": 4
+    },
+    {
+      "serial": "Y9",
+      "name": "木落-荣枯",
+      "star": 1,
+      "cost": 3,
+      "gold": 3,
+      "role": "summoner",
+      "traits": [
+        "灵召",
+        "秘愈"
+      ],
+      "power": 48.4,
+      "bt_pct": 49.6,
+      "mix_wr_pct": 41.7,
+      "peer_wr_pct": 57.1,
+      "avg_dmg": 58.3,
+      "avg_heal": 12.4,
+      "mix_games": 12,
+      "mix_wins": 5,
+      "peer_games": 14,
+      "peer_wins": 8
+    },
+    {
+      "serial": "Y4",
+      "name": "星闪",
+      "star": 2,
+      "cost": 4,
+      "gold": 12,
+      "role": "ranged",
+      "traits": [
+        "星祈",
+        "破空"
+      ],
+      "power": 47.8,
+      "bt_pct": 49.8,
+      "mix_wr_pct": 41.7,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 107.0,
+      "avg_heal": 2.8,
+      "mix_games": 12,
+      "mix_wins": 5,
+      "peer_games": 16,
+      "peer_wins": 8
+    },
+    {
+      "serial": "Y13",
+      "name": "“巨人”",
+      "star": 3,
+      "cost": 2,
+      "gold": 18,
+      "role": "bruiser",
+      "traits": [
+        "重盾",
+        "武斗"
+      ],
+      "power": 47.3,
+      "bt_pct": 52.3,
+      "mix_wr_pct": 30.0,
+      "peer_wr_pct": 58.3,
+      "avg_dmg": 258.5,
+      "avg_heal": 0.0,
+      "mix_games": 10,
+      "mix_wins": 3,
+      "peer_games": 12,
+      "peer_wins": 7
+    },
+    {
+      "serial": "Y11",
+      "name": "蓝",
+      "star": 1,
+      "cost": 1,
+      "gold": 1,
+      "role": "assassin",
+      "traits": [
+        "血月",
+        "武斗"
+      ],
+      "power": 46.22,
+      "bt_pct": 49.6,
+      "mix_wr_pct": 40.0,
+      "peer_wr_pct": 40.0,
+      "avg_dmg": 68.0,
+      "avg_heal": 24.8,
+      "mix_games": 10,
+      "mix_wins": 4,
+      "peer_games": 10,
+      "peer_wins": 4
+    },
+    {
+      "serial": "Y10",
+      "name": "春晌",
+      "star": 1,
+      "cost": 1,
+      "gold": 1,
+      "role": "support",
+      "traits": [
+        "秘愈",
+        "灵召"
+      ],
+      "power": 45.91,
+      "bt_pct": 44.6,
+      "mix_wr_pct": 50.0,
+      "peer_wr_pct": 44.4,
+      "avg_dmg": 16.4,
+      "avg_heal": 0.5,
+      "mix_games": 14,
+      "mix_wins": 7,
+      "peer_games": 18,
+      "peer_wins": 8
+    },
+    {
+      "serial": "Y10",
+      "name": "春晌",
+      "star": 2,
+      "cost": 1,
+      "gold": 3,
+      "role": "support",
+      "traits": [
+        "秘愈",
+        "灵召"
+      ],
+      "power": 45.39,
+      "bt_pct": 48.3,
+      "mix_wr_pct": 40.0,
+      "peer_wr_pct": 40.0,
+      "avg_dmg": 23.1,
+      "avg_heal": 2.5,
+      "mix_games": 10,
+      "mix_wins": 4,
+      "peer_games": 10,
+      "peer_wins": 4
+    },
+    {
+      "serial": "Y6",
+      "name": "雪人",
+      "star": 1,
+      "cost": 5,
+      "gold": 5,
+      "role": "ranged",
+      "traits": [
+        "破空",
+        "秘愈"
+      ],
+      "power": 45.21,
+      "bt_pct": 50.3,
+      "mix_wr_pct": 30.0,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 37.0,
+      "avg_heal": 11.8,
+      "mix_games": 10,
+      "mix_wins": 3,
+      "peer_games": 10,
+      "peer_wins": 5
+    },
+    {
+      "serial": "Y6",
+      "name": "雪人",
+      "star": 2,
+      "cost": 5,
+      "gold": 15,
+      "role": "ranged",
+      "traits": [
+        "破空",
+        "秘愈"
+      ],
+      "power": 44.85,
+      "bt_pct": 44.8,
+      "mix_wr_pct": 42.9,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 49.4,
+      "avg_heal": 8.9,
+      "mix_games": 14,
+      "mix_wins": 6,
+      "peer_games": 12,
+      "peer_wins": 6
+    },
+    {
+      "serial": "Y18",
+      "name": "夕歌谣梦",
+      "star": 2,
+      "cost": 3,
+      "gold": 9,
+      "role": "summoner",
+      "traits": [
+        "灵召",
+        "星祈"
+      ],
+      "power": 44.06,
+      "bt_pct": 45.7,
+      "mix_wr_pct": 37.5,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 36.2,
+      "avg_heal": 14.8,
+      "mix_games": 16,
+      "mix_wins": 6,
+      "peer_games": 10,
+      "peer_wins": 5
+    },
+    {
+      "serial": "Y8",
+      "name": "比哈米",
+      "star": 1,
+      "cost": 2,
+      "gold": 2,
+      "role": "support",
+      "traits": [
+        "秘愈",
+        "星祈"
+      ],
+      "power": 43.97,
+      "bt_pct": 42.7,
+      "mix_wr_pct": 50.0,
+      "peer_wr_pct": 37.5,
+      "avg_dmg": 11.4,
+      "avg_heal": 10.4,
+      "mix_games": 12,
+      "mix_wins": 6,
+      "peer_games": 16,
+      "peer_wins": 6
+    },
+    {
+      "serial": "Y5",
+      "name": "血天使",
+      "star": 2,
+      "cost": 3,
+      "gold": 9,
+      "role": "assassin",
+      "traits": [
+        "血月",
+        "破空"
+      ],
+      "power": 43.41,
+      "bt_pct": 44.7,
+      "mix_wr_pct": 37.5,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 104.5,
+      "avg_heal": 57.1,
+      "mix_games": 8,
+      "mix_wins": 3,
+      "peer_games": 16,
+      "peer_wins": 8
+    },
+    {
+      "serial": "Y2",
+      "name": "达尼厄斯",
+      "star": 3,
+      "cost": 2,
+      "gold": 18,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "星祈"
+      ],
+      "power": 42.96,
+      "bt_pct": 44.1,
+      "mix_wr_pct": 57.1,
+      "peer_wr_pct": 0.0,
+      "avg_dmg": 97.7,
+      "avg_heal": 0.7,
+      "mix_games": 14,
+      "mix_wins": 8,
+      "peer_games": 10,
+      "peer_wins": 0
+    },
+    {
+      "serial": "Y15",
+      "name": "葬火",
+      "star": 2,
+      "cost": 3,
+      "gold": 9,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "秘愈"
+      ],
+      "power": 41.85,
+      "bt_pct": 43.3,
+      "mix_wr_pct": 42.9,
+      "peer_wr_pct": 30.0,
+      "avg_dmg": 133.9,
+      "avg_heal": 1.9,
+      "mix_games": 14,
+      "mix_wins": 6,
+      "peer_games": 10,
+      "peer_wins": 3
+    },
+    {
+      "serial": "Y14",
+      "name": "余烬",
+      "star": 2,
+      "cost": 4,
+      "gold": 12,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "破空"
+      ],
+      "power": 41.4,
+      "bt_pct": 39.5,
+      "mix_wr_pct": 42.9,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 148.5,
+      "avg_heal": 3.4,
+      "mix_games": 14,
+      "mix_wins": 6,
+      "peer_games": 10,
+      "peer_wins": 5
+    },
+    {
+      "serial": "Y17",
+      "name": "夜诏明",
+      "star": 2,
+      "cost": 1,
+      "gold": 3,
+      "role": "bruiser",
+      "traits": [
+        "血月",
+        "武斗"
+      ],
+      "power": 41.0,
+      "bt_pct": 44.0,
+      "mix_wr_pct": 37.5,
+      "peer_wr_pct": 30.0,
+      "avg_dmg": 103.9,
+      "avg_heal": 18.9,
+      "mix_games": 8,
+      "mix_wins": 3,
+      "peer_games": 10,
+      "peer_wins": 3
+    },
+    {
+      "serial": "Y8",
+      "name": "比哈米",
+      "star": 2,
+      "cost": 2,
+      "gold": 6,
+      "role": "support",
+      "traits": [
+        "秘愈",
+        "星祈"
+      ],
+      "power": 40.77,
+      "bt_pct": 42.2,
+      "mix_wr_pct": 33.3,
+      "peer_wr_pct": 50.0,
+      "avg_dmg": 16.8,
+      "avg_heal": 98.5,
+      "mix_games": 12,
+      "mix_wins": 4,
+      "peer_games": 14,
+      "peer_wins": 7
+    },
+    {
+      "serial": "Y11",
+      "name": "蓝",
+      "star": 2,
+      "cost": 1,
+      "gold": 3,
+      "role": "assassin",
+      "traits": [
+        "血月",
+        "武斗"
+      ],
+      "power": 40.26,
+      "bt_pct": 43.0,
+      "mix_wr_pct": 33.3,
+      "peer_wr_pct": 40.0,
+      "avg_dmg": 120.5,
+      "avg_heal": 34.5,
+      "mix_games": 12,
+      "mix_wins": 4,
+      "peer_games": 10,
+      "peer_wins": 4
+    },
+    {
+      "serial": "Y7",
+      "name": "环花暖",
+      "star": 2,
+      "cost": 2,
+      "gold": 6,
+      "role": "support",
+      "traits": [
+        "星祈",
+        "秘愈"
+      ],
+      "power": 39.85,
+      "bt_pct": 39.8,
+      "mix_wr_pct": 41.7,
+      "peer_wr_pct": 35.7,
+      "avg_dmg": 25.2,
+      "avg_heal": 74.0,
+      "mix_games": 12,
+      "mix_wins": 5,
+      "peer_games": 14,
+      "peer_wins": 5
+    },
+    {
+      "serial": "Y16",
+      "name": "罗杰",
+      "star": 2,
+      "cost": 4,
+      "gold": 12,
+      "role": "summoner",
+      "traits": [
+        "星祈",
+        "灵召"
+      ],
+      "power": 39.67,
+      "bt_pct": 42.1,
+      "mix_wr_pct": 33.3,
+      "peer_wr_pct": 40.0,
+      "avg_dmg": 65.4,
+      "avg_heal": 2.0,
+      "mix_games": 12,
+      "mix_wins": 4,
+      "peer_games": 10,
+      "peer_wins": 4
+    },
+    {
+      "serial": "Y7",
+      "name": "环花暖",
+      "star": 1,
+      "cost": 2,
+      "gold": 2,
+      "role": "support",
+      "traits": [
+        "星祈",
+        "秘愈"
+      ],
+      "power": 39.32,
+      "bt_pct": 39.3,
+      "mix_wr_pct": 41.7,
+      "peer_wr_pct": 33.3,
+      "avg_dmg": 16.5,
+      "avg_heal": 55.4,
+      "mix_games": 12,
+      "mix_wins": 5,
+      "peer_games": 12,
+      "peer_wins": 4
+    },
+    {
+      "serial": "Y3",
+      "name": "灵牛",
+      "star": 3,
+      "cost": 1,
+      "gold": 9,
+      "role": "bruiser",
+      "traits": [
+        "重盾",
+        "武斗"
+      ],
+      "power": 37.94,
+      "bt_pct": 41.2,
+      "mix_wr_pct": 28.6,
+      "peer_wr_pct": 40.0,
+      "avg_dmg": 176.5,
+      "avg_heal": 0.0,
+      "mix_games": 14,
+      "mix_wins": 4,
+      "peer_games": 10,
+      "peer_wins": 4
+    },
+    {
+      "serial": "Y17",
+      "name": "夜诏明",
+      "star": 1,
+      "cost": 1,
+      "gold": 1,
+      "role": "bruiser",
+      "traits": [
+        "血月",
+        "武斗"
+      ],
+      "power": 36.54,
+      "bt_pct": 37.4,
+      "mix_wr_pct": 37.5,
+      "peer_wr_pct": 28.6,
+      "avg_dmg": 36.1,
+      "avg_heal": 5.7,
+      "mix_games": 16,
+      "mix_wins": 6,
+      "peer_games": 14,
+      "peer_wins": 4
+    },
+    {
+      "serial": "Y17",
+      "name": "夜诏明",
+      "star": 3,
+      "cost": 1,
+      "gold": 9,
+      "role": "bruiser",
+      "traits": [
+        "血月",
+        "武斗"
+      ],
+      "power": 36.46,
+      "bt_pct": 38.7,
+      "mix_wr_pct": 33.3,
+      "peer_wr_pct": 30.0,
+      "avg_dmg": 166.7,
+      "avg_heal": 27.6,
+      "mix_games": 12,
+      "mix_wins": 4,
+      "peer_games": 10,
+      "peer_wins": 3
+    },
+    {
+      "serial": "Y5",
+      "name": "血天使",
+      "star": 1,
+      "cost": 3,
+      "gold": 3,
+      "role": "assassin",
+      "traits": [
+        "血月",
+        "破空"
+      ],
+      "power": 35.38,
+      "bt_pct": 41.3,
+      "mix_wr_pct": 8.3,
+      "peer_wr_pct": 64.3,
+      "avg_dmg": 66.7,
+      "avg_heal": 36.0,
+      "mix_games": 12,
+      "mix_wins": 1,
+      "peer_games": 14,
+      "peer_wins": 9
+    },
+    {
+      "serial": "Y19",
+      "name": "木落-焚秋",
+      "star": 1,
+      "cost": 3,
+      "gold": 3,
+      "role": "assassin",
+      "traits": [
+        "炎域",
+        "血月"
+      ],
+      "power": 35.28,
+      "bt_pct": 39.5,
+      "mix_wr_pct": 25.0,
+      "peer_wr_pct": 33.3,
+      "avg_dmg": 70.8,
+      "avg_heal": 9.8,
+      "mix_games": 12,
+      "mix_wins": 3,
+      "peer_games": 12,
+      "peer_wins": 4
+    },
+    {
+      "serial": "Y10",
+      "name": "春晌",
+      "star": 3,
+      "cost": 1,
+      "gold": 9,
+      "role": "support",
+      "traits": [
+        "秘愈",
+        "灵召"
+      ],
+      "power": 34.38,
+      "bt_pct": 35.3,
+      "mix_wr_pct": 35.7,
+      "peer_wr_pct": 25.0,
+      "avg_dmg": 59.7,
+      "avg_heal": 0.0,
+      "mix_games": 14,
+      "mix_wins": 5,
+      "peer_games": 16,
+      "peer_wins": 4
+    }
+  ],
+  "unit_summaries": [
+    {
+      "serial": "Y12",
+      "name": "斯瑞提卡",
+      "cost": 5,
+      "role": "tank",
+      "traits": [
+        "重盾",
+        "灵召"
+      ],
+      "star1": {
+        "serial": "Y12",
+        "name": "斯瑞提卡",
+        "star": 1,
+        "cost": 5,
+        "gold": 5,
+        "role": "tank",
+        "traits": [
+          "重盾",
+          "灵召"
+        ],
+        "power": 53.51,
+        "bt_pct": 53.0,
+        "mix_wr_pct": 56.2,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 4.5,
+        "avg_heal": 0.6,
+        "mix_games": 16,
+        "mix_wins": 9,
+        "peer_games": 10,
+        "peer_wins": 5
+      },
+      "star2": {
+        "serial": "Y12",
+        "name": "斯瑞提卡",
+        "star": 2,
+        "cost": 5,
+        "gold": 15,
+        "role": "tank",
+        "traits": [
+          "重盾",
+          "灵召"
+        ],
+        "power": 59.87,
+        "bt_pct": 59.1,
+        "mix_wr_pct": 57.1,
+        "peer_wr_pct": 71.4,
+        "avg_dmg": 5.5,
+        "avg_heal": 0.0,
+        "mix_games": 14,
+        "mix_wins": 8,
+        "peer_games": 14,
+        "peer_wins": 10
+      },
+      "star3": {
+        "serial": "Y12",
+        "name": "斯瑞提卡",
+        "star": 3,
+        "cost": 5,
+        "gold": 45,
+        "role": "tank",
+        "traits": [
+          "重盾",
+          "灵召"
+        ],
+        "power": 66.71,
+        "bt_pct": 64.7,
+        "mix_wr_pct": 70.0,
+        "peer_wr_pct": 71.4,
+        "avg_dmg": 19.4,
+        "avg_heal": 0.5,
+        "mix_games": 10,
+        "mix_wins": 7,
+        "peer_games": 14,
+        "peer_wins": 10
+      },
+      "avg_power": 60.03,
+      "avg_dmg": 9.8,
+      "avg_heal": 0.4
+    },
+    {
+      "serial": "Y4",
+      "name": "星闪",
+      "cost": 4,
+      "role": "ranged",
+      "traits": [
+        "星祈",
+        "破空"
+      ],
+      "star1": {
+        "serial": "Y4",
+        "name": "星闪",
+        "star": 1,
+        "cost": 4,
+        "gold": 4,
+        "role": "ranged",
+        "traits": [
+          "星祈",
+          "破空"
+        ],
+        "power": 58.08,
+        "bt_pct": 57.0,
+        "mix_wr_pct": 58.3,
+        "peer_wr_pct": 64.3,
+        "avg_dmg": 76.3,
+        "avg_heal": 2.3,
+        "mix_games": 12,
+        "mix_wins": 7,
+        "peer_games": 14,
+        "peer_wins": 9
+      },
+      "star2": {
+        "serial": "Y4",
+        "name": "星闪",
+        "star": 2,
+        "cost": 4,
+        "gold": 12,
+        "role": "ranged",
+        "traits": [
+          "星祈",
+          "破空"
+        ],
+        "power": 47.8,
+        "bt_pct": 49.8,
+        "mix_wr_pct": 41.7,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 107.0,
+        "avg_heal": 2.8,
+        "mix_games": 12,
+        "mix_wins": 5,
+        "peer_games": 16,
+        "peer_wins": 8
+      },
+      "star3": {
+        "serial": "Y4",
+        "name": "星闪",
+        "star": 3,
+        "cost": 4,
+        "gold": 36,
+        "role": "ranged",
+        "traits": [
+          "星祈",
+          "破空"
+        ],
+        "power": 64.22,
+        "bt_pct": 62.0,
+        "mix_wr_pct": 64.3,
+        "peer_wr_pct": 78.6,
+        "avg_dmg": 183.7,
+        "avg_heal": 1.4,
+        "mix_games": 14,
+        "mix_wins": 9,
+        "peer_games": 14,
+        "peer_wins": 11
+      },
+      "avg_power": 56.7,
+      "avg_dmg": 122.3,
+      "avg_heal": 2.2
+    },
+    {
+      "serial": "Y1",
+      "name": "炎焱",
+      "cost": 4,
+      "role": "bruiser",
+      "traits": [
+        "炎域",
+        "重盾"
+      ],
+      "star1": {
+        "serial": "Y1",
+        "name": "炎焱",
+        "star": 1,
+        "cost": 4,
+        "gold": 4,
+        "role": "bruiser",
+        "traits": [
+          "炎域",
+          "重盾"
+        ],
+        "power": 54.93,
+        "bt_pct": 53.9,
+        "mix_wr_pct": 56.2,
+        "peer_wr_pct": 58.3,
+        "avg_dmg": 73.2,
+        "avg_heal": 0.0,
+        "mix_games": 16,
+        "mix_wins": 9,
+        "peer_games": 12,
+        "peer_wins": 7
+      },
+      "star2": {
+        "serial": "Y1",
+        "name": "炎焱",
+        "star": 2,
+        "cost": 4,
+        "gold": 12,
+        "role": "bruiser",
+        "traits": [
+          "炎域",
+          "重盾"
+        ],
+        "power": 58.11,
+        "bt_pct": 55.7,
+        "mix_wr_pct": 62.5,
+        "peer_wr_pct": 62.5,
+        "avg_dmg": 117.3,
+        "avg_heal": 0.0,
+        "mix_games": 8,
+        "mix_wins": 5,
+        "peer_games": 16,
+        "peer_wins": 10
+      },
+      "star3": {
+        "serial": "Y1",
+        "name": "炎焱",
+        "star": 3,
+        "cost": 4,
+        "gold": 36,
+        "role": "bruiser",
+        "traits": [
+          "炎域",
+          "重盾"
+        ],
+        "power": 49.01,
+        "bt_pct": 52.8,
+        "mix_wr_pct": 42.9,
+        "peer_wr_pct": 40.0,
+        "avg_dmg": 174.4,
+        "avg_heal": 0.0,
+        "mix_games": 14,
+        "mix_wins": 6,
+        "peer_games": 10,
+        "peer_wins": 4
+      },
+      "avg_power": 54.02,
+      "avg_dmg": 121.6,
+      "avg_heal": 0.0
+    },
+    {
+      "serial": "Y9",
+      "name": "木落-荣枯",
+      "cost": 3,
+      "role": "summoner",
+      "traits": [
+        "灵召",
+        "秘愈"
+      ],
+      "star1": {
+        "serial": "Y9",
+        "name": "木落-荣枯",
+        "star": 1,
+        "cost": 3,
+        "gold": 3,
+        "role": "summoner",
+        "traits": [
+          "灵召",
+          "秘愈"
+        ],
+        "power": 48.4,
+        "bt_pct": 49.6,
+        "mix_wr_pct": 41.7,
+        "peer_wr_pct": 57.1,
+        "avg_dmg": 58.3,
+        "avg_heal": 12.4,
+        "mix_games": 12,
+        "mix_wins": 5,
+        "peer_games": 14,
+        "peer_wins": 8
+      },
+      "star2": {
+        "serial": "Y9",
+        "name": "木落-荣枯",
+        "star": 2,
+        "cost": 3,
+        "gold": 9,
+        "role": "summoner",
+        "traits": [
+          "灵召",
+          "秘愈"
+        ],
+        "power": 60.3,
+        "bt_pct": 56.2,
+        "mix_wr_pct": 75.0,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 99.7,
+        "avg_heal": 10.1,
+        "mix_games": 12,
+        "mix_wins": 9,
+        "peer_games": 14,
+        "peer_wins": 7
+      },
+      "star3": {
+        "serial": "Y9",
+        "name": "木落-荣枯",
+        "star": 3,
+        "cost": 3,
+        "gold": 27,
+        "role": "summoner",
+        "traits": [
+          "灵召",
+          "秘愈"
+        ],
+        "power": 49.28,
+        "bt_pct": 49.7,
+        "mix_wr_pct": 60.0,
+        "peer_wr_pct": 20.0,
+        "avg_dmg": 120.0,
+        "avg_heal": 14.8,
+        "mix_games": 10,
+        "mix_wins": 6,
+        "peer_games": 10,
+        "peer_wins": 2
+      },
+      "avg_power": 52.66,
+      "avg_dmg": 92.7,
+      "avg_heal": 12.4
+    },
+    {
+      "serial": "Y13",
+      "name": "“巨人”",
+      "cost": 2,
+      "role": "bruiser",
+      "traits": [
+        "重盾",
+        "武斗"
+      ],
+      "star1": {
+        "serial": "Y13",
+        "name": "“巨人”",
+        "star": 1,
+        "cost": 2,
+        "gold": 2,
+        "role": "bruiser",
+        "traits": [
+          "重盾",
+          "武斗"
+        ],
+        "power": 56.21,
+        "bt_pct": 55.7,
+        "mix_wr_pct": 50.0,
+        "peer_wr_pct": 75.0,
+        "avg_dmg": 113.6,
+        "avg_heal": 0.0,
+        "mix_games": 16,
+        "mix_wins": 8,
+        "peer_games": 12,
+        "peer_wins": 9
+      },
+      "star2": {
+        "serial": "Y13",
+        "name": "“巨人”",
+        "star": 2,
+        "cost": 2,
+        "gold": 6,
+        "role": "bruiser",
+        "traits": [
+          "重盾",
+          "武斗"
+        ],
+        "power": 53.6,
+        "bt_pct": 53.0,
+        "mix_wr_pct": 50.0,
+        "peer_wr_pct": 66.7,
+        "avg_dmg": 141.1,
+        "avg_heal": 0.0,
+        "mix_games": 14,
+        "mix_wins": 7,
+        "peer_games": 18,
+        "peer_wins": 12
+      },
+      "star3": {
+        "serial": "Y13",
+        "name": "“巨人”",
+        "star": 3,
+        "cost": 2,
+        "gold": 18,
+        "role": "bruiser",
+        "traits": [
+          "重盾",
+          "武斗"
+        ],
+        "power": 47.3,
+        "bt_pct": 52.3,
+        "mix_wr_pct": 30.0,
+        "peer_wr_pct": 58.3,
+        "avg_dmg": 258.5,
+        "avg_heal": 0.0,
+        "mix_games": 10,
+        "mix_wins": 3,
+        "peer_games": 12,
+        "peer_wins": 7
+      },
+      "avg_power": 52.37,
+      "avg_dmg": 171.1,
+      "avg_heal": 0.0
+    },
+    {
+      "serial": "Y3",
+      "name": "灵牛",
+      "cost": 1,
+      "role": "bruiser",
+      "traits": [
+        "重盾",
+        "武斗"
+      ],
+      "star1": {
+        "serial": "Y3",
+        "name": "灵牛",
+        "star": 1,
+        "cost": 1,
+        "gold": 1,
+        "role": "bruiser",
+        "traits": [
+          "重盾",
+          "武斗"
+        ],
+        "power": 53.84,
+        "bt_pct": 51.6,
+        "mix_wr_pct": 58.3,
+        "peer_wr_pct": 57.1,
+        "avg_dmg": 97.3,
+        "avg_heal": 0.0,
+        "mix_games": 12,
+        "mix_wins": 7,
+        "peer_games": 14,
+        "peer_wins": 8
+      },
+      "star2": {
+        "serial": "Y3",
+        "name": "灵牛",
+        "star": 2,
+        "cost": 1,
+        "gold": 3,
+        "role": "bruiser",
+        "traits": [
+          "重盾",
+          "武斗"
+        ],
+        "power": 64.91,
+        "bt_pct": 62.8,
+        "mix_wr_pct": 71.4,
+        "peer_wr_pct": 62.5,
+        "avg_dmg": 161.4,
+        "avg_heal": 0.5,
+        "mix_games": 14,
+        "mix_wins": 10,
+        "peer_games": 8,
+        "peer_wins": 5
+      },
+      "star3": {
+        "serial": "Y3",
+        "name": "灵牛",
+        "star": 3,
+        "cost": 1,
+        "gold": 9,
+        "role": "bruiser",
+        "traits": [
+          "重盾",
+          "武斗"
+        ],
+        "power": 37.94,
+        "bt_pct": 41.2,
+        "mix_wr_pct": 28.6,
+        "peer_wr_pct": 40.0,
+        "avg_dmg": 176.5,
+        "avg_heal": 0.0,
+        "mix_games": 14,
+        "mix_wins": 4,
+        "peer_games": 10,
+        "peer_wins": 4
+      },
+      "avg_power": 52.23,
+      "avg_dmg": 145.1,
+      "avg_heal": 0.2
+    },
+    {
+      "serial": "Y14",
+      "name": "余烬",
+      "cost": 4,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "破空"
+      ],
+      "star1": {
+        "serial": "Y14",
+        "name": "余烬",
+        "star": 1,
+        "cost": 4,
+        "gold": 4,
+        "role": "ranged",
+        "traits": [
+          "炎域",
+          "破空"
+        ],
+        "power": 50.71,
+        "bt_pct": 52.9,
+        "mix_wr_pct": 33.3,
+        "peer_wr_pct": 80.0,
+        "avg_dmg": 118.0,
+        "avg_heal": 3.7,
+        "mix_games": 12,
+        "mix_wins": 4,
+        "peer_games": 10,
+        "peer_wins": 8
+      },
+      "star2": {
+        "serial": "Y14",
+        "name": "余烬",
+        "star": 2,
+        "cost": 4,
+        "gold": 12,
+        "role": "ranged",
+        "traits": [
+          "炎域",
+          "破空"
+        ],
+        "power": 41.4,
+        "bt_pct": 39.5,
+        "mix_wr_pct": 42.9,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 148.5,
+        "avg_heal": 3.4,
+        "mix_games": 14,
+        "mix_wins": 6,
+        "peer_games": 10,
+        "peer_wins": 5
+      },
+      "star3": {
+        "serial": "Y14",
+        "name": "余烬",
+        "star": 3,
+        "cost": 4,
+        "gold": 36,
+        "role": "ranged",
+        "traits": [
+          "炎域",
+          "破空"
+        ],
+        "power": 63.22,
+        "bt_pct": 63.3,
+        "mix_wr_pct": 58.3,
+        "peer_wr_pct": 75.0,
+        "avg_dmg": 264.5,
+        "avg_heal": 2.1,
+        "mix_games": 12,
+        "mix_wins": 7,
+        "peer_games": 12,
+        "peer_wins": 9
+      },
+      "avg_power": 51.78,
+      "avg_dmg": 177.0,
+      "avg_heal": 3.1
+    },
+    {
+      "serial": "Y8",
+      "name": "比哈米",
+      "cost": 2,
+      "role": "support",
+      "traits": [
+        "秘愈",
+        "星祈"
+      ],
+      "star1": {
+        "serial": "Y8",
+        "name": "比哈米",
+        "star": 1,
+        "cost": 2,
+        "gold": 2,
+        "role": "support",
+        "traits": [
+          "秘愈",
+          "星祈"
+        ],
+        "power": 43.97,
+        "bt_pct": 42.7,
+        "mix_wr_pct": 50.0,
+        "peer_wr_pct": 37.5,
+        "avg_dmg": 11.4,
+        "avg_heal": 10.4,
+        "mix_games": 12,
+        "mix_wins": 6,
+        "peer_games": 16,
+        "peer_wins": 6
+      },
+      "star2": {
+        "serial": "Y8",
+        "name": "比哈米",
+        "star": 2,
+        "cost": 2,
+        "gold": 6,
+        "role": "support",
+        "traits": [
+          "秘愈",
+          "星祈"
+        ],
+        "power": 40.77,
+        "bt_pct": 42.2,
+        "mix_wr_pct": 33.3,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 16.8,
+        "avg_heal": 98.5,
+        "mix_games": 12,
+        "mix_wins": 4,
+        "peer_games": 14,
+        "peer_wins": 7
+      },
+      "star3": {
+        "serial": "Y8",
+        "name": "比哈米",
+        "star": 3,
+        "cost": 2,
+        "gold": 18,
+        "role": "support",
+        "traits": [
+          "秘愈",
+          "星祈"
+        ],
+        "power": 70.12,
+        "bt_pct": 65.9,
+        "mix_wr_pct": 81.2,
+        "peer_wr_pct": 70.0,
+        "avg_dmg": 40.7,
+        "avg_heal": 139.8,
+        "mix_games": 16,
+        "mix_wins": 13,
+        "peer_games": 10,
+        "peer_wins": 7
+      },
+      "avg_power": 51.62,
+      "avg_dmg": 23.0,
+      "avg_heal": 82.9
+    },
+    {
+      "serial": "Y16",
+      "name": "罗杰",
+      "cost": 4,
+      "role": "summoner",
+      "traits": [
+        "星祈",
+        "灵召"
+      ],
+      "star1": {
+        "serial": "Y16",
+        "name": "罗杰",
+        "star": 1,
+        "cost": 4,
+        "gold": 4,
+        "role": "summoner",
+        "traits": [
+          "星祈",
+          "灵召"
+        ],
+        "power": 55.36,
+        "bt_pct": 55.0,
+        "mix_wr_pct": 58.3,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 28.9,
+        "avg_heal": 5.5,
+        "mix_games": 12,
+        "mix_wins": 7,
+        "peer_games": 12,
+        "peer_wins": 6
+      },
+      "star2": {
+        "serial": "Y16",
+        "name": "罗杰",
+        "star": 2,
+        "cost": 4,
+        "gold": 12,
+        "role": "summoner",
+        "traits": [
+          "星祈",
+          "灵召"
+        ],
+        "power": 39.67,
+        "bt_pct": 42.1,
+        "mix_wr_pct": 33.3,
+        "peer_wr_pct": 40.0,
+        "avg_dmg": 65.4,
+        "avg_heal": 2.0,
+        "mix_games": 12,
+        "mix_wins": 4,
+        "peer_games": 10,
+        "peer_wins": 4
+      },
+      "star3": {
+        "serial": "Y16",
+        "name": "罗杰",
+        "star": 3,
+        "cost": 4,
+        "gold": 36,
+        "role": "summoner",
+        "traits": [
+          "星祈",
+          "灵召"
+        ],
+        "power": 58.86,
+        "bt_pct": 59.2,
+        "mix_wr_pct": 50.0,
+        "peer_wr_pct": 78.6,
+        "avg_dmg": 102.8,
+        "avg_heal": 1.3,
+        "mix_games": 14,
+        "mix_wins": 7,
+        "peer_games": 14,
+        "peer_wins": 11
+      },
+      "avg_power": 51.3,
+      "avg_dmg": 65.7,
+      "avg_heal": 2.9
+    },
+    {
+      "serial": "Y6",
+      "name": "雪人",
+      "cost": 5,
+      "role": "ranged",
+      "traits": [
+        "破空",
+        "秘愈"
+      ],
+      "star1": {
+        "serial": "Y6",
+        "name": "雪人",
+        "star": 1,
+        "cost": 5,
+        "gold": 5,
+        "role": "ranged",
+        "traits": [
+          "破空",
+          "秘愈"
+        ],
+        "power": 45.21,
+        "bt_pct": 50.3,
+        "mix_wr_pct": 30.0,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 37.0,
+        "avg_heal": 11.8,
+        "mix_games": 10,
+        "mix_wins": 3,
+        "peer_games": 10,
+        "peer_wins": 5
+      },
+      "star2": {
+        "serial": "Y6",
+        "name": "雪人",
+        "star": 2,
+        "cost": 5,
+        "gold": 15,
+        "role": "ranged",
+        "traits": [
+          "破空",
+          "秘愈"
+        ],
+        "power": 44.85,
+        "bt_pct": 44.8,
+        "mix_wr_pct": 42.9,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 49.4,
+        "avg_heal": 8.9,
+        "mix_games": 14,
+        "mix_wins": 6,
+        "peer_games": 12,
+        "peer_wins": 6
+      },
+      "star3": {
+        "serial": "Y6",
+        "name": "雪人",
+        "star": 3,
+        "cost": 5,
+        "gold": 45,
+        "role": "ranged",
+        "traits": [
+          "破空",
+          "秘愈"
+        ],
+        "power": 58.73,
+        "bt_pct": 55.2,
+        "mix_wr_pct": 71.4,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 88.8,
+        "avg_heal": 6.7,
+        "mix_games": 14,
+        "mix_wins": 10,
+        "peer_games": 16,
+        "peer_wins": 8
+      },
+      "avg_power": 49.6,
+      "avg_dmg": 58.4,
+      "avg_heal": 9.1
+    },
+    {
+      "serial": "Y11",
+      "name": "蓝",
+      "cost": 1,
+      "role": "assassin",
+      "traits": [
+        "血月",
+        "武斗"
+      ],
+      "star1": {
+        "serial": "Y11",
+        "name": "蓝",
+        "star": 1,
+        "cost": 1,
+        "gold": 1,
+        "role": "assassin",
+        "traits": [
+          "血月",
+          "武斗"
+        ],
+        "power": 46.22,
+        "bt_pct": 49.6,
+        "mix_wr_pct": 40.0,
+        "peer_wr_pct": 40.0,
+        "avg_dmg": 68.0,
+        "avg_heal": 24.8,
+        "mix_games": 10,
+        "mix_wins": 4,
+        "peer_games": 10,
+        "peer_wins": 4
+      },
+      "star2": {
+        "serial": "Y11",
+        "name": "蓝",
+        "star": 2,
+        "cost": 1,
+        "gold": 3,
+        "role": "assassin",
+        "traits": [
+          "血月",
+          "武斗"
+        ],
+        "power": 40.26,
+        "bt_pct": 43.0,
+        "mix_wr_pct": 33.3,
+        "peer_wr_pct": 40.0,
+        "avg_dmg": 120.5,
+        "avg_heal": 34.5,
+        "mix_games": 12,
+        "mix_wins": 4,
+        "peer_games": 10,
+        "peer_wins": 4
+      },
+      "star3": {
+        "serial": "Y11",
+        "name": "蓝",
+        "star": 3,
+        "cost": 1,
+        "gold": 9,
+        "role": "assassin",
+        "traits": [
+          "血月",
+          "武斗"
+        ],
+        "power": 60.89,
+        "bt_pct": 59.3,
+        "mix_wr_pct": 75.0,
+        "peer_wr_pct": 35.7,
+        "avg_dmg": 172.5,
+        "avg_heal": 59.4,
+        "mix_games": 16,
+        "mix_wins": 12,
+        "peer_games": 14,
+        "peer_wins": 5
+      },
+      "avg_power": 49.12,
+      "avg_dmg": 120.3,
+      "avg_heal": 39.6
+    },
+    {
+      "serial": "Y18",
+      "name": "夕歌谣梦",
+      "cost": 3,
+      "role": "summoner",
+      "traits": [
+        "灵召",
+        "星祈"
+      ],
+      "star1": {
+        "serial": "Y18",
+        "name": "夕歌谣梦",
+        "star": 1,
+        "cost": 3,
+        "gold": 3,
+        "role": "summoner",
+        "traits": [
+          "灵召",
+          "星祈"
+        ],
+        "power": 50.98,
+        "bt_pct": 49.6,
+        "mix_wr_pct": 60.0,
+        "peer_wr_pct": 37.5,
+        "avg_dmg": 22.9,
+        "avg_heal": 22.9,
+        "mix_games": 10,
+        "mix_wins": 6,
+        "peer_games": 8,
+        "peer_wins": 3
+      },
+      "star2": {
+        "serial": "Y18",
+        "name": "夕歌谣梦",
+        "star": 2,
+        "cost": 3,
+        "gold": 9,
+        "role": "summoner",
+        "traits": [
+          "灵召",
+          "星祈"
+        ],
+        "power": 44.06,
+        "bt_pct": 45.7,
+        "mix_wr_pct": 37.5,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 36.2,
+        "avg_heal": 14.8,
+        "mix_games": 16,
+        "mix_wins": 6,
+        "peer_games": 10,
+        "peer_wins": 5
+      },
+      "star3": {
+        "serial": "Y18",
+        "name": "夕歌谣梦",
+        "star": 3,
+        "cost": 3,
+        "gold": 27,
+        "role": "summoner",
+        "traits": [
+          "灵召",
+          "星祈"
+        ],
+        "power": 52.0,
+        "bt_pct": 53.1,
+        "mix_wr_pct": 50.0,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 65.8,
+        "avg_heal": 33.7,
+        "mix_games": 10,
+        "mix_wins": 5,
+        "peer_games": 18,
+        "peer_wins": 9
+      },
+      "avg_power": 49.01,
+      "avg_dmg": 41.6,
+      "avg_heal": 23.8
+    },
+    {
+      "serial": "Y15",
+      "name": "葬火",
+      "cost": 3,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "秘愈"
+      ],
+      "star1": {
+        "serial": "Y15",
+        "name": "葬火",
+        "star": 1,
+        "cost": 3,
+        "gold": 3,
+        "role": "ranged",
+        "traits": [
+          "炎域",
+          "秘愈"
+        ],
+        "power": 49.63,
+        "bt_pct": 48.4,
+        "mix_wr_pct": 55.6,
+        "peer_wr_pct": 42.9,
+        "avg_dmg": 61.1,
+        "avg_heal": 3.6,
+        "mix_games": 18,
+        "mix_wins": 10,
+        "peer_games": 14,
+        "peer_wins": 6
+      },
+      "star2": {
+        "serial": "Y15",
+        "name": "葬火",
+        "star": 2,
+        "cost": 3,
+        "gold": 9,
+        "role": "ranged",
+        "traits": [
+          "炎域",
+          "秘愈"
+        ],
+        "power": 41.85,
+        "bt_pct": 43.3,
+        "mix_wr_pct": 42.9,
+        "peer_wr_pct": 30.0,
+        "avg_dmg": 133.9,
+        "avg_heal": 1.9,
+        "mix_games": 14,
+        "mix_wins": 6,
+        "peer_games": 10,
+        "peer_wins": 3
+      },
+      "star3": {
+        "serial": "Y15",
+        "name": "葬火",
+        "star": 3,
+        "cost": 3,
+        "gold": 27,
+        "role": "ranged",
+        "traits": [
+          "炎域",
+          "秘愈"
+        ],
+        "power": 53.84,
+        "bt_pct": 46.3,
+        "mix_wr_pct": 75.0,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 231.7,
+        "avg_heal": 5.0,
+        "mix_games": 8,
+        "mix_wins": 6,
+        "peer_games": 16,
+        "peer_wins": 8
+      },
+      "avg_power": 48.44,
+      "avg_dmg": 142.2,
+      "avg_heal": 3.5
+    },
+    {
+      "serial": "Y2",
+      "name": "达尼厄斯",
+      "cost": 2,
+      "role": "ranged",
+      "traits": [
+        "炎域",
+        "星祈"
+      ],
+      "star1": {
+        "serial": "Y2",
+        "name": "达尼厄斯",
+        "star": 1,
+        "cost": 2,
+        "gold": 2,
+        "role": "ranged",
+        "traits": [
+          "炎域",
+          "星祈"
+        ],
+        "power": 49.14,
+        "bt_pct": 48.7,
+        "mix_wr_pct": 50.0,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 63.9,
+        "avg_heal": 2.3,
+        "mix_games": 6,
+        "mix_wins": 3,
+        "peer_games": 14,
+        "peer_wins": 7
+      },
+      "star2": {
+        "serial": "Y2",
+        "name": "达尼厄斯",
+        "star": 2,
+        "cost": 2,
+        "gold": 6,
+        "role": "ranged",
+        "traits": [
+          "炎域",
+          "星祈"
+        ],
+        "power": 52.91,
+        "bt_pct": 54.5,
+        "mix_wr_pct": 50.0,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 143.6,
+        "avg_heal": 1.3,
+        "mix_games": 14,
+        "mix_wins": 7,
+        "peer_games": 14,
+        "peer_wins": 7
+      },
+      "star3": {
+        "serial": "Y2",
+        "name": "达尼厄斯",
+        "star": 3,
+        "cost": 2,
+        "gold": 18,
+        "role": "ranged",
+        "traits": [
+          "炎域",
+          "星祈"
+        ],
+        "power": 42.96,
+        "bt_pct": 44.1,
+        "mix_wr_pct": 57.1,
+        "peer_wr_pct": 0.0,
+        "avg_dmg": 97.7,
+        "avg_heal": 0.7,
+        "mix_games": 14,
+        "mix_wins": 8,
+        "peer_games": 10,
+        "peer_wins": 0
+      },
+      "avg_power": 48.34,
+      "avg_dmg": 101.7,
+      "avg_heal": 1.4
+    },
+    {
+      "serial": "Y19",
+      "name": "木落-焚秋",
+      "cost": 3,
+      "role": "assassin",
+      "traits": [
+        "炎域",
+        "血月"
+      ],
+      "star1": {
+        "serial": "Y19",
+        "name": "木落-焚秋",
+        "star": 1,
+        "cost": 3,
+        "gold": 3,
+        "role": "assassin",
+        "traits": [
+          "炎域",
+          "血月"
+        ],
+        "power": 35.28,
+        "bt_pct": 39.5,
+        "mix_wr_pct": 25.0,
+        "peer_wr_pct": 33.3,
+        "avg_dmg": 70.8,
+        "avg_heal": 9.8,
+        "mix_games": 12,
+        "mix_wins": 3,
+        "peer_games": 12,
+        "peer_wins": 4
+      },
+      "star2": {
+        "serial": "Y19",
+        "name": "木落-焚秋",
+        "star": 2,
+        "cost": 3,
+        "gold": 9,
+        "role": "assassin",
+        "traits": [
+          "炎域",
+          "血月"
+        ],
+        "power": 49.1,
+        "bt_pct": 48.6,
+        "mix_wr_pct": 50.0,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 106.3,
+        "avg_heal": 17.4,
+        "mix_games": 12,
+        "mix_wins": 6,
+        "peer_games": 14,
+        "peer_wins": 7
+      },
+      "star3": {
+        "serial": "Y19",
+        "name": "木落-焚秋",
+        "star": 3,
+        "cost": 3,
+        "gold": 27,
+        "role": "assassin",
+        "traits": [
+          "炎域",
+          "血月"
+        ],
+        "power": 57.25,
+        "bt_pct": 54.8,
+        "mix_wr_pct": 62.5,
+        "peer_wr_pct": 60.0,
+        "avg_dmg": 183.0,
+        "avg_heal": 32.1,
+        "mix_games": 16,
+        "mix_wins": 10,
+        "peer_games": 10,
+        "peer_wins": 6
+      },
+      "avg_power": 47.21,
+      "avg_dmg": 120.0,
+      "avg_heal": 19.8
+    },
+    {
+      "serial": "Y5",
+      "name": "血天使",
+      "cost": 3,
+      "role": "assassin",
+      "traits": [
+        "血月",
+        "破空"
+      ],
+      "star1": {
+        "serial": "Y5",
+        "name": "血天使",
+        "star": 1,
+        "cost": 3,
+        "gold": 3,
+        "role": "assassin",
+        "traits": [
+          "血月",
+          "破空"
+        ],
+        "power": 35.38,
+        "bt_pct": 41.3,
+        "mix_wr_pct": 8.3,
+        "peer_wr_pct": 64.3,
+        "avg_dmg": 66.7,
+        "avg_heal": 36.0,
+        "mix_games": 12,
+        "mix_wins": 1,
+        "peer_games": 14,
+        "peer_wins": 9
+      },
+      "star2": {
+        "serial": "Y5",
+        "name": "血天使",
+        "star": 2,
+        "cost": 3,
+        "gold": 9,
+        "role": "assassin",
+        "traits": [
+          "血月",
+          "破空"
+        ],
+        "power": 43.41,
+        "bt_pct": 44.7,
+        "mix_wr_pct": 37.5,
+        "peer_wr_pct": 50.0,
+        "avg_dmg": 104.5,
+        "avg_heal": 57.1,
+        "mix_games": 8,
+        "mix_wins": 3,
+        "peer_games": 16,
+        "peer_wins": 8
+      },
+      "star3": {
+        "serial": "Y5",
+        "name": "血天使",
+        "star": 3,
+        "cost": 3,
+        "gold": 27,
+        "role": "assassin",
+        "traits": [
+          "血月",
+          "破空"
+        ],
+        "power": 60.86,
+        "bt_pct": 61.7,
+        "mix_wr_pct": 56.2,
+        "peer_wr_pct": 66.7,
+        "avg_dmg": 223.8,
+        "avg_heal": 109.9,
+        "mix_games": 16,
+        "mix_wins": 9,
+        "peer_games": 12,
+        "peer_wins": 8
+      },
+      "avg_power": 46.55,
+      "avg_dmg": 131.7,
+      "avg_heal": 67.7
+    },
+    {
+      "serial": "Y7",
+      "name": "环花暖",
+      "cost": 2,
+      "role": "support",
+      "traits": [
+        "星祈",
+        "秘愈"
+      ],
+      "star1": {
+        "serial": "Y7",
+        "name": "环花暖",
+        "star": 1,
+        "cost": 2,
+        "gold": 2,
+        "role": "support",
+        "traits": [
+          "星祈",
+          "秘愈"
+        ],
+        "power": 39.32,
+        "bt_pct": 39.3,
+        "mix_wr_pct": 41.7,
+        "peer_wr_pct": 33.3,
+        "avg_dmg": 16.5,
+        "avg_heal": 55.4,
+        "mix_games": 12,
+        "mix_wins": 5,
+        "peer_games": 12,
+        "peer_wins": 4
+      },
+      "star2": {
+        "serial": "Y7",
+        "name": "环花暖",
+        "star": 2,
+        "cost": 2,
+        "gold": 6,
+        "role": "support",
+        "traits": [
+          "星祈",
+          "秘愈"
+        ],
+        "power": 39.85,
+        "bt_pct": 39.8,
+        "mix_wr_pct": 41.7,
+        "peer_wr_pct": 35.7,
+        "avg_dmg": 25.2,
+        "avg_heal": 74.0,
+        "mix_games": 12,
+        "mix_wins": 5,
+        "peer_games": 14,
+        "peer_wins": 5
+      },
+      "star3": {
+        "serial": "Y7",
+        "name": "环花暖",
+        "star": 3,
+        "cost": 2,
+        "gold": 18,
+        "role": "support",
+        "traits": [
+          "星祈",
+          "秘愈"
+        ],
+        "power": 57.25,
+        "bt_pct": 52.7,
+        "mix_wr_pct": 78.6,
+        "peer_wr_pct": 33.3,
+        "avg_dmg": 60.0,
+        "avg_heal": 183.5,
+        "mix_games": 14,
+        "mix_wins": 11,
+        "peer_games": 12,
+        "peer_wins": 4
+      },
+      "avg_power": 45.47,
+      "avg_dmg": 33.9,
+      "avg_heal": 104.3
+    },
+    {
+      "serial": "Y10",
+      "name": "春晌",
+      "cost": 1,
+      "role": "support",
+      "traits": [
+        "秘愈",
+        "灵召"
+      ],
+      "star1": {
+        "serial": "Y10",
+        "name": "春晌",
+        "star": 1,
+        "cost": 1,
+        "gold": 1,
+        "role": "support",
+        "traits": [
+          "秘愈",
+          "灵召"
+        ],
+        "power": 45.91,
+        "bt_pct": 44.6,
+        "mix_wr_pct": 50.0,
+        "peer_wr_pct": 44.4,
+        "avg_dmg": 16.4,
+        "avg_heal": 0.5,
+        "mix_games": 14,
+        "mix_wins": 7,
+        "peer_games": 18,
+        "peer_wins": 8
+      },
+      "star2": {
+        "serial": "Y10",
+        "name": "春晌",
+        "star": 2,
+        "cost": 1,
+        "gold": 3,
+        "role": "support",
+        "traits": [
+          "秘愈",
+          "灵召"
+        ],
+        "power": 45.39,
+        "bt_pct": 48.3,
+        "mix_wr_pct": 40.0,
+        "peer_wr_pct": 40.0,
+        "avg_dmg": 23.1,
+        "avg_heal": 2.5,
+        "mix_games": 10,
+        "mix_wins": 4,
+        "peer_games": 10,
+        "peer_wins": 4
+      },
+      "star3": {
+        "serial": "Y10",
+        "name": "春晌",
+        "star": 3,
+        "cost": 1,
+        "gold": 9,
+        "role": "support",
+        "traits": [
+          "秘愈",
+          "灵召"
+        ],
+        "power": 34.38,
+        "bt_pct": 35.3,
+        "mix_wr_pct": 35.7,
+        "peer_wr_pct": 25.0,
+        "avg_dmg": 59.7,
+        "avg_heal": 0.0,
+        "mix_games": 14,
+        "mix_wins": 5,
+        "peer_games": 16,
+        "peer_wins": 4
+      },
+      "avg_power": 41.89,
+      "avg_dmg": 33.1,
+      "avg_heal": 1.0
+    },
+    {
+      "serial": "Y17",
+      "name": "夜诏明",
+      "cost": 1,
+      "role": "bruiser",
+      "traits": [
+        "血月",
+        "武斗"
+      ],
+      "star1": {
+        "serial": "Y17",
+        "name": "夜诏明",
+        "star": 1,
+        "cost": 1,
+        "gold": 1,
+        "role": "bruiser",
+        "traits": [
+          "血月",
+          "武斗"
+        ],
+        "power": 36.54,
+        "bt_pct": 37.4,
+        "mix_wr_pct": 37.5,
+        "peer_wr_pct": 28.6,
+        "avg_dmg": 36.1,
+        "avg_heal": 5.7,
+        "mix_games": 16,
+        "mix_wins": 6,
+        "peer_games": 14,
+        "peer_wins": 4
+      },
+      "star2": {
+        "serial": "Y17",
+        "name": "夜诏明",
+        "star": 2,
+        "cost": 1,
+        "gold": 3,
+        "role": "bruiser",
+        "traits": [
+          "血月",
+          "武斗"
+        ],
+        "power": 41.0,
+        "bt_pct": 44.0,
+        "mix_wr_pct": 37.5,
+        "peer_wr_pct": 30.0,
+        "avg_dmg": 103.9,
+        "avg_heal": 18.9,
+        "mix_games": 8,
+        "mix_wins": 3,
+        "peer_games": 10,
+        "peer_wins": 3
+      },
+      "star3": {
+        "serial": "Y17",
+        "name": "夜诏明",
+        "star": 3,
+        "cost": 1,
+        "gold": 9,
+        "role": "bruiser",
+        "traits": [
+          "血月",
+          "武斗"
+        ],
+        "power": 36.46,
+        "bt_pct": 38.7,
+        "mix_wr_pct": 33.3,
+        "peer_wr_pct": 30.0,
+        "avg_dmg": 166.7,
+        "avg_heal": 27.6,
+        "mix_games": 12,
+        "mix_wins": 4,
+        "peer_games": 10,
+        "peer_wins": 3
+      },
+      "avg_power": 38.0,
+      "avg_dmg": 102.2,
+      "avg_heal": 17.4
+    }
+  ],
+  "bt_ratings": {
+    "Y1:1": 0.1564692487401824,
+    "Y1:2": 0.23058794372412525,
+    "Y1:3": 0.1106330246956214,
+    "Y2:1": -0.05314925161953925,
+    "Y2:2": 0.17934592397496424,
+    "Y2:3": -0.23636500868233115,
+    "Y3:1": 0.06433175403531699,
+    "Y3:2": 0.5224726743700393,
+    "Y3:3": -0.35433115568679985,
+    "Y4:1": 0.28277142452269055,
+    "Y4:2": -0.007473915414207175,
+    "Y4:3": 0.48872092532502426,
+    "Y5:1": -0.34983914001349664,
+    "Y5:2": -0.21397200801780708,
+    "Y5:3": 0.4786599785688669,
+    "Y6:1": 0.013149141328289688,
+    "Y6:2": -0.20806257337367187,
+    "Y6:3": 0.20822715029043876,
+    "Y7:1": -0.43283643603385785,
+    "Y7:2": -0.41450441071081695,
+    "Y7:3": 0.10956020092924773,
+    "Y8:1": -0.29613254902391345,
+    "Y8:2": -0.3140609738306185,
+    "Y8:3": 0.6571000336039232,
+    "Y9:1": -0.014307950261988802,
+    "Y9:2": 0.25063336336121883,
+    "Y9:3": -0.01374456846042644,
+    "Y10:1": -0.21814374281094273,
+    "Y10:2": -0.0685060641089366,
+    "Y10:3": -0.6057085839122892,
+    "Y11:1": -0.017447275483971535,
+    "Y11:2": -0.28359741511713693,
+    "Y11:3": 0.37808688361292997,
+    "Y12:1": 0.1202531953267284,
+    "Y12:2": 0.3699220813026992,
+    "Y12:3": 0.6066831453720096,
+    "Y13:1": 0.22916980366638875,
+    "Y13:2": 0.11886141419288926,
+    "Y13:3": 0.0900812981546955,
+    "Y14:1": 0.11588180907382423,
+    "Y14:2": -0.42547945586622055,
+    "Y14:3": 0.5444875500208812,
+    "Y15:1": -0.06401301852918345,
+    "Y15:2": -0.2699722874879055,
+    "Y15:3": -0.14850701503175304,
+    "Y16:1": 0.20263779290975167,
+    "Y16:2": -0.3206168058593802,
+    "Y16:3": 0.37342346407805427,
+    "Y17:1": -0.5155074349925431,
+    "Y17:2": -0.23948221344024992,
+    "Y17:3": -0.4616810433214801,
+    "Y18:1": -0.01670330475760204,
+    "Y18:2": -0.17349834772904585,
+    "Y18:3": 0.12321886737885962,
+    "Y19:1": -0.4248348891777531,
+    "Y19:2": -0.05569790826418392,
+    "Y19:3": 0.1928066544603914
+  },
+  "total_bouts": 216,
+  "mix_bouts": 108,
+  "peer_bouts_per_star": 36,
+  "avg_rounds": 5.02,
+  "timeout_rate_pct": 0.0,
+  "samples_by_format": [
+    {
+      "arena": "autochess_standard",
+      "team_size": 2,
+      "mix_bouts": 12,
+      "peer_bouts": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      }
+    },
+    {
+      "arena": "autochess_standard",
+      "team_size": 3,
+      "mix_bouts": 12,
+      "peer_bouts": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      }
+    },
+    {
+      "arena": "autochess_standard",
+      "team_size": 5,
+      "mix_bouts": 12,
+      "peer_bouts": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      }
+    },
+    {
+      "arena": "autochess_compact",
+      "team_size": 2,
+      "mix_bouts": 12,
+      "peer_bouts": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      }
+    },
+    {
+      "arena": "autochess_compact",
+      "team_size": 3,
+      "mix_bouts": 12,
+      "peer_bouts": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      }
+    },
+    {
+      "arena": "autochess_compact",
+      "team_size": 5,
+      "mix_bouts": 12,
+      "peer_bouts": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      }
+    },
+    {
+      "arena": "autochess_citadel",
+      "team_size": 2,
+      "mix_bouts": 12,
+      "peer_bouts": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      }
+    },
+    {
+      "arena": "autochess_citadel",
+      "team_size": 3,
+      "mix_bouts": 12,
+      "peer_bouts": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      }
+    },
+    {
+      "arena": "autochess_citadel",
+      "team_size": 5,
+      "mix_bouts": 12,
+      "peer_bouts": {
+        "1": 4,
+        "2": 4,
+        "3": 4
+      }
+    }
+  ],
+  "five_cost": {
+    "weights": {
+      "1": 0.45,
+      "2": 0.45,
+      "3": 0.1
+    },
+    "ranking": [
+      {
+        "serial": "Y12",
+        "name": "斯瑞提卡",
+        "score": 57.6949,
+        "tiers": [
+          53.51,
+          59.87,
+          66.71
+        ]
+      },
+      {
+        "serial": "Y1",
+        "name": "炎焱",
+        "score": 55.7685,
+        "tiers": [
+          54.93,
+          58.11,
+          49.01
+        ]
+      },
+      {
+        "serial": "Y4",
+        "name": "星闪",
+        "score": 54.0639,
+        "tiers": [
+          58.08,
+          47.8,
+          64.22
+        ]
+      },
+      {
+        "serial": "Y16",
+        "name": "罗杰",
+        "score": 48.6502,
+        "tiers": [
+          55.36,
+          39.67,
+          58.86
+        ]
+      },
+      {
+        "serial": "Y14",
+        "name": "余烬",
+        "score": 47.7745,
+        "tiers": [
+          50.71,
+          41.4,
+          63.22
+        ]
+      },
+      {
+        "serial": "Y6",
+        "name": "雪人",
+        "score": 46.3995,
+        "tiers": [
+          45.21,
+          44.85,
+          58.73
+        ]
+      }
+    ],
+    "recommended": [
+      "Y12",
+      "Y1"
+    ],
+    "leave_one_arena_out": {
+      "autochess_standard": [
+        {
+          "serial": "Y4",
+          "name": "星闪",
+          "score": 53.3608,
+          "tiers": [
+            59.55,
+            46.39,
+            56.91
+          ]
+        },
+        {
+          "serial": "Y12",
+          "name": "斯瑞提卡",
+          "score": 53.3444,
+          "tiers": [
+            49.36,
+            55.19,
+            63.0
+          ]
+        },
+        {
+          "serial": "Y1",
+          "name": "炎焱",
+          "score": 52.2903,
+          "tiers": [
+            56.19,
+            47.1,
+            58.09
+          ]
+        },
+        {
+          "serial": "Y16",
+          "name": "罗杰",
+          "score": 50.1511,
+          "tiers": [
+            54.72,
+            45.14,
+            52.1
+          ]
+        },
+        {
+          "serial": "Y6",
+          "name": "雪人",
+          "score": 46.6148,
+          "tiers": [
+            44.9,
+            46.72,
+            53.86
+          ]
+        },
+        {
+          "serial": "Y14",
+          "name": "余烬",
+          "score": 44.6402,
+          "tiers": [
+            50.41,
+            32.89,
+            71.59
+          ]
+        }
+      ],
+      "autochess_compact": [
+        {
+          "serial": "Y12",
+          "name": "斯瑞提卡",
+          "score": 58.707,
+          "tiers": [
+            55.16,
+            61.54,
+            61.88
+          ]
+        },
+        {
+          "serial": "Y4",
+          "name": "星闪",
+          "score": 57.6951,
+          "tiers": [
+            59.05,
+            54.45,
+            66.22
+          ]
+        },
+        {
+          "serial": "Y1",
+          "name": "炎焱",
+          "score": 52.1911,
+          "tiers": [
+            53.88,
+            54.62,
+            33.68
+          ]
+        },
+        {
+          "serial": "Y16",
+          "name": "罗杰",
+          "score": 48.7014,
+          "tiers": [
+            58.46,
+            36.81,
+            58.26
+          ]
+        },
+        {
+          "serial": "Y14",
+          "name": "余烬",
+          "score": 47.9964,
+          "tiers": [
+            49.14,
+            45.68,
+            53.25
+          ]
+        },
+        {
+          "serial": "Y6",
+          "name": "雪人",
+          "score": 43.0264,
+          "tiers": [
+            41.64,
+            41.83,
+            54.66
+          ]
+        }
+      ],
+      "autochess_citadel": [
+        {
+          "serial": "Y1",
+          "name": "炎焱",
+          "score": 62.4984,
+          "tiers": [
+            55.37,
+            72.86,
+            47.95
+          ]
+        },
+        {
+          "serial": "Y12",
+          "name": "斯瑞提卡",
+          "score": 57.0528,
+          "tiers": [
+            52.52,
+            59.34,
+            67.15
+          ]
+        },
+        {
+          "serial": "Y14",
+          "name": "余烬",
+          "score": 52.4814,
+          "tiers": [
+            50.66,
+            53.3,
+            57.01
+          ]
+        },
+        {
+          "serial": "Y6",
+          "name": "雪人",
+          "score": 50.0654,
+          "tiers": [
+            47.33,
+            48.93,
+            67.49
+          ]
+        },
+        {
+          "serial": "Y4",
+          "name": "星闪",
+          "score": 47.9766,
+          "tiers": [
+            50.66,
+            42.1,
+            62.35
+          ]
+        },
+        {
+          "serial": "Y16",
+          "name": "罗杰",
+          "score": 47.2001,
+          "tiers": [
+            49.64,
+            41.3,
+            62.77
+          ]
+        }
+      ]
+    },
+    "shop_probability_proposal": {
+      "5": {
+        "4": 22,
+        "5": 4
+      },
+      "6": {
+        "4": 28,
+        "5": 10
+      },
+      "7": {
+        "4": 34,
+        "5": 16
+      }
+    }
+  }
+}

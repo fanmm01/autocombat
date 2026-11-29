@@ -12,6 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from account_policy import LEGACY_ADMIN_ID
 from autochess_catalog import UNIT_CATALOG, normalize_ruleset
 from autochess_ranked import (
     build_leaderboard,
@@ -72,9 +73,10 @@ PERMISSION_DEFS = [
     },
 ]
 
-PRIMARY_ADMIN_USERNAME = 'fanmm01'
-PRIMARY_ADMIN_ID = 'fanmm01'
-PRIMARY_ADMIN_DEFAULT_PASSWORD = 'fanmm0829'
+# Compatibility exports contain deployment configuration, never built-in credentials.
+PRIMARY_ADMIN_USERNAME = os.environ.get('AUTOCOMBAT_PRIMARY_ADMIN_USERNAME', '')
+PRIMARY_ADMIN_ID = PRIMARY_ADMIN_USERNAME.lower()
+PRIMARY_ADMIN_DEFAULT_PASSWORD = os.environ.get('AUTOCOMBAT_PRIMARY_ADMIN_PASSWORD', '')
 
 _USERNAME_RE = re.compile(r'^[\w\u4e00-\u9fff-]{3,20}$')
 _DATA_IMAGE_RE = re.compile(r'^data:image/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$', re.IGNORECASE)
@@ -105,7 +107,9 @@ def _hash_password(password, salt_hex):
 def normalize_role(rec):
     if not rec:
         return ROLE_USER
-    if rec.get('id') == PRIMARY_ADMIN_ID:
+    if rec.get('id') == LEGACY_ADMIN_ID:
+        return ROLE_USER
+    if rec.get('role') == ROLE_SUPER_ADMIN:
         return ROLE_SUPER_ADMIN
     if rec.get('role') == ROLE_ADMIN:
         return ROLE_ADMIN
@@ -194,33 +198,48 @@ class AutoChessAuthService:
         self.ensure_primary_admin()
 
     def ensure_primary_admin(self):
-        """Ensure the primary administrator account exists without overwriting an updated password."""
+        """Bootstrap once from explicit deployment credentials; retain the retired user."""
         with self.lock:
-            rec = self.store.get(KIND_ACCOUNT, PRIMARY_ADMIN_ID)
-            if rec is None:
+            marker = self.store.get('auth_bootstrap', 'primary_admin')
+            if marker:
+                self.primary_admin_id = marker['account_id']
+                account = self.store.get(KIND_ACCOUNT, self.primary_admin_id)
+                if not account or not self.is_super_admin(self.public_account(account)):
+                    raise RuntimeError('主管理员记录无效，请从备份恢复；不会自动提升普通账号')
+            else:
+                username = os.environ.get('AUTOCOMBAT_PRIMARY_ADMIN_USERNAME', '')
+                password = os.environ.get('AUTOCOMBAT_PRIMARY_ADMIN_PASSWORD', '')
+                if not username or not 6 <= len(password) <= 128:
+                    raise RuntimeError('首次启动须配置 AUTOCOMBAT_PRIMARY_ADMIN_USERNAME 和 AUTOCOMBAT_PRIMARY_ADMIN_PASSWORD（6–128 位）')
+                username, identifier = self.normalize_username(username)
+                if identifier == LEGACY_ADMIN_ID:
+                    raise RuntimeError('原内置账号保留为普通用户，请配置独立的主管理员账号')
+                if self.store.get(KIND_ACCOUNT, identifier):
+                    raise RuntimeError('主管理员账号名与已有账号冲突，请使用新账号名')
                 salt = secrets.token_hex(16)
-                initial_pw = os.environ.get('AUTOCOMBAT_PRIMARY_ADMIN_PASSWORD') or PRIMARY_ADMIN_DEFAULT_PASSWORD
-                rec = {
-                    'id': PRIMARY_ADMIN_ID,
-                    'username': PRIMARY_ADMIN_USERNAME,
-                    'display_name': PRIMARY_ADMIN_USERNAME,
-                    'role': ROLE_SUPER_ADMIN,
-                    'permissions': list(ALL_PERMISSIONS),
-                    'password_salt': salt,
-                    'password_hash': _hash_password(initial_pw, salt),
-                    'created_at': time.time(),
-                    'token_overrides': {},
-                    'stats': {'games': 0, 'wins': 0, 'top2': 0, 'pve_clears': 0},
-                    'ranked': default_ranked_profile(),
-                    'ranked_half_hs': default_ranked_profile(),
-                }
-                self.store.put(KIND_ACCOUNT, rec, updated_at=0.5)
-                return rec
-            if rec.get('role') != ROLE_SUPER_ADMIN or rec.get('permissions') != list(ALL_PERMISSIONS):
-                rec['role'] = ROLE_SUPER_ADMIN
-                rec['permissions'] = list(ALL_PERMISSIONS)
-                self.store.put(KIND_ACCOUNT, rec)
-            return rec
+                account = dict(id=identifier, username=username, display_name=username,
+                               role=ROLE_SUPER_ADMIN, permissions=list(ALL_PERMISSIONS),
+                               bootstrap_admin=True, password_salt=salt,
+                               password_hash=_hash_password(password, salt), created_at=time.time(),
+                               token_overrides={}, stats={'games': 0, 'wins': 0, 'top2': 0, 'pve_clears': 0},
+                               ranked=default_ranked_profile(), ranked_half_hs=default_ranked_profile())
+                self.store.put_many([(KIND_ACCOUNT, account), ('auth_bootstrap',
+                                     dict(id='primary_admin', account_id=identifier, version=1))])
+                self.primary_admin_id = identifier
+            legacy = self.store.get(KIND_ACCOUNT, LEGACY_ADMIN_ID)
+            migration = self.store.get('auth_bootstrap', 'legacy_user')
+            if legacy and (not migration or legacy.get('role') != ROLE_USER or legacy.get('permissions')):
+                legacy.update(role=ROLE_USER, permissions=[], bootstrap_admin=False)
+                self.store.put(KIND_ACCOUNT, legacy)
+                self.revoke_tokens(LEGACY_ADMIN_ID)
+            if not migration:
+                self.store.put('auth_bootstrap', dict(id='legacy_user', version=1))
+            return account
+
+    def revoke_tokens(self, account_id):
+        for token in self.store.list(KIND_TOKEN):
+            if token.get('account_id') == account_id:
+                self.store.delete(KIND_TOKEN, token['id'])
 
     @staticmethod
     def normalize_username(username):
@@ -265,7 +284,7 @@ class AutoChessAuthService:
     def is_super_admin(account):
         return bool(
             account
-            and account.get('id') == PRIMARY_ADMIN_ID
+            and account.get('id') != LEGACY_ADMIN_ID
             and account.get('role') == ROLE_SUPER_ADMIN
         )
 
@@ -485,6 +504,7 @@ class AutoChessAuthService:
                 salt = secrets.token_hex(16)
                 rec['password_salt'] = salt
                 rec['password_hash'] = _hash_password(npw, salt)
+                self.revoke_tokens(account_id)
             self.store.put(KIND_ACCOUNT, rec)
             return self.public_account(rec)
 
@@ -591,7 +611,7 @@ class AutoChessAuthService:
             'role': role,
             'role_label': ROLE_LABELS[role],
             'permissions': perms,
-            'is_primary': rec['id'] == PRIMARY_ADMIN_ID,
+            'is_primary': bool(rec.get('bootstrap_admin')),
             'created_at': rec.get('created_at', 0),
             'wx_bound': bool(rec.get('wx_openid')),
             'stats': {
@@ -603,11 +623,13 @@ class AutoChessAuthService:
         }
 
     def _require_primary_actor(self, actor_account_id):
-        if actor_account_id != PRIMARY_ADMIN_ID:
-            raise AuthError('仅主管理员（fanmm01）可增删管理员及分配权限', 403)
-        actor = self.store.get(KIND_ACCOUNT, PRIMARY_ADMIN_ID)
+        if actor_account_id != self.primary_admin_id:
+            raise AuthError('仅主管理员可增删管理员及分配权限', 403)
+        actor = self.store.get(KIND_ACCOUNT, self.primary_admin_id)
         if not actor:
             raise AuthError('主管理员账号不存在', 404)
+        if not self.is_super_admin(self.public_account(actor)):
+            raise AuthError('当前账号不是主管理员', 403)
         return actor
 
     def list_accounts_for_admin(self, actor_account_id):
@@ -629,8 +651,10 @@ class AutoChessAuthService:
         """Promote an existing account or create a new admin account with selected permissions."""
         self._require_primary_actor(actor_account_id)
         raw_user, acc_id = self.normalize_username(username)
-        if acc_id == PRIMARY_ADMIN_ID:
+        if acc_id == self.primary_admin_id:
             raise AuthError('主管理员账号已拥有最高权限', 400)
+        if acc_id == LEGACY_ADMIN_ID:
+            raise AuthError('原内置账号固定保留为普通用户', 400)
         perms = validate_permissions(permissions, allow_none=True)
 
         with self.lock:
@@ -673,7 +697,7 @@ class AutoChessAuthService:
         target_id = str(target or '').strip().lower()
         if not target_id:
             raise AuthError('请指定要修改权限的管理员账号', 400)
-        if target_id == PRIMARY_ADMIN_ID:
+        if target_id == self.primary_admin_id:
             raise AuthError('主管理员权限不可修改', 400)
         perms = validate_permissions(permissions, allow_none=False)
 
@@ -693,7 +717,7 @@ class AutoChessAuthService:
         target_id = str(target or '').strip().lower()
         if not target_id:
             raise AuthError('请指定要移除的管理员账号', 400)
-        if target_id == PRIMARY_ADMIN_ID:
+        if target_id == self.primary_admin_id:
             raise AuthError('主管理员账号不可移除管理员权限', 400)
 
         with self.lock:
@@ -721,7 +745,7 @@ class AutoChessAuthService:
         players = []
         for rec in self.store.list(KIND_ACCOUNT):
             summary = self._account_summary(rec)
-            if rec['id'] == PRIMARY_ADMIN_ID or rec['id'] == actor['id']:
+            if rec['id'] == self.primary_admin_id or rec['id'] == actor['id']:
                 can_kick = False
             elif actor_is_super:
                 can_kick = True
@@ -738,7 +762,7 @@ class AutoChessAuthService:
         target_id = str(target or '').strip().lower()
         if not target_id:
             raise AuthError('请指定要踢出删除的账号', 400)
-        if target_id == PRIMARY_ADMIN_ID:
+        if target_id == self.primary_admin_id:
             raise AuthError('不可删除主管理员账号', 400)
         if target_id == actor['id']:
             raise AuthError('不可删除当前登录账号', 400)
@@ -749,7 +773,7 @@ class AutoChessAuthService:
                 raise AuthError('目标账号不存在', 404)
             target_role = normalize_role(rec)
             if target_role != ROLE_USER and not self.is_super_admin(actor):
-                raise AuthError('仅主管理员（fanmm01）可移除或删除管理员账号', 403)
+                raise AuthError('仅主管理员可移除或删除管理员账号', 403)
 
             revoked_tokens = 0
             for tok_doc in self.store.list(KIND_TOKEN):

@@ -99,12 +99,15 @@ class SkillMpTests(unittest.TestCase):
         for cls in (be.FullBattleEngine, be.FastBattleEngine):
             engine = setup(cls)
             sid = engine._create_summon('actor', '朱雀')
-            engine._set_summon_entry_fields(sid, summon_mp=1, zone_skills=[])
+            engine._set_summon_entry_fields(sid, summon_mp=1, zone_skills=[],
+                                            skills=[dict(name='测试付费攻击', dice='1', val=100, mp_cost=1)])
             with patch.object(engine, '_coc7_attack', return_value=(0, 0, ['未命中'])):
                 engine._summon_attack(sid)
             self.assertEqual(engine._get_summon_entry(sid)['summon_mp'], 0)
             self.assertEqual(tr.get_summon_actions(engine, sid), [])
             self.assertIn('魔力不足', ''.join(tr.execute_summon_action(engine, sid, 'SUMMON_SKILL_0__T0')))
+            engine._set_summon_entry_fields(sid, summon_mp=0, skills=[dict(name='测试免费攻击', dice='1', val=100, mp_cost=0)])
+            self.assertTrue(tr.get_summon_actions(engine, sid))
 
     def test_ordinary_attack_and_dodge_counter_remain_free(self):
         from tests.test_battle_execution import http_module

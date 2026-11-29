@@ -1,0 +1,577 @@
+{
+  "schema": 3,
+  "method": "paired-replacement-v3",
+  "suites": [
+    "classic"
+  ],
+  "seed": 20261129,
+  "repeats": 2,
+  "specs": {
+    "classic": {
+      "serials": [
+        "Y1",
+        "Y2",
+        "Y3",
+        "Y4",
+        "Y5",
+        "Y6"
+      ],
+      "stars": [
+        1
+      ],
+      "strata": [
+        [
+          "classic_open",
+          2
+        ]
+      ]
+    }
+  },
+  "source_hashes": {
+    "account_policy.py": "c3a92a33f5df3891e523704aff65f689fa7c4e5485ff94847de8f9a995d0f1c0",
+    "ai_battle.py": "743a5cccc9a12d5473806a42ec581661adef9209379349db1bc1fbd8ef022c51",
+    "ai_combat.py": "eb987acae204e3c1dba4f4418238d5c04f1b00c59fd765fb34a0603a72452785",
+    "ai_environment.py": "843a5041636d5f6e5a135712ace2c77654633ed4e97919d7689338c5a602ab5c",
+    "ai_model.py": "cf8fe3872d42630db31bf76beb57fa006a2d36e64c0cf699db95b0fc65c91e64",
+    "ai_policy.py": "9b75d149027b6ecd2949bc7593bce5e5f246f066d996c58dc575b38297c066bf",
+    "ai_reactions.py": "0983814a16f7cbc673cd72949ca2a85bfbf89ed93094e98d9f955f627f551dc7",
+    "ai_tactics.py": "751ec8ab150dff2266e34fe4e3a23822b61615083e18e608226d0ad2ab25cb19",
+    "ai_trainer.py": "000d0af1698ddfb4dda419680664d8e80e7a6258341f9b8c5cec15ca83665a83",
+    "ai_trainer_pvp.py": "8cb3fe38cbdd941a6e8c42e9d982b66d6ee0209675704c7e4fd9a0194ee56b7a",
+    "arena_presets.py": "0749ce231a1bde1a0f0ee9a686f482dc75dc4afa3194b1b5b4dd8bebd38260a0",
+    "autochess_ai.py": "5ef89a4abe3de0e464410f0e01771f1c314c3be66c91037b805522ca5c2649ff",
+    "autochess_auth.py": "90394d5c34e25badbacbbb5ec5b847096ed56a69b6f9bf48626fc51f881b0b73",
+    "autochess_catalog.py": "75ac19abc90c3d470292ed97674319002477d646cb770a4aa8973b553fb9cc41",
+    "autochess_lore.py": "a943fb4446b84b5b13cacf79925721308d70422307c6a4139aba877f01c0e66e",
+    "autochess_match.py": "f633b5fec98ed6ce8a3086e360a06ba90686f9b25de73e24873cd3e37161f0fe",
+    "autochess_ranked.py": "9f5f94879a4637658d6f245d0070fd2ecfb8dc3fda9be8a34966c059eb55f63f",
+    "autochess_trainer.py": "36a52b574bc35b4a0dd3af7d1ed1fe7a442fff450d2ef31ebfa83ef3ad5b02ea",
+    "battle_engine.py": "69ef05eff8913020bcc9dc267075b3e43536e3447f92e10c8b1d8024ca6d4276",
+    "battle_http_server.py": "44914ecc8ab9e34b552b0d3f1d18957d2ca37da2857db2df8d9bc20b5fde4107",
+    "characters_data.py": "12025e052c5f0e1824b52c4a3d9b236b1de761db02650516ce9ae74985b6dbff",
+    "characters_data_pvp.py": "7ce238b01cf7be5b8093ecbeff5ed6bb88aaaa138c91373c0540b290fbaeb7e8",
+    "character_encyclopedia.py": "003dc7d245429d473fc98d96fad2355e356d6d4f9fb2a8e44698e79eab327e83",
+    "combat_defaults.py": "3a506efcff69b7e9f0c4473c4d378bb63f38919f88d9a37e3586e6cf89baadcd",
+    "combat_settings.py": "de226e836b865b0851a67b618ab104236c1d99abe53b9c190f53e0dea4cf88e7",
+    "commander_planner.py": "5636e780f11bcf14e74f97fe9ed5470797d2902f0ec8dd2597a63c74dfaf7d6d",
+    "command_context.py": "461237495752ab86b856275cf144f2c879ec66a79fe09f1d69583319a816144f",
+    "grid_nav.py": "39fcde5046c8001b2764a2649ead27538ca6aff349640f8f02dd057a65f72844",
+    "legacy_api.py": "b7781ba93a7eb990c058a9f5499dcf1a3ee7a90c09fac9106ba71b483aaaa681",
+    "project_paths.py": "e0671ccde98f5471f81e8a8cfa63b1826791e9e62cbee4b30f435b7773e39f11",
+    "rng_state.py": "ad560639bf9eec1ea15b2b588a26a83a954a56b45f497a9032539532d52c073e",
+    "sim.py": "43dd28c848362a689ba8ea3e064987527e18fa73bffe9dfb15f08d1b3725e9f3",
+    "sim_parallel.py": "dcf74062b0ee681215a04870085254e0b55a8e5e7f15ab01f578cfc779a5516a",
+    "skill_identity.py": "5a8df8f3cbba1d26251e66cf960d4ed40cc1a180a58e91095e034b8f2f9bae79",
+    "story_battle.py": "df29612a4415fd13ab43edb9b64812ef22a0c54794c3de7cb6021743fffd9682",
+    "story_expression.py": "bf8c841423551488df2c5ef8bbe3f2cfb95f361f5f7dc17f6db8084b021aa51c",
+    "story_flow.py": "55cc42559864202a25f2d55b181fe12b7a2e8944806173f6da036ba6665f00ff",
+    "story_game.py": "ab2c674f9a6d7480998aa36dcfded6c00701f82519e0e43a4c56bb2eee52d469",
+    "story_gates.py": "0e0a5dde7759037bc5cdd4a695e7ae274d1945612095ff2340d0812140ea0f88",
+    "story_lexer.py": "87f78ff249ef8f0910bcb20bfa274ce06a3acaf7a876b7a8a428d697dcd1679f",
+    "story_models.py": "68ad18d2fa212f18b0927883a0647c24e402350ca02df9121c6b95f3b9e98b68",
+    "story_rules.py": "7b96ea87826edf356611417f993206810d84d5e646f23ee9f358281e804130e8",
+    "story_runtime.py": "2dc0ae60897d35a05b8aa6d3a7bd7ed54b25c13e903f52c76374fd95b80114aa",
+    "story_state_codec.py": "42dd771c62495b5c38d461d3f766a0bc84a87ce1bf4b6ef3f4099cc203d44d8c",
+    "story_text.py": "9b20dc930715366ed64a4104eabd86d4b25e60561683cc66569db8d8eef4443d",
+    "story_workspace.py": "cdfe0a826996b797fd3d0a5eb408b78ec859fd39a620e17fd2cf7af2f5b3e99b",
+    "team_tables.py": "382544fb865c482318fc644c7f365efb439cfc860951c3975e840eb4f49bd578",
+    "team_validation.py": "b8627f9e8f4b2ececa432dfb77ecfd62ba5982321ddfcc762cddc736ab530e03",
+    "tournament_playoffs.py": "d72f0e0f6ab5187f2b2fed4df041f1a2105b20008558863afe334b7f29b26f2b",
+    "ui_autochess.py": "3ff0f3e1b1d1dbd684860895f722adf09e6949d50a3d049d2ea4cc477e257ee8",
+    "ui_db_sync.py": "00e060e3b391b339e9db3e5b59c6b17277e6542849f2928af6c8a9e548e68f2e",
+    "ui_effects.py": "8e3d9d4cf83820f4a85bdfa4e3b1166ae2e60c18f4cb7cdc1557294654c3af94",
+    "ui_entity_cache.py": "029aed3ff3602abb6cfcd2262aad471e5bf01bdc3ca7b47e20793147a8cdeb0a",
+    "ui_management.py": "b602d9bceeb2c13fb04d6955613cb79bfd3ce48a975f631a95e9e8935e461ec1",
+    "ui_origin.py": "b5b4ad92e8cf76e6ab3d488eb47e3f2d3d1de54ad82590f5586eff4cb47eb44c",
+    "ui_reactions.py": "5fb949851fc8cc4e22e81f3930c081a0626244adb53d717134000e8bcef5a15f",
+    "ui_server.py": "8d9dba84a38ef3a7e3abe2686c00c45ef43b3a3ebb88c859c91f276fa95c672b",
+    "ui_settings.py": "73586cc245d27137fd0930f9a87384c6999d490f5f25854098bea01a970f8fa0",
+    "ui_simulation_queue.py": "ef912b2ce12592ae7ee5de53a36161eda495d7bd859e82512b5d9b0c66ce3c2f",
+    "ui_sim_worker.py": "e3124058d877963e7360da8275531c0c7c0d7d9fb6c751cf1c759f141b2d4e52",
+    "ui_store.py": "e759b3a467e714ca1820e9d452c0b515297d7e32440d4bf32190822b86a15fc1",
+    "ui_story.py": "5a6ddacc28b14c03569366e32c7eb916ede383dea08cec2163fff4c5b641cf15",
+    "ui_tasks.py": "2bb8a7ffc3f541f1668812652f6841078f9c0ce1d0a9b30da7e43de0579d937a",
+    "ui_task_worker.py": "f12d7137bad5559cd29d4db667520099b821ddecc77465cb7991f2a1e9ca26e6",
+    "ui_tcp_tunnel.py": "1abfd7fd92dab4651f214dc65236b54d28bf9b6df7487fd058bf13983501081f",
+    "ui_tournaments.py": "eaf7e31fdd32baef842a42d9ae3f85b79b0e52ccd590674d12c39562730630e1",
+    "ui_utilities.py": "c6fd7f1f46a3460083272e9103073f12fbcbaaa2f3f4531fc3be7639ad0fd163"
+  },
+  "analysis_hash": "41f5f50b2984e31690b44fddf553af1d494c70b0798a26e93104451bec4d6d2b",
+  "weights_hash": "8ea8ab47028d6fda890fddac4eeab1298778aee6a9e202193cf4ad8cd1f852d9",
+  "settings": {
+    "DELAY_PRELIM_TURN": 0,
+    "DELAY_KNOCKOUT_TURN": 0.4,
+    "DELAY_CUSTOM_TURN": 0.4,
+    "DELAY_PRELIM_BETWEEN_BATTLES": 0,
+    "DELAY_KNOCKOUT_BETWEEN_GAMES": 1,
+    "DELAY_DRAW_DISPLAY": 24,
+    "DELAY_STANDINGS_DISPLAY": 40,
+    "DISPLAY_PRELIM": 0,
+    "DISPLAY_KNOCKOUT": 1,
+    "DISPLAY_CUSTOM": 1,
+    "CONSOLE_LOG_LEVEL": 20,
+    "FILE_LOG_LEVEL": 10,
+    "WEB_LOG_LEVEL": 20,
+    "CUSTOM_PREVIEW_BATTLES": 20,
+    "RR_ROUNDS_1V1": 7,
+    "RR_ROUNDS_2V2": 3,
+    "RR_ROUNDS_3V3": 2,
+    "TARGET_1V1_MATCHES": 82,
+    "TARGET_TEAM_MATCHES": 82,
+    "RANDOM_BONUS_1V1": 0,
+    "RANDOM_BONUS_2V2": 0,
+    "RANDOM_BONUS_3V3": 0,
+    "MAP_SIZES_2V2": [
+      "10x10"
+    ],
+    "MAP_SIZES_3V3": [
+      "10x10"
+    ],
+    "PRELIM_WORKERS": 8,
+    "SEASON_AVG_STATUS": null,
+    "MAX_ROUNDS_PRELIM": 24,
+    "MAX_ROUNDS_KNOCKOUT": 35,
+    "MAX_ROUNDS_PRELIM_BY_FORMAT": {
+      "1v1": 20,
+      "2v2": 30,
+      "3v3": 45
+    },
+    "KNOCKOUT_DRAW_WEIGHTS": [
+      [
+        5,
+        5,
+        6,
+        8
+      ],
+      [
+        6,
+        7,
+        8,
+        7
+      ],
+      [
+        7,
+        8,
+        7,
+        6
+      ],
+      [
+        8,
+        6,
+        5,
+        5
+      ],
+      [
+        5,
+        6,
+        7,
+        8
+      ],
+      [
+        6,
+        5,
+        8,
+        7
+      ],
+      [
+        7,
+        8,
+        6,
+        5
+      ],
+      [
+        8,
+        7,
+        5,
+        6
+      ]
+    ],
+    "BO_N_PLAYIN": 5,
+    "BO_N_QF": 7,
+    "BO_N_SF": 7,
+    "BO_N_BRONZE": 7,
+    "BO_N_FINAL": 7,
+    "TEAM_TABLES_2V2": [
+      [
+        "Y4",
+        "Y7"
+      ],
+      [
+        "Y9",
+        "Y14"
+      ],
+      [
+        "Y2",
+        "Y9"
+      ],
+      [
+        "Y5",
+        "Y8"
+      ],
+      [
+        "Y15",
+        "Y17"
+      ],
+      [
+        "Y10",
+        "Y15"
+      ],
+      [
+        "Y10",
+        "Y16"
+      ],
+      [
+        "Y3",
+        "Y12"
+      ],
+      [
+        "Y9",
+        "Y19"
+      ],
+      [
+        "Y18",
+        "Y16"
+      ],
+      [
+        "Y19",
+        "Y17"
+      ],
+      [
+        "Y5",
+        "Y60"
+      ],
+      [
+        "Y11",
+        "Y17"
+      ],
+      [
+        "Y2",
+        "Y18"
+      ],
+      [
+        "Y13",
+        "Y14"
+      ],
+      [
+        "Y1",
+        "Y11"
+      ],
+      [
+        "Y2",
+        "Y3"
+      ],
+      [
+        "Y7",
+        "Y11"
+      ],
+      [
+        "Y6",
+        "Y8"
+      ],
+      [
+        "Y1",
+        "Y6"
+      ],
+      [
+        "Y16",
+        "Y60"
+      ],
+      [
+        "Y3",
+        "Y14"
+      ],
+      [
+        "Y12",
+        "Y13"
+      ],
+      [
+        "Y1",
+        "Y4"
+      ],
+      [
+        "Y5",
+        "Y10"
+      ],
+      [
+        "Y15",
+        "Y60"
+      ],
+      [
+        "Y6",
+        "Y18"
+      ],
+      [
+        "Y7",
+        "Y19"
+      ]
+    ],
+    "TEAM_TABLES_3V3": [
+      [
+        "Y1",
+        "Y2",
+        "Y16"
+      ],
+      [
+        "Y1",
+        "Y18",
+        "Y13"
+      ],
+      [
+        "Y1",
+        "Y6",
+        "Y10"
+      ],
+      [
+        "Y1",
+        "Y11",
+        "Y14"
+      ],
+      [
+        "Y1",
+        "Y12",
+        "Y17"
+      ],
+      [
+        "Y2",
+        "Y3",
+        "Y14"
+      ],
+      [
+        "Y2",
+        "Y4",
+        "Y9"
+      ],
+      [
+        "Y2",
+        "Y5",
+        "Y11"
+      ],
+      [
+        "Y2",
+        "Y7",
+        "Y15"
+      ],
+      [
+        "Y19",
+        "Y6",
+        "Y17"
+      ],
+      [
+        "Y3",
+        "Y8",
+        "Y11"
+      ],
+      [
+        "Y3",
+        "Y10",
+        "Y13"
+      ],
+      [
+        "Y4",
+        "Y5",
+        "Y18"
+      ],
+      [
+        "Y4",
+        "Y6",
+        "Y60"
+      ],
+      [
+        "Y4",
+        "Y8",
+        "Y15"
+      ],
+      [
+        "Y5",
+        "Y8",
+        "Y16"
+      ],
+      [
+        "Y5",
+        "Y9",
+        "Y17"
+      ],
+      [
+        "Y6",
+        "Y8",
+        "Y12"
+      ],
+      [
+        "Y6",
+        "Y13",
+        "Y14"
+      ],
+      [
+        "Y7",
+        "Y10",
+        "Y11"
+      ],
+      [
+        "Y7",
+        "Y13",
+        "Y18"
+      ],
+      [
+        "Y19",
+        "Y17",
+        "Y60"
+      ],
+      [
+        "Y10",
+        "Y19",
+        "Y16"
+      ],
+      [
+        "Y10",
+        "Y14",
+        "Y15"
+      ],
+      [
+        "Y11",
+        "Y12",
+        "Y60"
+      ],
+      [
+        "Y13",
+        "Y15",
+        "Y17"
+      ],
+      [
+        "Y15",
+        "Y16",
+        "Y60"
+      ],
+      [
+        "Y18",
+        "Y19",
+        "Y3"
+      ],
+      [
+        "Y18",
+        "Y12",
+        "Y14"
+      ],
+      [
+        "Y19",
+        "Y9",
+        "Y4"
+      ]
+    ],
+    "TOURNAMENT_EVENT_DELAY": 0.65,
+    "DEFAULT_MAP_SIZE": "10x10",
+    "KNOCKOUT_MAP_SIZE": "10x10",
+    "BONUS_MAP_SIZE": "10x10",
+    "DEFAULT_BATTLE_DELAY": 0.4,
+    "DEFAULT_DISPLAY_LEVEL": 0,
+    "DEFAULT_TOURNAMENT_TYPE": 1,
+    "DEFAULT_RUN_TIMES": 1,
+    "DEFAULT_ENABLED_MODES": [
+      "1v1",
+      "2v2",
+      "3v3"
+    ],
+    "AI_SERVER_PORT": 8888,
+    "AI_SERVER_HOST": "0.0.0.0",
+    "LOG_FILE": "ai_battle.log",
+    "RESULT_FILE": "result.txt",
+    "BRACKET_FILE": "bracket_info.txt",
+    "LOG_BUFFER_LIMIT": 500,
+    "WEB_LOG_LINE_LIMIT": 800,
+    "LOG_STREAM_INTERVAL": 1.0,
+    "AUTO_START_DELAY": 1.0,
+    "CUSTOM_DEFAULT_GAMES": 1,
+    "CUSTOM_MAX_GAMES": 99,
+    "AI_TEMPERATURE": 1.0,
+    "AI_COMBAT_POLICY": "legacy",
+    "AI_SEARCH_MS": 20.0,
+    "AI_MODEL_PATH": "",
+    "AI_STATE_NOISE": 0.4,
+    "AI_DEFAULT_STATUS": 60,
+    "SEASON_FALLBACK_STATUS": 50,
+    "AI_DODGE_WEIGHT": 50.0,
+    "AI_COUNTER_WEIGHT": 50.0,
+    "AI_REACTION_REWARD": 0.5,
+    "AI_REACTION_PENALTY": 0.1,
+    "AI_REACTION_MIN_WEIGHT": 1.0,
+    "AI_SUPPORT_HP_THRESHOLD": 0.4,
+    "AI_SUPPORT_MP_THRESHOLD": 0.25,
+    "AI_HEAL_HP_THRESHOLD": 0.4,
+    "AI_ITEM_HP_THRESHOLD": 0.6,
+    "AI_ITEM_MP_THRESHOLD": 0.3,
+    "AI_MAX_FAILURES": 5,
+    "BATTLE_MAX_STEPS": 2000,
+    "PRELIM_PROGRESS_INTERVAL": 50,
+    "RESULT_NAME_WIDTH": 18,
+    "TOURNAMENT_PAUSE_POLL": 0.1,
+    "SIM_SINGLE_COUNT": 100,
+    "SIM_TABLE_COUNT": 50,
+    "SIM_PRELIM_COUNT": 10,
+    "SIM_DEFAULT_MODE": "prelim",
+    "SIM_DEFAULT_FORMAT": "1v1",
+    "ROOM_DEFAULT_SPEED": 1,
+    "ROOM_AI_DELAY": 0.85,
+    "ROOM_HISTORY_LIMIT": 1500,
+    "ROOM_IDLE_HOURS": 12,
+    "DEFAULT_RESTIM_MODE": 0,
+    "ALLOW_FAILED_REACTION": true,
+    "AUTO_REACTION_CHOICE": "dodge",
+    "AUTO_REACTION_COUNT": 99,
+    "AI_SUMMON_STATUS_MIN": 40,
+    "AI_SUMMON_STATUS_MAX": 80,
+    "AI_HP_FALLBACK": 10,
+    "CONTRIBUTION_MIN_SAMPLES": 3,
+    "PLAYOFF_CONFIG": {
+      "format": "playin12",
+      "draw": "weighted",
+      "display": "graph",
+      "reset_final": false,
+      "round_bo": {}
+    }
+  },
+  "reference": "uniform randomized ring; pair excluded from background; equal strata",
+  "costs": {},
+  "roles": {
+    "Y1": "bruiser",
+    "Y2": "ranged",
+    "Y3": "bruiser",
+    "Y8": "support",
+    "Y10": "support",
+    "Y4": "ranged",
+    "Y5": "assassin",
+    "Y6": "ranged",
+    "Y11": "assassin",
+    "Y14": "ranged",
+    "Y7": "support",
+    "Y9": "summoner",
+    "Y13": "bruiser",
+    "Y15": "ranged",
+    "Y12": "tank",
+    "Y16": "summoner",
+    "Y18": "summoner",
+    "Y19": "assassin",
+    "Y17": "bruiser"
+  },
+  "score_version": "paired-replacement-v2",
+  "analysis_sources": {
+    "rating_accumulator.py": "0e8456f706d474728c413f6bcfac1b5ee0b889f325c0a790c63f97a205919fba",
+    "rating_design.py": "1999fa5788dd16cde813ad6f9d0ef2cac9f3161d00ba50b263bf0265dca629eb",
+    "rating_diagnostics.py": "f3e9fd52765c03944606d03ecc7830d80e9e86a2d8f42931211bc0f9eafae398",
+    "rating_economy.py": "c8104417bc1ea013659c2e90975a564c27193bdcd9028b91ef04c6ae8eecbc5b",
+    "rating_inference.py": "5ba033656d9a512fe6365fa671a76692cfc87111aafe620a17adcf5f06d0d92b",
+    "rating_report.py": "a1c811ecaf18e42341913b147eca99a8570b70423beb49ddef50965c90fc04e8",
+    "rating_result_store.py": "d7e0759190dcbcd81eaee269634499fbec2914b219a2e5d27059dfc06b199a4d",
+    "rating_rng_protocol.py": "557d2da3776a1471d1b3e608d010d81a4f19d70401a170b6580989ff8883b286",
+    "rating_scheduler.py": "8c6b983d825fc9b003474153ff059bda2d3e1b6d344f30eb29ef7fab0b9379bd",
+    "rating_v2.py": "61e5cfbdf69451b2e603076bd1c059888453d5c61a62d3bb2d9f6b44507b57fc",
+    "rating_v3.py": "f1c35f413b399a2267dbf57674313ed3fe4022da47b4cd866b91c9e27f121ebc",
+    "rating_worker.py": "6a37b99dc990da55ce078b162b700ad0c45617b36d333842e12d5f3b69cf2962"
+  },
+  "anchor_hash": "31aff0de2b52c0990361dfd80affc01d350f233a5b197ab159826626b75e6c64",
+  "economy": {
+    "weight": 0.7,
+    "penalty": 10,
+    "reference": 3
+  },
+  "epsilon": 3,
+  "confidence": 0.95
+}

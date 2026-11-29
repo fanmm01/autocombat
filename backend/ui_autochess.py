@@ -1,3 +1,4 @@
+from ui_entity_cache import EntityRegistry
 """Flask Auto-Chess blueprint (/api/ui/autochess/*): SQLite persistence, auth, tokens, PvE & PvP rooms."""
 
 import json
@@ -39,6 +40,7 @@ class AutoChessUI:
         self.room_matches = {}
         self.room_versions = {}
         self._room_steppers = set()
+        self.registry = EntityRegistry(self)
 
         instance = str(context.get('instance') or '8889')
         auth_cookie = 'autochess_auth' + ('' if instance == '8889' else '_' + instance)
@@ -119,30 +121,28 @@ class AutoChessUI:
         return sid
 
     def _sync_account_tokens_to_live_matches(self, account):
-        acc_id = account['id']
-        overrides = dict(account.get('token_overrides') or {})
-        with self.lock:
-            for mid, match in self.matches.items():
-                changed = match.set_commander_tokens(acc_id, overrides)
-                if not changed and match.commanders.get(match.player_id, {}).get('account_id') == acc_id:
-                    match.commanders[match.player_id]['token_overrides'] = dict(overrides)
-                    changed = True
-                if changed:
-                    self.versions[mid] = self.versions.get(mid, 0) + 1
-            for code, match in self.room_matches.items():
-                if match.set_commander_tokens(acc_id, overrides):
-                    self.room_versions[code] = self.room_versions.get(code, 0) + 1
-            for code, room in self.rooms.items():
-                updated_room = False
+        acc_id, overrides = account['id'], dict(account.get('token_overrides') or {})
+        with self.registry.guard:
+            mids, codes = list(self.matches), list(self.rooms)
+        for mid in mids:
+            with self.registry.locked('match', mid):
+                match = self.matches.get(mid)
+                if match and match.set_commander_tokens(acc_id, overrides):
+                    rec = self.store.get(_STORE_KIND, mid)
+                    if rec:
+                        self._save_match(match, rec['owner'], rec.get('created_at'), rec.get('stats_recorded', False))
+        for code in codes:
+            with self.registry.locked('room', code):
+                room, match = self.rooms.get(code), self.room_matches.get(code)
+                if not room:
+                    continue
+                changed = bool(match and match.set_commander_tokens(acc_id, overrides))
                 for member in room.get('members', []):
                     if member.get('account_id') == acc_id:
-                        member['token_overrides'] = dict(overrides)
-                        member['display_name'] = account['display_name']
-                        updated_room = True
-                if updated_room:
-                    self.store.put(_ROOM_KIND, room)
-                    self.room_versions[code] = self.room_versions.get(code, 0) + 1
-            self.cond.notify_all()
+                        member.update(token_overrides=dict(overrides), display_name=account['display_name'])
+                        changed = True
+                if changed:
+                    self._save_room_locked(room, match)
 
     # ── Auth & Token Routes ─────────────────────────────────────────────────
 
@@ -286,7 +286,7 @@ class AutoChessUI:
     # ── Single-player / PvE Match Persistence ───────────────────────────────
 
     def _load_match(self, mid, owner):
-        with self.lock:
+        with self.registry.locked('match', mid):
             rec = self.store.get(_STORE_KIND, mid)
             if not rec:
                 raise NotFound(f'对局 {mid} 不存在')
@@ -295,12 +295,15 @@ class AutoChessUI:
             match = self.matches.get(mid)
             if match is None:
                 match = AutoChessMatch.from_dict(rec['state'])
-                self.matches[mid] = match
-                self.versions.setdefault(mid, 1)
+                with self.registry.guard:
+                    self.registry.admit()
+                    self.matches[mid] = match
+                self.versions.setdefault(mid, self.store.revision(_STORE_KIND, mid))
             return match, rec
 
+
     def _save_match(self, match, owner, created_at=None, stats_recorded=False):
-        with self.lock:
+        with self.registry.locked('match', match.id):
             now = time.time()
             doc = {
                 'id': match.id,
@@ -317,27 +320,23 @@ class AutoChessUI:
                 'stats_recorded': bool(stats_recorded),
                 'state': match.to_dict(),
             }
+            with self.registry.guard:
+                if match.id not in self.matches:
+                    self.registry.admit()
             self.store.put(_STORE_KIND, doc)
-            self.matches[match.id] = match
-            self.versions[match.id] = self.versions.get(match.id, 0) + 1
-            self.cond.notify_all()
+            with self.registry.guard:
+                self.matches[match.id] = match
+            self.versions[match.id] = max(self.versions.get(match.id, 0) + 1, self.store.revision(_STORE_KIND, match.id))
+            self.registry.condition('match', match.id).notify_all()
             return doc
 
+
     def invalidate_matches(self, match_ids):
-        """Drop in-memory match caches for records updated via peer database sync."""
-        if not match_ids:
-            return
-        with self.lock:
-            changed = False
-            for mid in match_ids:
-                if mid in self.matches:
-                    self.matches.pop(mid, None)
-                    changed = True
-                if mid in self.versions:
-                    self.versions[mid] = self.versions.get(mid, 0) + 1
-                    changed = True
-            if changed:
-                self.cond.notify_all()
+        for mid in match_ids or ():
+            with self.registry.locked('match', mid):
+                self.matches.pop(mid, None)
+                self.versions[mid] = max(self.versions.get(mid, 0) + 1, self.store.revision(_STORE_KIND, mid))
+                self.registry.condition('match', mid).notify_all()
 
     def ranked_leaderboard(self):
         acc = self._current_account()
@@ -359,16 +358,11 @@ class AutoChessUI:
     def _create_or_resume_ranked_match(self, acc, payload):
         owner = f"acc:{acc['id']}"
         ruleset = normalize_ruleset(payload.get('ruleset'))
-        with self.lock:
-            for rec in self.store.list(_STORE_KIND):
-                if (
-                    rec.get('owner') == owner
-                    and rec.get('mode') == 'ranked'
-                    and normalize_ruleset(rec.get('ruleset')) == ruleset
-                    and rec.get('phase') != 'finished'
-                ):
-                    match, _ = self._load_match(rec['id'], owner)
-                    return match, True
+        with self.registry.locked('ranked', owner + ':' + ruleset):
+            records, _ = self.store.summaries(_STORE_KIND, owner=owner, mode='ranked', ruleset=ruleset, unfinished=True, limit=1)
+            if records:
+                match, _ = self._load_match(records[0]['id'], owner)
+                return match, True
 
             arena = payload.get('arena_preset', 'autochess_standard')
             seed = payload.get('seed')
@@ -397,33 +391,24 @@ class AutoChessUI:
         match, resumed = self._create_or_resume_ranked_match(acc, payload)
         return jsonify(match=match.to_public_dict(), resumed=resumed)
 
+    def _summary_page(self, kind, **filters):
+        try:
+            return self.store.summaries(kind, limit=int(request.args.get('limit', 50)),
+                                        cursor=request.args.get('cursor'), **filters)
+        except (TypeError, ValueError) as exc:
+            raise BadRequest(str(exc)) from exc
+
     def match_list(self):
         acc = self._current_account()
-        if acc:
-            owner = f"acc:{acc['id']}"
-        else:
-            owner = self.c['session_id']()
-            if not owner:
-                return jsonify(matches=[])
-        with self.lock:
-            rows = [
-                {
-                    'id': rec['id'],
-                    'mode': rec.get('mode', 'lobby4'),
-                    'ruleset': normalize_ruleset(rec.get('ruleset')),
-                    'ranked_tier': rec.get('ranked_tier'),
-                    'arena_preset': rec.get('arena_preset', 'autochess_standard'),
-                    'round_num': rec.get('round_num', 1),
-                    'phase': rec.get('phase', 'prep'),
-                    'hp': rec.get('hp', 40),
-                    'updated_at': rec.get('updated_at', 0),
-                }
-                for rec in self.store.list(_STORE_KIND)
-                if rec.get('owner') == owner
-            ]
-        return jsonify(matches=rows)
+        owner = f"acc:{acc['id']}" if acc else self.c['session_id']()
+        if not owner:
+            return jsonify(matches=[], next_cursor=None)
+        records, cursor = self._summary_page(_STORE_KIND, owner=owner)
+        fields = ('id', 'mode', 'ruleset', 'ranked_tier', 'arena_preset', 'round_num', 'phase', 'hp', 'updated_at')
+        return jsonify(matches=[{key: rec.get(key) for key in fields} for rec in records], next_cursor=cursor)
 
     def match_create(self):
+        self.registry.admit()
         acc = self._current_account()
         payload = self.c['body']() or {}
         mode = payload.get('mode', 'lobby4')
@@ -441,8 +426,14 @@ class AutoChessUI:
         default_name = acc['display_name'] if acc else '指挥官'
         player_name = str(payload.get('player_name') or default_name)[:24]
         seed = payload.get('seed')
-        match = AutoChessMatch(mode=mode, arena_preset=arena, seed=seed, player_name=player_name,
-                               ruleset=payload.get('ruleset'))
+        raw_ai = payload.get('ai_config', {})
+        if not isinstance(raw_ai, dict) or set(raw_ai) - {'strength', 'style'}:
+            raise BadRequest('练习模式 AI 配置仅支持 strength 和 style')
+        try:
+            match = AutoChessMatch(mode=mode, arena_preset=arena, seed=seed, player_name=player_name,
+                                   ruleset=payload.get('ruleset'), ai_config=raw_ai)
+        except ValueError as exc:
+            raise BadRequest(str(exc)) from exc
         if acc:
             match.commanders[match.player_id]['account_id'] = acc['id']
             match.commanders[match.player_id]['token_overrides'] = dict(acc.get('token_overrides') or {})
@@ -451,21 +442,44 @@ class AutoChessUI:
 
     def match_get(self, mid):
         owner = self._owner()
-        with self.lock:
+        with self.registry.locked('match', mid):
             match, _ = self._load_match(mid, owner)
             return jsonify(match=match.to_public_dict(spectate_cid=request.args.get('spectate')))
+
 
     def match_delete(self, mid):
         owner = self._owner()
         match, rec = self._load_match(mid, owner)
         if (match.mode == 'ranked' or rec.get('mode') == 'ranked') and match.phase != 'finished':
             raise BadRequest('进行中的排位赛无法直接删除，请进入对局点击【投降结算】')
-        with self.lock:
+        with self.registry.locked('match', mid):
             self.matches.pop(mid, None)
             self.versions.pop(mid, None)
             self.store.delete(_STORE_KIND, mid)
-            self.cond.notify_all()
+            self.registry.condition('match', mid).notify_all()
         return jsonify(ok=True)
+
+
+    def _resolve_live_batches(self, mid, match, owner, rec):
+        """Called with the entity lock; yield between persisted one-turn batches."""
+        if match.phase == 'prep':
+            ok, message = match.start_combat()
+            if not ok:
+                return ok, message
+        with self.registry.pin('match', mid) as entry:
+            while match.phase == 'combat':
+                match.step_combat(1, include_state=False)
+                self._save_match(match, owner, rec.get('created_at'), rec.get('stats_recorded', False))
+                if match.phase != 'combat':
+                    break
+                entry.lock.release()
+                try:
+                    time.sleep(.001)
+                finally:
+                    entry.lock.acquire()
+                if self.matches.get(mid) is not match:
+                    raise Conflict('对局已删除或由同步更新，请重新加载')
+        return True, '战斗结算完成'
 
     def match_action(self, mid):
         acc = self._current_account()
@@ -475,7 +489,7 @@ class AutoChessUI:
         if not action:
             raise BadRequest('缺少 action 参数')
         updated_acc = None
-        with self.lock:
+        with self.registry.locked('match', mid):
             match, rec = self._load_match(mid, owner)
             stats_recorded = bool(rec.get('stats_recorded', False))
             if action != 'surrender' and match.phase == 'prep' and time.time() >= match.prep_deadline:
@@ -483,8 +497,12 @@ class AutoChessUI:
                 if pending:
                     match.pick_augment(match.player_id, pending[0]['id'])
                 ok, msg = match.start_combat()
+            elif action in ('resolve_combat', 'skip_combat'):
+                ok, msg = self._resolve_live_batches(mid, match, owner, rec)
             else:
                 ok, msg = match.handle_action(match.player_id, action, payload)
+            latest = self.store.get(_STORE_KIND, mid)
+            stats_recorded = bool(latest and latest.get('stats_recorded'))
             if acc and match.phase == 'finished' and not stats_recorded:
                 p1 = match.commanders.get(match.player_id, {})
                 if match.mode == 'ranked':
@@ -507,33 +525,36 @@ class AutoChessUI:
             resp['ranked_settlement'] = match.ranked_settlement
         return jsonify(resp)
 
+
     def match_events(self, mid):
         owner = self._owner()
         spectate_cid = request.args.get('spectate')
         self._load_match(mid, owner)
 
         def _stream():
-            last_ver = -1
-            deadline = time.time() + 180.0
-            while time.time() < deadline:
-                with self.cond:
-                    ver = self.versions.get(mid, 0)
-                    if ver == last_ver:
-                        self.cond.wait(timeout=1.5)
+            with self.registry.pin('match', mid):
+                last_ver = -1
+                deadline = time.time() + 180.0
+                while time.time() < deadline:
+                    with self.registry.condition('match', mid):
                         ver = self.versions.get(mid, 0)
-                    if mid not in self.matches:
-                        break
-                    if ver != last_ver:
-                        last_ver = ver
-                        pub = self.matches[mid].to_public_dict(spectate_cid=spectate_cid)
+                        if ver == last_ver:
+                            self.registry.condition('match', mid).wait(timeout=1.5)
+                            ver = self.versions.get(mid, 0)
+                        if mid not in self.matches:
+                            break
+                        if ver != last_ver:
+                            last_ver = ver
+                            pub = self.matches[mid].to_public_dict(spectate_cid=spectate_cid)
+                        else:
+                            pub = None
+                    if pub is not None:
+                        yield f'event: state\ndata: {json.dumps(pub, ensure_ascii=False)}\n\n'
                     else:
-                        pub = None
-                if pub is not None:
-                    yield f'event: state\ndata: {json.dumps(pub, ensure_ascii=False)}\n\n'
-                else:
-                    yield ': keepalive\n\n'
+                        yield ': keepalive\n\n'
 
         return Response(_stream(), mimetype='text/event-stream')
+
 
     def match_poll(self, mid):
         owner = self._owner()
@@ -549,7 +570,7 @@ class AutoChessUI:
             timeout = 8.0
 
         deadline = time.monotonic() + timeout
-        with self.cond:
+        with self.registry.pin('match', mid) as entry, entry.condition:
             while True:
                 if mid not in self.matches:
                     rec = self.store.get(_STORE_KIND, mid)
@@ -563,47 +584,54 @@ class AutoChessUI:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return jsonify(changed=False, version=ver, match=None)
-                self.cond.wait(timeout=min(remaining, 1.5))
+                self.registry.condition('match', mid).wait(timeout=min(remaining, 1.5))
+
 
     # ── Multiplayer Rooms (Login Required) ──────────────────────────────────
 
     def _new_room_code(self):
-        existing = {rec['id'] for rec in self.store.list(_ROOM_KIND)}
         for _ in range(40):
             code = ''.join(secrets.choice(_ROOM_ALPHABET) for _ in range(6))
-            if code not in existing and code not in self.rooms:
+            if code not in self.rooms and not self.store.get(_ROOM_KIND, code):
                 return code
         return secrets.token_hex(3).upper()
 
     def _load_room_locked(self, code):
-        norm = str(code or '').strip().upper()
-        if not norm:
-            return None, None
-        room = self.rooms.get(norm)
-        if room is None:
-            rec = self.store.get(_ROOM_KIND, norm)
-            if not rec:
+        with self.registry.locked('room', code):
+            norm = str(code or '').strip().upper()
+            if not norm:
                 return None, None
-            room = rec
-            self.rooms[norm] = room
-            self.room_versions.setdefault(norm, 1)
-        match = self.room_matches.get(norm)
-        if match is None and room.get('match_state'):
-            match = AutoChessMatch.from_dict(room['match_state'])
-            self.room_matches[norm] = match
-        return room, match
+            room = self.rooms.get(norm)
+            if room is None:
+                rec = self.store.get(_ROOM_KIND, norm)
+                if not rec:
+                    return None, None
+                room = rec
+                with self.registry.guard:
+                    self.registry.admit()
+                    self.rooms[norm] = room
+                self.room_versions.setdefault(norm, self.store.revision(_ROOM_KIND, norm))
+            match = self.room_matches.get(norm)
+            if match is None and room.get('match_state'):
+                match = AutoChessMatch.from_dict(room['match_state'])
+                self.room_matches[norm] = match
+            return room, match
 
     def _save_room_locked(self, room, match=None):
-        code = room['code']
-        room['id'] = code
-        room['updated_at'] = time.time()
-        if match is not None:
-            room['match_state'] = match.to_dict()
-            self.room_matches[code] = match
-        self.rooms[code] = room
-        self.store.put(_ROOM_KIND, room)
-        self.room_versions[code] = self.room_versions.get(code, 0) + 1
-        self.cond.notify_all()
+        with self.registry.locked('room', room['code']):
+            code = room['code']
+            room['id'] = code
+            room['updated_at'] = time.time()
+            if match is not None:
+                room['match_state'] = match.to_dict()
+                self.room_matches[code] = match
+            with self.registry.guard:
+                if code not in self.rooms:
+                    self.registry.admit()
+                self.rooms[code] = room
+            self.store.put(_ROOM_KIND, room)
+            self.room_versions[code] = max(self.room_versions.get(code, 0) + 1, self.store.revision(_ROOM_KIND, code))
+            self.registry.condition('room', code).notify_all()
 
     def _invite_urls(self, code, host_url=None, host=None):
         urls = []
@@ -675,13 +703,15 @@ class AutoChessUI:
         self._room_steppers.add(code)
 
         def _runner():
+            fast_forward = False
             try:
                 while True:
-                    time.sleep(0.55)
-                    with self.lock:
+                    time.sleep(0.005 if fast_forward else 0.55)
+                    with self.registry.locked('room', code):
                         room, match = self._load_room_locked(code)
                         if not room or not match or room.get('status') != 'playing' or match.phase != 'combat':
                             break
+                        fast_forward = match.all_humans_skip_combat()
                         match.step_combat(1)
                         if match.phase != 'combat':
                             self._record_room_stats_if_finished_locked(room, match)
@@ -689,26 +719,19 @@ class AutoChessUI:
                                 room['status'] = 'finished'
                             self._save_room_locked(room, match)
                             break
-                        self.room_versions[code] = self.room_versions.get(code, 0) + 1
-                        self.cond.notify_all()
+                        self.room_versions[code] = max(self.room_versions.get(code, 0) + 1, self.store.revision(_ROOM_KIND, code))
+                        self.registry.condition('room', code).notify_all()
             finally:
-                with self.lock:
+                with self.registry.locked('room', code):
                     self._room_steppers.discard(code)
 
         threading.Thread(target=_runner, name=f'autochess-room-{code}', daemon=True).start()
 
+
     def _maybe_advance_prep_deadline_locked(self, room, match):
         if not match or room.get('status') != 'playing' or match.phase != 'prep':
             return False
-        if time.time() < float(match.prep_deadline):
-            return False
-        for cid, cmd in match.commanders.items():
-            if cmd.get('is_human') and not cmd.get('eliminated'):
-                pending = cmd.get('pending_augments') or []
-                if pending:
-                    match.pick_augment(cid, pending[0]['id'])
-                cmd['ready'] = True
-        ok, _ = match.start_combat()
+        ok, _ = match.advance_phase()
         if ok:
             self._save_room_locked(room, match)
             if room.get('auto_step', True):
@@ -718,10 +741,7 @@ class AutoChessUI:
     def _maybe_advance_round_result_deadline_locked(self, room, match):
         if not match or room.get('status') != 'playing' or match.phase != 'round_result':
             return False
-        deadline = float(getattr(match, 'round_result_deadline', 0.0) or 0.0)
-        if deadline <= 0 or time.time() < deadline:
-            return False
-        ok, _ = match.next_round()
+        ok, _ = match.advance_phase()
         if ok:
             self._save_room_locked(room, match)
         return ok
@@ -731,31 +751,32 @@ class AutoChessUI:
             acc = self._require_account()
         except AuthError as exc:
             return self._auth_err(exc)
-        with self.lock:
-            items = []
-            for rec in self.store.list(_ROOM_KIND):
-                code = rec.get('code') or rec.get('id')
-                room = self.rooms.get(code) or rec
-                is_member = any(m.get('account_id') == acc['id'] for m in room.get('members', []))
-                if room.get('status') == 'waiting' or is_member:
-                    host_member = self._find_member(room, room.get('host_account_id'))
-                    items.append({
-                        'code': code,
-                        'name': room.get('name', f'房间 {code}'),
-                        'status': room.get('status', 'waiting'),
-                        'arena_preset': room.get('arena_preset', 'autochess_standard'),
-                        'max_players': int(room.get('max_players', 4)),
-                        'fill_bots': bool(room.get('fill_bots', True)),
-                        'prep_duration': int(room.get('prep_duration', 30)),
-                        'member_count': len(room.get('members', [])),
-                        'host_name': host_member['display_name'] if host_member else '',
-                        'is_member': is_member,
-                        'updated_at': room.get('updated_at', 0),
-                    })
-            items.sort(key=lambda r: r['updated_at'], reverse=True)
-        return jsonify(rooms=items)
+        records, cursor = self._summary_page(_ROOM_KIND, member=acc['id'])
+        items = []
+        for rec in records:
+            code = rec.get('code') or rec.get('id')
+            room = rec
+            is_member = any(m.get('account_id') == acc['id'] for m in room.get('members', []))
+            if room.get('status') == 'waiting' or is_member:
+                host_member = self._find_member(room, room.get('host_account_id'))
+                items.append({
+                    'code': code,
+                    'name': room.get('name', f'房间 {code}'),
+                    'status': room.get('status', 'waiting'),
+                    'arena_preset': room.get('arena_preset', 'autochess_standard'),
+                    'max_players': int(room.get('max_players', 4)),
+                    'fill_bots': bool(room.get('fill_bots', True)),
+                    'prep_duration': int(room.get('prep_duration', 30)),
+                    'member_count': len(room.get('members', [])),
+                    'host_name': host_member['display_name'] if host_member else '',
+                    'is_member': is_member,
+                    'updated_at': room.get('updated_at', 0),
+                })
+        items.sort(key=lambda r: r['updated_at'], reverse=True)
+        return jsonify(rooms=items, next_cursor=cursor)
 
     def room_create(self):
+        self.registry.admit()
         try:
             acc = self._require_account()
         except AuthError as exc:
@@ -771,6 +792,7 @@ class AutoChessUI:
 
         with self.lock:
             code = self._new_room_code()
+        with self.registry.locked('room', code):
             name = str(payload.get('name') or f"{acc['display_name']}的房间").strip()[:28] or f'房间 {code}'
             now = time.time()
             room = {
@@ -804,12 +826,13 @@ class AutoChessUI:
         return jsonify(room=pub)
 
     def room_join(self, code):
+        code = str(code or '').strip().upper()
         try:
             acc = self._require_account()
         except AuthError as exc:
             return self._auth_err(exc)
         self._check_origin()
-        with self.lock:
+        with self.registry.locked('room', code):
             room, match = self._load_room_locked(code)
             if not room:
                 raise NotFound('联机房间不存在或已解散')
@@ -837,13 +860,15 @@ class AutoChessUI:
             pub = self._public_room(room, None, acc['id'])
         return jsonify(room=pub)
 
+
     def room_get(self, code):
+        code = str(code or '').strip().upper()
         try:
             acc = self._require_account()
         except AuthError as exc:
             return self._auth_err(exc)
         spectate_cid = request.args.get('spectate') or None
-        with self.lock:
+        with self.registry.locked('room', code):
             room, match = self._load_room_locked(code)
             if not room:
                 raise NotFound('联机房间不存在')
@@ -854,7 +879,9 @@ class AutoChessUI:
             pub = self._public_room(room, match, acc['id'], spectate_cid=spectate_cid)
         return jsonify(room=pub)
 
+
     def room_control(self, code):
+        code = str(code or '').strip().upper()
         try:
             acc = self._require_account()
         except AuthError as exc:
@@ -864,7 +891,7 @@ class AutoChessUI:
         if not op:
             raise BadRequest('缺少控制指令 op')
 
-        with self.lock:
+        with self.registry.locked('room', code):
             room, match = self._load_room_locked(code)
             if not room:
                 if op == 'leave':
@@ -918,7 +945,7 @@ class AutoChessUI:
                     self.room_matches.pop(norm, None)
                     self.room_versions.pop(norm, None)
                     self.store.delete(_ROOM_KIND, norm)
-                    self.cond.notify_all()
+                    self.registry.condition('room', code).notify_all()
                     return jsonify(ok=True, disbanded=True, room=None)
                 if is_host:
                     room['host_account_id'] = room['members'][0]['account_id']
@@ -965,18 +992,22 @@ class AutoChessUI:
 
         raise BadRequest(f'未知房间指令: {op}')
 
+
     def room_action(self, code):
+        code = str(code or '').strip().upper()
         try:
             acc = self._require_account()
         except AuthError as exc:
             return self._auth_err(exc)
         payload = self.c['body']() or {}
         action = str(payload.get('action') or '').strip()
+        if action in {'start_combat', 'step_combat', 'resolve_combat', 'next_round'}:
+            raise BadRequest('多人阶段只能由全员意愿或倒计时推进')
         if not action:
             raise BadRequest('缺少 action 参数')
         spectate_cid = payload.get('spectate_cid') or request.args.get('spectate') or None
 
-        with self.lock:
+        with self.registry.locked('room', code):
             room, match = self._load_room_locked(code)
             if not room:
                 raise NotFound('联机房间不存在')
@@ -994,19 +1025,10 @@ class AutoChessUI:
                 ok, msg = True, '结算倒计时结束，自动进入下一回合备战'
             else:
                 ok, msg = match.handle_action(cid, action, payload)
-                if ok and action == 'ready_combat' and match.phase == 'prep' and match.all_humans_ready():
-                    for hcid, cmd in match.commanders.items():
-                        if cmd.get('is_human') and not cmd.get('eliminated'):
-                            pending = cmd.get('pending_augments') or []
-                            if pending:
-                                match.pick_augment(hcid, pending[0]['id'])
-                    ok, msg = match.start_combat()
-                elif ok and action == 'skip_combat' and match.phase == 'combat' and match.all_humans_skip_combat():
-                    ok, msg = match.resolve_combat()
-                elif ok and action == 'ready_next' and match.phase == 'round_result' and match.all_humans_next_ready():
-                    ok, msg = match.next_round()
+                if ok:
+                    match.advance_phase()
 
-            if match.phase == 'combat' and room.get('auto_step', True):
+            if match.phase == 'combat' and (room.get('auto_step', True) or match.all_humans_skip_combat()):
                 self._ensure_room_stepper_locked(room['code'])
             self._record_room_stats_if_finished_locked(room, match)
             if match.phase == 'finished':
@@ -1016,7 +1038,9 @@ class AutoChessUI:
 
         return jsonify(ok=bool(ok), message=str(msg), room=pub)
 
+
     def room_events(self, code):
+        code = str(code or '').strip().upper()
         try:
             acc = self._require_account()
         except AuthError as exc:
@@ -1025,7 +1049,7 @@ class AutoChessUI:
         spectate_cid = request.args.get('spectate') or None
         req_host_url = request.host_url
         req_host = request.host
-        with self.lock:
+        with self.registry.locked('room', code):
             room, _ = self._load_room_locked(norm)
             if not room:
                 raise NotFound('联机房间不存在')
@@ -1033,44 +1057,47 @@ class AutoChessUI:
                 raise Forbidden('请先加入该联机房间')
 
         def _stream():
-            last_ver = -1
-            deadline = time.time() + 180.0
-            while time.time() < deadline:
-                with self.cond:
-                    room_cur, match_cur = self._load_room_locked(norm)
-                    if not room_cur:
-                        break
-                    self._maybe_advance_prep_deadline_locked(room_cur, match_cur)
-                    self._maybe_advance_round_result_deadline_locked(room_cur, match_cur)
-                    ver = self.room_versions.get(norm, 0)
-                    if ver == last_ver:
-                        self.cond.wait(timeout=1.5)
+            with self.registry.pin('room', code):
+                last_ver = -1
+                deadline = time.time() + 180.0
+                while time.time() < deadline:
+                    with self.registry.condition('room', code):
                         room_cur, match_cur = self._load_room_locked(norm)
                         if not room_cur:
                             break
                         self._maybe_advance_prep_deadline_locked(room_cur, match_cur)
                         self._maybe_advance_round_result_deadline_locked(room_cur, match_cur)
                         ver = self.room_versions.get(norm, 0)
-                    if ver != last_ver:
-                        last_ver = ver
-                        pub = self._public_room(
-                            room_cur,
-                            match_cur,
-                            acc['id'],
-                            spectate_cid=spectate_cid,
-                            host_url=req_host_url,
-                            host=req_host,
-                        )
+                        if ver == last_ver:
+                            self.registry.condition('room', code).wait(timeout=1.5)
+                            room_cur, match_cur = self._load_room_locked(norm)
+                            if not room_cur:
+                                break
+                            self._maybe_advance_prep_deadline_locked(room_cur, match_cur)
+                            self._maybe_advance_round_result_deadline_locked(room_cur, match_cur)
+                            ver = self.room_versions.get(norm, 0)
+                        if ver != last_ver:
+                            last_ver = ver
+                            pub = self._public_room(
+                                room_cur,
+                                match_cur,
+                                acc['id'],
+                                spectate_cid=spectate_cid,
+                                host_url=req_host_url,
+                                host=req_host,
+                            )
+                        else:
+                            pub = None
+                    if pub is not None:
+                        yield f'event: room\ndata: {json.dumps(pub, ensure_ascii=False)}\n\n'
                     else:
-                        pub = None
-                if pub is not None:
-                    yield f'event: room\ndata: {json.dumps(pub, ensure_ascii=False)}\n\n'
-                else:
-                    yield ': keepalive\n\n'
+                        yield ': keepalive\n\n'
 
         return Response(_stream(), mimetype='text/event-stream')
 
+
     def room_poll(self, code):
+        code = str(code or '').strip().upper()
         try:
             acc = self._require_account()
         except AuthError as exc:
@@ -1087,7 +1114,7 @@ class AutoChessUI:
             timeout = 8.0
 
         deadline = time.monotonic() + timeout
-        with self.cond:
+        with self.registry.pin('room', code) as entry, entry.condition:
             while True:
                 room_cur, match_cur = self._load_room_locked(norm)
                 if not room_cur:
@@ -1108,4 +1135,4 @@ class AutoChessUI:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return jsonify(changed=False, version=ver, room=None)
-                self.cond.wait(timeout=min(remaining, 1.5))
+                self.registry.condition('room', code).wait(timeout=min(remaining, 1.5))

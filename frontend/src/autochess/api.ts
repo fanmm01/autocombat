@@ -26,7 +26,9 @@ async function withSession<T>(fn: () => Promise<T>, playerName = '指挥官'): P
   }
 }
 
-export function fetchAutoChessCatalog(ruleset: AutoChessRuleset = 'standard'): Promise<AutoChessCatalog> {
+export function fetchAutoChessCatalog(
+  ruleset: AutoChessRuleset = 'standard',
+): Promise<AutoChessCatalog> {
   const path = ruleset === 'half_hs' ? '/autochess/catalog?ruleset=half_hs' : '/autochess/catalog';
   return api<AutoChessCatalog>(path);
 }
@@ -56,8 +58,20 @@ export async function fetchAutoChessStory(
 }
 
 export async function listAutoChessMatches(playerName?: string): Promise<AutoChessMatchSummary[]> {
-  const res = await withSession(() => api<{ matches: AutoChessMatchSummary[] }>('/autochess/matches'), playerName);
-  return res.matches;
+  const rows: AutoChessMatchSummary[] = [];
+  let cursor: string | null | undefined;
+  do {
+    const page = await withSession(
+      () =>
+        api<{ matches: AutoChessMatchSummary[]; next_cursor?: string | null }>(
+          `/autochess/matches?limit=100${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,
+        ),
+      playerName,
+    );
+    rows.push(...page.matches);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return rows;
 }
 
 export async function createAutoChessMatch(params: {
@@ -65,6 +79,7 @@ export async function createAutoChessMatch(params: {
   ruleset?: AutoChessRuleset;
   arena_preset: string;
   player_name: string;
+  ai_config?: { strength?: number; style?: 'balanced' | 'econ' | 'reroll' | 'fast_lv' };
 }): Promise<AutoChessMatchState> {
   const res = await withSession(
     () => api<{ match: AutoChessMatchState }>('/autochess/matches', params),
@@ -79,7 +94,10 @@ export async function getAutoChessMatch(
   spectateCid?: string | null,
 ): Promise<AutoChessMatchState> {
   const query = spectateCid ? `?spectate=${encodeURIComponent(spectateCid)}` : '';
-  const res = await withSession(() => api<{ match: AutoChessMatchState }>(`/autochess/matches/${id}${query}`), playerName);
+  const res = await withSession(
+    () => api<{ match: AutoChessMatchState }>(`/autochess/matches/${id}${query}`),
+    playerName,
+  );
   return res.match;
 }
 
@@ -208,14 +226,19 @@ export function updateProfile(params: {
   return api<{ account: AutoChessAccount }>('/autochess/auth/profile', params);
 }
 
-export function setUnitToken(serial: string, tokenUrl: string): Promise<{ account: AutoChessAccount }> {
+export function setUnitToken(
+  serial: string,
+  tokenUrl: string,
+): Promise<{ account: AutoChessAccount }> {
   return api<{ account: AutoChessAccount }>(`/autochess/tokens/${encodeURIComponent(serial)}`, {
     token_url: tokenUrl,
   });
 }
 
 export async function resetUnitToken(serial: string): Promise<{ account: AutoChessAccount }> {
-  const resp = await fetch(`/api/ui/autochess/tokens/${encodeURIComponent(serial)}`, { method: 'DELETE' });
+  const resp = await fetch(`/api/ui/autochess/tokens/${encodeURIComponent(serial)}`, {
+    method: 'DELETE',
+  });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) throw new ApiError(data.message || '恢复默认头图失败', resp.status);
   return data as { account: AutoChessAccount };
@@ -224,8 +247,16 @@ export async function resetUnitToken(serial: string): Promise<{ account: AutoChe
 // ── Multiplayer Rooms API (Requires Logged-in Account) ────────────────────
 
 export async function listRooms(): Promise<AutoChessRoomSummary[]> {
-  const res = await api<{ rooms: AutoChessRoomSummary[] }>('/autochess/rooms');
-  return res.rooms;
+  const rows: AutoChessRoomSummary[] = [];
+  let cursor: string | null | undefined;
+  do {
+    const page = await api<{ rooms: AutoChessRoomSummary[]; next_cursor?: string | null }>(
+      `/autochess/rooms?limit=100${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,
+    );
+    rows.push(...page.rooms);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return rows;
 }
 
 export async function createRoom(params: {
@@ -240,13 +271,21 @@ export async function createRoom(params: {
 }
 
 export async function joinRoom(code: string): Promise<AutoChessRoomState> {
-  const res = await api<{ room: AutoChessRoomState }>(`/autochess/rooms/${encodeURIComponent(code.trim().toUpperCase())}/join`, {});
+  const res = await api<{ room: AutoChessRoomState }>(
+    `/autochess/rooms/${encodeURIComponent(code.trim().toUpperCase())}/join`,
+    {},
+  );
   return res.room;
 }
 
-export async function getRoom(code: string, spectateCid?: string | null): Promise<AutoChessRoomState> {
+export async function getRoom(
+  code: string,
+  spectateCid?: string | null,
+): Promise<AutoChessRoomState> {
   const qs = spectateCid ? `?spectate=${encodeURIComponent(spectateCid)}` : '';
-  const res = await api<{ room: AutoChessRoomState }>(`/autochess/rooms/${encodeURIComponent(code.trim().toUpperCase())}${qs}`);
+  const res = await api<{ room: AutoChessRoomState }>(
+    `/autochess/rooms/${encodeURIComponent(code.trim().toUpperCase())}${qs}`,
+  );
   return res.room;
 }
 
@@ -254,7 +293,12 @@ export function controlRoom(
   code: string,
   op: 'ready' | 'config' | 'leave' | 'start',
   payload: Record<string, unknown> = {},
-): Promise<{ ok: boolean; message?: string; disbanded?: boolean; room: AutoChessRoomState | null }> {
+): Promise<{
+  ok: boolean;
+  message?: string;
+  disbanded?: boolean;
+  room: AutoChessRoomState | null;
+}> {
   return api(`/autochess/rooms/${encodeURIComponent(code.trim().toUpperCase())}/control`, {
     op,
     ...payload,

@@ -1,0 +1,110 @@
+{
+  "date": "2026-11-28",
+  "scope": "whole product code surface; agent-executed static review plus in-process probes",
+  "method": "static source-to-sink review + targeted in-process reproduction; NOT a Daybreak local-deep-security-scan",
+  "daybreak_local_scan_status": "not_executed_missing_native_context_and_tool",
+  "threat_model": {
+    "default_bind": "0.0.0.0:8889",
+    "subjects": [
+      "browser session cookie",
+      "auto-chess account",
+      "wechat cloud openid header",
+      "sealdice group player",
+      "database sync peer",
+      "local runtime data"
+    ],
+    "assumption": "attacker can send HTTP requests to port 8889"
+  },
+  "findings": [
+    {
+      "id": "SEC-01",
+      "severity": "HIGH",
+      "confidence": 0.95,
+      "category": "default_credentials",
+      "title": "hardcoded primary administrator password used when env is absent",
+      "source": "public /api/ui/autochess/auth/login",
+      "sink": "AutoChessAuthService.ensure_primary_admin fallback constant",
+      "evidence_type": "source_and_in_process_login",
+      "probe": "SEC-01_default_admin"
+    },
+    {
+      "id": "SEC-02",
+      "severity": "MEDIUM",
+      "confidence": 0.85,
+      "category": "authentication_bypass",
+      "title": "Docker enables trust of client-supplied X-WX-OPENID",
+      "source": "request header X-WX-OPENID",
+      "sink": "login_or_register_wechat issues a session for the bound account",
+      "evidence_type": "source_call_chain"
+    },
+    {
+      "id": "SEC-03",
+      "severity": "MEDIUM",
+      "confidence": 0.95,
+      "category": "authorization",
+      "title": "legacy /api/pvp endpoints have no authentication and trust caller-supplied player_id/group_id",
+      "source": "request body player_id / group_id",
+      "sink": "battle state read, AI override, turn start, battle replacement",
+      "evidence_type": "source_and_http_client_probe",
+      "probe": "SEC-03_legacy_battle_api"
+    },
+    {
+      "id": "SEC-04",
+      "severity": "MEDIUM",
+      "confidence": 0.90,
+      "category": "path_traversal",
+      "title": "story workspace can open any server directory and read/write files",
+      "source": "/api/ui/story/workspaces/open path",
+      "sink": "Workspaces.read_file / apply_file_transaction",
+      "evidence_type": "source_and_in_process_file_read",
+      "probe": "SEC-04_workspace_scope"
+    },
+    {
+      "id": "SEC-05",
+      "severity": "LOW",
+      "confidence": 0.85,
+      "category": "idor",
+      "title": "tournament control does not verify record owner",
+      "source": "any browser session",
+      "sink": "Tournaments.advance mutates another owner's tournament",
+      "evidence_type": "source_call_chain"
+    }
+  ],
+  "counts": {
+    "HIGH": 1,
+    "MEDIUM": 3,
+    "LOW": 1
+  },
+  "checks": [
+    {"name": "sql_injection", "result": "not_found", "detail": "ui_store uses bound parameters; dynamic SQL only static kind placeholders and fixed ORDER BY"},
+    {"name": "unsafe_deserialization", "result": "not_found", "detail": "no pickle; story state codec is explicit JSON"},
+    {"name": "yaml", "result": "not_found", "detail": "no yaml.load"},
+    {"name": "eval_injection", "result": "gated", "detail": "battle_engine eval only after arithmetic-only fullmatch, empty __builtins__"},
+    {"name": "static_path_traversal", "result": "not_found", "detail": "send_from_directory / is_relative_to used; game_file video branch is existence oracle only"},
+    {"name": "zip_slip", "result": "not_found", "detail": "backup id restricted to hex and dash; no backup upload"},
+    {"name": "story_run_idor", "result": "not_found", "detail": "owner passed to lookup and public() drops sensitive fields"},
+    {"name": "autochess_match_room_idor", "result": "not_found", "detail": "match owner and room membership checks present"},
+    {"name": "password_storage", "result": "ok", "detail": "PBKDF2-SHA256 120000 iterations, random salt, hmac.compare_digest"},
+    {"name": "session_token", "result": "ok", "detail": "secrets.token_urlsafe(32), HttpOnly, SameSite=Strict"},
+    {"name": "db_sync_auth", "result": "ok", "detail": "503 when token unset; constant-time comparison"},
+    {"name": "csrf", "result": "residual", "detail": "JSON body + Origin + SameSite=Strict; requests without Origin are allowed for plugin compatibility"},
+    {"name": "xss", "result": "not_found", "detail": "no dangerouslySetInnerHTML or innerHTML in frontend/src"},
+    {"name": "tracked_secrets", "result": "not_found", "detail": "no tracked .env, sqlite or log; .ui-runtime ignored"},
+    {"name": "character_save_injection", "result": "not_found", "detail": "identifiers from AST or validated serial; dict values serialized with repr/pprint and compiled before write"}
+  ],
+  "dependencies": {
+    "frontend_npm_audit": "0 vulnerabilities (evidence/npm-audit-frontend.json)",
+    "minigame_npm_audit": "0 vulnerabilities (evidence/npm-audit-minigame.json)",
+    "webgal_production_audit": "8 vulnerabilities: 2 critical, 3 high, 3 moderate (third-party engine and build tooling; runtime exploitability not confirmed)",
+    "python": "Flask 3.1.3, Pillow 12.2.0 installed locally; pip-audit unavailable, no offline advisory DB, not verified"
+  },
+  "not_run": [
+    "Daybreak native local scan",
+    "container startup and TLS/reverse-proxy tests",
+    "external scanning of xingxu-fz.fun",
+    "browser/WeChat end-to-end tests",
+    "fuzzing and load testing"
+  ],
+  "probe_script": "evidence/security_probes.py",
+  "probe_output": "evidence/security-probes.json"
+}

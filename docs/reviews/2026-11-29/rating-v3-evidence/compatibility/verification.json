@@ -1,0 +1,7 @@
+{
+  "passed": true,
+  "tasks": 7,
+  "bouts_per_adapter": 56,
+  "mismatches": [],
+  "scope": "Legacy RNG: same seven uniform mode/star fixtures, frozen backend; v2 and v3 battle outputs identical"
+}

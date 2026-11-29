@@ -27,7 +27,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
     await page.route('**/api/ui/autochess/auth/me',route=>route.fulfill({json:{
       authenticated:true,
       account:{
-        id:'fanmm01',username:'fanmm01',display_name:'fanmm01',
+        id:'fixture_operator',username:'fixture_operator',display_name:'fixture_operator',
         role:'super_admin',role_label:'主管理员',
         permissions:['player_manage','story_manage','server_manage','character_manage'],
         can_edit:true,is_super_admin:true,token_overrides:{},
@@ -148,7 +148,7 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
     const fixture={version:'preview-version',characters:characters.map(c=>({...c,inventory:[],str_attrs:{}})),
       enabled_serials:characters.map(c=>c.serial),reserved:[],summons:{},items:{},fields:{},enums:{},settings:{}};
     let data=structuredClone(fixture),saves=0,fail=false,adminSaves=0;
-    let admins=[{id:'fanmm01',username:'fanmm01',display_name:'fanmm01',role:'super_admin',role_label:'主管理员',permissions:['player_manage','story_manage','server_manage','character_manage'],is_primary:true,created_at:0,stats:{games:0,wins:0,top2:0,pve_clears:0}}];
+    let admins=[{id:'fixture_operator',username:'fixture_operator',display_name:'fixture_operator',role:'super_admin',role_label:'主管理员',permissions:['player_manage','story_manage','server_manage','character_manage'],is_primary:true,created_at:0,stats:{games:0,wins:0,top2:0,pve_clears:0}}];
     let users=[{id:'player1',username:'player1',display_name:'玩家一',role:'user',role_label:'普通用户',permissions:[],is_primary:false,created_at:0,stats:{games:0,wins:0,top2:0,pve_clears:0}}];
     await page.route('**/api/ui/data',route=>route.fulfill({json:data}));
     await page.route('**/api/ui/backups',route=>route.fulfill({json:{backups:[]}}));
@@ -164,9 +164,9 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
         const payload=route.request().postDataJSON();
         const promoted={id:payload.username,username:payload.username,display_name:payload.display_name||payload.username,role:'admin',role_label:'管理员',permissions:payload.permissions,is_primary:false,created_at:0,stats:{games:0,wins:0,top2:0,pve_clears:0}};
         admins=[...admins,promoted];users=users.filter(u=>u.id!==payload.username);
-        return route.fulfill({json:{ok:true,created:false,account:promoted,admins,users,primary_admin:'fanmm01'}});
+        return route.fulfill({json:{ok:true,created:false,account:promoted,admins,users,primary_admin:'fixture_operator'}});
       }
-      return route.fulfill({json:{admins,users,primary_admin:'fanmm01'}});
+      return route.fulfill({json:{admins,users,primary_admin:'fixture_operator'}});
     });
     await page.getByRole('button',{name:'角色管理',exact:true}).click();
     const input=page.locator('.editor-content input[aria-label="名称"]').first();await input.waitFor();

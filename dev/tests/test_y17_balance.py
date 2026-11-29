@@ -185,28 +185,35 @@ class Y17BattleStateTests(unittest.TestCase):
         caster = engine.get_char("blood")
         caster.set_attr("魔力上限", 120)
         caster.set_attr("魔力", 60)
+        rules = engine._y17_rules('blood')
+        rules.update(arcana_base_blood=73, source_cap=333)
+        caster.set_str('_blood_rules', json.dumps(rules))
         initial_blood, initial_mp = engine._get_blood("blood"), caster.get_attr("魔力")
         spell = _spell(engine, 2)
         spell["effects"][0]["可闪避性"] = 0
         spell["effects"][0]["可反击性"] = 0
+        spell["effects"][0]["可格挡性"] = 0
+        spell["effects"][0]["damage_mp_multiplier"] = 7
         engine._set_combat_hp("enemy", 1000)
         cast = engine._execute_spell("blood", "enemy", spell)
         self.assertTrue(be.action_committed(cast))
         chant = engine._y17_chant("blood")
         self.assertIsNotNone(chant)
         self.assertEqual(chant["remainingRounds"], 2)
-        self.assertEqual(engine._get_blood("blood"), initial_blood - 100)
+        self.assertEqual(engine._get_blood("blood"), initial_blood - 73)
         self.assertEqual(caster.get_attr("魔力"), initial_mp - 30)
         continued = engine._execute_spell("blood", "enemy", copy.deepcopy(spell))
         self.assertTrue(continued.endswith("\n"))
         self.assertIn("还需1次主动作", continued)
         self.assertEqual(engine._y17_chant("blood")["remainingRounds"], 1)
         engine._set_combat_hp("enemy", 1000)
-        result = engine._execute_spell("blood", "enemy", _spell(engine, 2))
+        # D100 draws individual decimal digits; 55 is an ordinary success.
+        with patch.object(engine._rng, 'randint', return_value=5):
+            result = engine._execute_spell("blood", "enemy", _spell(engine, 2))
         self.assertIn("伤害", result)
-        self.assertEqual(engine._get_combat_hp("enemy"), 760)
+        self.assertEqual(engine._get_combat_hp("enemy"), 1000 - 30 * 7)
         self.assertEqual(caster.get_attr("魔力"), initial_mp - 30)
-        self.assertEqual(engine._get_blood("blood"), 2900)
+        self.assertEqual(engine._get_blood("blood"), initial_blood - 73 + 333)
         self.assertIsNone(engine._y17_chant("blood"))
 
     def test_failed_arcana_preflight_is_atomic(self):

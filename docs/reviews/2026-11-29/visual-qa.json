@@ -1,0 +1,34 @@
+{
+  "pdf_sha256": "b6c87fcb74301b30043694e8b9f223589ce47b0455d9b929ea5469ff91e13868",
+  "page_count": 18,
+  "inspected_pages": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18
+  ],
+  "inspected_at": "2026-11-29T02:46:08.489947+00:00",
+  "method": "All 18 final 150dpi page PNGs visually inspected after the last PDF rebuild.",
+  "result": "passed",
+  "notes": [
+    "Readable CJK text and table headers",
+    "No clipping or overlapping content",
+    "Page numbers consistent",
+    "Headings kept with following content",
+    "Split tables repeat headers and retain at least two data rows"
+  ]
+}

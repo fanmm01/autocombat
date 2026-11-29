@@ -1,0 +1,80 @@
+
+> autocombat-ui@1.0.0 test
+> node ../scripts/test_frontend.cjs
+
+✔ flight adds eight only to transformed displayed action power (4.9185ms)
+✔ flight affects only transformed attack counts, preserving extra actions and action restrictions (0.6717ms)
+✔ ground characters gain three movement on transformation (0.346ms)
+✔ basic damage resolves explicit and transformed db without mutating source data (0.5307ms)
+✔ all weapon damage variants resolve zero, negative and half db (20.4776ms)
+✔ suffix-only data and serialized weapon maps preserve every damage expression (0.763ms)
+✔ cartridge attacks display their spell damage variants (0.4805ms)
+✔ all 114 articles contain current costs, damage, healing and summon quantities (8.8935ms)
+✔ long-range attack prose does not expose the global override value or a substitute phrase (0.806ms)
+✔ current combat data never rewrites unrelated prose, summon stats, db or resource formulas (452.908ms)
+✔ summon sections keep each template stats and distinguish free attacks from paid spells (0.8446ms)
+✔ definitions and skill panels share current damage and magic reduction wording (7.8074ms)
+✔ zero base costs and composite trigger costs remain distinct (3.4209ms)
+✔ explicit references preserve full dice expressions and unresolved paths (0.3156ms)
+✔ every published reference resolves from complete character data without placeholders (58.2013ms)
+✔ cost edits including zero update every nonformula fee and leave source data unchanged (623.0524ms)
+✔ every referenced damage, healing, shield and summon quantity reacts to data edits (256.3465ms)
+✔ summon, cake, passive, cross-skill and blood references follow edits and skill reordering (50.5349ms)
+✔ missing paths and invalid formatting stay explicit and never execute article text (0.5791ms)
+✔ explicit skill references render cost, range, check and each hit from current data (35.9868ms)
+✔ existing snowman rules become headings and a contiguous eight-level list without losing text (1346.9232ms)
+✔ skill facts distinguish requirements, parameter labels and effects (2.4772ms)
+✔ explicit encyclopedia value references render from the matched character and spell data (2.2814ms)
+✔ mechanic sentences bind only explicitly named effect fields (2.1643ms)
+✔ character profile stats and basic attack dice bind to current character data (1.1036ms)
+✔ domain and status values bind to their named fields (1.0264ms)
+✔ colon attributes and bold Markdown attributes render as tables across blank lines (10.28ms)
+✔ headings and prose separate parameter tables and layer rules remain lists (4.989ms)
+✔ lightweight Markdown handles emphasis, code, lists and quotes while escaping HTML (3.1892ms)
+✔ approved Y9–Y12 prose renders every paragraph and summon section without losing text (131.713ms)
+✔ stage-three approved passives and skill paragraphs render without losing text (64.7107ms)
+✔ all 114 articles bind by name and phase after reordering without mutating data (57.1484ms)
+✔ historical skill identities survive the data-reference migration (4.1244ms)
+✔ same-name phases retain their own effect data and phase-specific prose (2.8939ms)
+✔ unknown characters and missing phases have an explicit missing article (8.2945ms)
+✔ frontend references override legacy prose while timing follows current data (1.6503ms)
+✔ incomplete custom data shows missing configuration without leaking template syntax (1.5692ms)
+✔ self references are excluded by definition ownership independently of viewport and collapse (1.5682ms)
+✔ prose definitions own their heading and body, without swallowing neighboring definitions (0.2787ms)
+✔ local definitions require simultaneous visibility and no complete intervening skill (0.279ms)
+✔ all UI paths resolve, including legacy root and invalid paths (0.4712ms)
+✔ mechanics use the actual eight document sections and all definition targets exist (1.3599ms)
+✔ card definitions preserve full worked rules and shared aliases instead of keyword-only sentences (4.5504ms)
+✔ definition help links resolve aliases to rendered entries and preserve the selected section (1193.4919ms)
+✔ help deep links render exact local traits and skills even outside the default specialist index (816.2286ms)
+✔ specialist index retains named resources and expands local traits without replacing character rules (1.3174ms)
+✔ all skill and trait names resolve inside their character, with both phases preserved (3.4235ms)
+✔ longest complete terms win; Latin abbreviations do not split ordinary words (0.5819ms)
+✔ external definitions link immediately while local terms await viewport measurement (4.4358ms)
+✔ local skills, traits, resources and aliases retain their complete identity before measurement (863.448ms)
+✔ character help is only parallel character links; mechanics have stable section anchors (818.8296ms)
+✔ classicPages excludes autochess and route classifiers separate the two realms (4.7256ms)
+✔ ClassicApp removes autochess sidebar/cards and connects via a single switch button (5.5933ms)
+✔ AutoChessApp has no classic shell or classic routes and exposes only one switch button back (11.0961ms)
+✔ Auto-Chess CSS supports portrait ordering, horizontal board scrolling, tokens, VFX, and small screens (3.2264ms)
+✔ Auto-Chess wiki is completely isolated from main encyclopedia and uses 1.5s hover delay (18.1374ms)
+✔ skill identity is visible and read only, with stable numbering after reordering (30.0374ms)
+✔ new skills wait for backend identity allocation (1.5719ms)
+✔ character serials sort by natural identifier order without mutating the source array (29.824ms)
+ℹ tests 59
+ℹ suites 0
+ℹ pass 59
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 6336.8256
+
+ RUN  v5.1.0 D:/Datastruct/logai/autocombat/frontend
+
+
+ Test Files  4 passed (4)
+      Tests  12 passed (12)
+   Start at  01:21:57
+   Duration  1.19s (transform 45%, worker 39%, import 10%, tests 6%)
+

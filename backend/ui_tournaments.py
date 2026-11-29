@@ -1,3 +1,4 @@
+from team_validation import valid_team
 """Persistent, independent per-format schedules with bounded advancement commands."""
 import copy
 import importlib.util
@@ -105,12 +106,17 @@ class Tournaments:
             bp.add_url_rule('/api/ui' + path, 'tournaments_' + name, getattr(self, name), methods=[method])
 
     def save(self, t):
+        if 'owner' not in t:
+            existing = self.store.get('tournament', t['id'])
+            if not existing or not existing.get('owner'):
+                raise ValueError('赛事缺少所有者')
+            t['owner'] = existing['owner']
         t['revision'] = t.get('revision', 0) + 1
         self.store.put('tournament', t)
 
-    def lookup(self, tid):
+    def lookup(self, tid, write=False):
         t = self.store.get('tournament', tid)
-        if not t or not self.c['session_id']():
+        if not t or not self.c['session_id']() or (write and t.get('owner') != self.c['session_id']()):
             raise NotFound('赛事不存在')
         return t
 
@@ -181,7 +187,7 @@ class Tournaments:
                                    else TEAM_TABLES_2V2 if fmt == '2v2' else TEAM_TABLES_3V3)
         if not data.get('teams'):
             teams = [team for team in teams if all(s in valid for s in team)]
-        if len(teams) < 4 or any(not isinstance(team, list) or not team or len(team) != len(set(team)) or any(s not in valid for s in team) for team in teams):
+        if len(teams) < 4 or any(not valid_team(team, fmt, valid) for team in teams):
             raise BadRequest('赛事至少需要四支有效队伍，请检查预设引用')
         # The legacy default continues supporting small custom tournaments.
         # Explicitly chosen playoff formats require their full qualification field.
@@ -194,10 +200,9 @@ class Tournaments:
             raise BadRequest('种子或赛季状态无效')
         # Pool builders use module RNG; preserve live battle randomness.
         with self.lock, self.management.lock, self.c['ns']['_lock']:
-            state = random.getstate()
-            random.seed(seed)
+            rng = random.Random(seed)
             try:
-                tournament = ab.Tournament(enabled_modes=[fmt], settings=cfg)
+                tournament = ab.Tournament(enabled_modes=[fmt], settings=cfg, rng=rng)
                 if fmt == '1v1':
                     rr = min(cfg['RR_ROUNDS_1V1'], cfg['TARGET_1V1_MATCHES'] // (len(teams)-1))
                     pool = tournament._build_rr_pool(fmt, teams, [cfg['DEFAULT_MAP_SIZE']], fmt, rr)
@@ -208,12 +213,12 @@ class Tournaments:
                     rr = min(rr_limit, cfg['TARGET_TEAM_MATCHES'] // (max(1, len(teams)-1) * len(maps)))
                     pool = tournament._build_rr_pool(fmt, teams, maps, fmt, rr)
                     pool += tournament._allocate_team_bonus_matches(teams, rr, cfg['TARGET_TEAM_MATCHES'], map_count=len(maps))
-                random.shuffle(pool)
-                schedule = [dict(a=p[4], b=p[5], map_size=p[1], seed=random.randrange(2**31)) for p in pool]
+                rng.shuffle(pool)
+                schedule = [dict(a=p[4], b=p[5], map_size=p[1], seed=rng.randrange(2**31)) for p in pool]
                 with settings_scope(cfg):
-                    statuses = season_statuses(sorted(valid), season)
+                    statuses = season_statuses(sorted(valid), season, rng=rng)
             finally:
-                random.setstate(state)
+                pass
             tid = secrets.token_hex(8)
             self.management.snapshot_task(tid)
             t = dict(id=tid, owner=self.c['session_id'](), format=fmt, seed=seed, char_season=statuses,
@@ -228,7 +233,7 @@ class Tournaments:
     def advance(self, tid):
         data = self.c['body']()
         with self.lock:
-            t = self.lookup(tid)
+            t = self.lookup(tid, write=True)
             rid, op = data.get('request_id'), data.get('op')
             if not isinstance(rid, str) or not 1 <= len(rid) <= 100:
                 raise BadRequest('缺少请求 ID')
@@ -498,7 +503,7 @@ class Tournaments:
     def watch(self, tid):
         data = self.c['body']()
         with self.lock, self.c['guard'], self.c['ns']['_lock']:
-            t = self.lookup(tid)
+            t = self.lookup(tid, write=True)
             if (t.get('current') or {}).get('room'):
                 room = self.c['rooms'].get(t['current']['room'])
                 if room:
@@ -513,7 +518,7 @@ class Tournaments:
     def next_game(self, tid):
         data = self.c['body']()
         with self.lock, self.c['guard'], self.c['ns']['_lock']:
-            t = self.lookup(tid)
+            t = self.lookup(tid, write=True)
             room = self.c['room_for'](str(data.get('room', '')))
             if room.get('tournament_id') != tid:
                 raise BadRequest('房间不属于本赛事')

@@ -11,7 +11,7 @@ from story_models import StoryError
 class StoryRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
-        self.store=Store(self.root/'state.db');self.workspaces=Workspaces(self.root/'runtime',self.store)
+        self.store=Store(self.root/'state.db');self.workspaces=Workspaces(self.root/'runtime',self.store,allowed_roots=[self.root/'project'])
     def make(self,files):
         root=self.root/'project';root.mkdir();files={'story.project.json':'{"id":"vm-test"}',**files}
         for path,content in files.items():

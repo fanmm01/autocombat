@@ -1,0 +1,9 @@
+{
+  "legacy_groups": 0,
+  "event_groups": 0,
+  "legacy_variance": null,
+  "event_variance": null,
+  "passed": false,
+  "selected": "legacy",
+  "scope": "Small pilot efficiency gate; distribution contracts are tested separately"
+}

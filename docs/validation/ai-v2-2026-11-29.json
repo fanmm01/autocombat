@@ -1,0 +1,1703 @@
+{
+  "date": "2026-11-29",
+  "timezone": "Asia/Singapore",
+  "status": "completed_initial_validation",
+  "promoted": false,
+  "checks": {
+    "python_full": {
+      "passed": 699,
+      "seconds": 532.868
+    },
+    "final_ai_contract": {
+      "passed": 88,
+      "seconds": 6.53
+    },
+    "node": 59,
+    "vitest": 12,
+    "typecheck": true,
+    "production_build": true,
+    "browser_ai_difficulty": true,
+    "ruff": true,
+    "merged_backend_consistent": true,
+    "calibration_binding": [
+      "engine_sources",
+      "legacy_weights",
+      "gameplay_settings",
+      "combat_policy",
+      "commander_policy",
+      "network_contents",
+      "style",
+      "budgets",
+      "mode",
+      "map"
+    ]
+  },
+  "inference_smoke": {
+    "torch_imported": false,
+    "executed_combat_decisions": 30,
+    "executed_commander_decisions": 2,
+    "torch_json_max_difference": 7.082989361695269e-09
+  },
+  "training": {
+    "classic": {
+      "artifact_directory": ".tmpwork/ai-v2-verified/classic",
+      "device": "cuda",
+      "torch": "2.11.0+cu128",
+      "metadata": {
+        "iteration": 3,
+        "source_fingerprint": "360cc7f970abd005f9bb5168f8c5de8c4b490a7af5f73d4dd14b57a900555148",
+        "seed": 310000,
+        "ruleset": "both",
+        "validation_status": "unvalidated",
+        "engine_fingerprint": "ad894ad11bb979c1c29ab37ba2e515383f3e18d29c097b692f896ae30dbc5acd"
+      },
+      "model_sha256": "5391aee89062807c53909151181488822808df8abdca6418497cd151b46895d8",
+      "iterations": [
+        {
+          "iteration": 1,
+          "phase": "imitation",
+          "episodes": 4,
+          "decisions": 97,
+          "loss": 2.3216134707132974,
+          "mean_reward": -0.5,
+          "truncated": 0,
+          "elapsed_seconds": 43.68425769999885
+        },
+        {
+          "iteration": 2,
+          "phase": "imitation",
+          "episodes": 4,
+          "decisions": 76,
+          "loss": 2.0858654975891113,
+          "mean_reward": -1.0,
+          "truncated": 0,
+          "elapsed_seconds": 119.32283499999903
+        },
+        {
+          "iteration": 3,
+          "phase": "ppo",
+          "episodes": 4,
+          "decisions": 75,
+          "loss": -0.09959117571512859,
+          "mean_reward": 0.0,
+          "truncated": 0,
+          "elapsed_seconds": 127.15536299999985
+        }
+      ],
+      "settings_sha256": "e9008b27abe608d3500c4c3c85abe686a584f7c6f66738abf839364547283ae0",
+      "manifest_sha256": "11cca7e17ca88c88377a8fe1881eaba8df3eb70e808d8fd83102387b83ed5c77"
+    },
+    "autochess": {
+      "artifact_directory": ".tmpwork/ai-v2-verified/autochess",
+      "device": "cuda",
+      "torch": "2.11.0+cu128",
+      "metadata": {
+        "iteration": 3,
+        "source_fingerprint": "360cc7f970abd005f9bb5168f8c5de8c4b490a7af5f73d4dd14b57a900555148",
+        "seed": 310000,
+        "ruleset": "both",
+        "validation_status": "unvalidated",
+        "engine_fingerprint": "ad894ad11bb979c1c29ab37ba2e515383f3e18d29c097b692f896ae30dbc5acd"
+      },
+      "model_sha256": "d6e33f0c7eed7f3238e9ba8bccc7ece5864ad961ca4b8a5aa1d4f542b71ae4d3",
+      "iterations": [
+        {
+          "iteration": 1,
+          "phase": "imitation",
+          "episodes": 4,
+          "decisions": 115,
+          "loss": 2.411613941192627,
+          "mean_reward": 0.5,
+          "truncated": 0,
+          "elapsed_seconds": 106.3131842999992
+        },
+        {
+          "iteration": 2,
+          "phase": "imitation",
+          "episodes": 4,
+          "decisions": 106,
+          "loss": 1.8555301427841187,
+          "mean_reward": 0.0,
+          "truncated": 0,
+          "elapsed_seconds": 218.4539034999998
+        },
+        {
+          "iteration": 3,
+          "phase": "ppo",
+          "episodes": 4,
+          "decisions": 63,
+          "loss": 1.7731988430023193,
+          "mean_reward": -0.5,
+          "truncated": 0,
+          "elapsed_seconds": 223.2683889
+        }
+      ],
+      "settings_sha256": "e9008b27abe608d3500c4c3c85abe686a584f7c6f66738abf839364547283ae0",
+      "manifest_sha256": "545542c700f1bd58c673a7433f313b4fe42903edf366e9450526cc3fe224c60c"
+    },
+    "commander": {
+      "artifact_directory": ".tmpwork/ai-v2-verified/commander",
+      "device": "cuda",
+      "torch": "2.11.0+cu128",
+      "metadata": {
+        "iteration": 2,
+        "source_fingerprint": "360cc7f970abd005f9bb5168f8c5de8c4b490a7af5f73d4dd14b57a900555148",
+        "seed": 310000,
+        "ruleset": "both",
+        "validation_status": "unvalidated",
+        "engine_fingerprint": "ad894ad11bb979c1c29ab37ba2e515383f3e18d29c097b692f896ae30dbc5acd"
+      },
+      "model_sha256": "e7708334ed82a852274a0f9d970daad32f6c6dd3aa879134502887018d8ec34e",
+      "iterations": [
+        {
+          "iteration": 1,
+          "phase": "imitation",
+          "episodes": 2,
+          "decisions": 145,
+          "loss": 2.074052413304647,
+          "mean_reward": 0.5,
+          "truncated": 0,
+          "elapsed_seconds": 231.35201719999895
+        },
+        {
+          "iteration": 2,
+          "phase": "ppo",
+          "episodes": 2,
+          "decisions": 130,
+          "loss": 0.20367270211378732,
+          "mean_reward": 0.0,
+          "truncated": 0,
+          "elapsed_seconds": 353.0584396999984
+        }
+      ],
+      "settings_sha256": "e9008b27abe608d3500c4c3c85abe686a584f7c6f66738abf839364547283ae0",
+      "manifest_sha256": "4d8cd94cb5c5761347910f4fc0eedb40c6ab3cd1ca986f1f29d959e17be005b0"
+    }
+  },
+  "combat": {
+    "classic-current": {
+      "artifact_directory": ".tmpwork/ai-v2-verified/classic-current",
+      "engine_fingerprint": "e60440c7a96fc004f40e30de2517d6b6c39123e1e2ceae46d48648951cc9e5a6",
+      "args": {
+        "kind": "combat",
+        "domain": "classic",
+        "candidate": "heuristic-v2",
+        "baseline": "legacy",
+        "model_path": "",
+        "baseline_model_path": "",
+        "strengths": "0,25,50,75,100",
+        "reference_strength": 60,
+        "commander_candidate": "planner-v2",
+        "commander_reference": "planner-v2",
+        "mode": "ranked",
+        "ruleset": "both",
+        "blocks": 27,
+        "workers": 2,
+        "search_ms": 20,
+        "search_nodes": 0,
+        "seed": 910000
+      },
+      "elapsed_seconds": 84.22523959999853,
+      "report": {
+        "standard": {
+          "kind": "combat",
+          "score": {
+            "mean": 0.6111111111111112,
+            "low": 0.05338484530781096,
+            "high": 1.0,
+            "independent_blocks": 27
+          },
+          "incomplete_blocks": 0,
+          "truncated_matches": 0,
+          "timeout_matches": 1,
+          "without_timeout": {
+            "mean": 0.5961538461538461,
+            "low": 0.02255617767377105,
+            "high": 1.0,
+            "independent_blocks": 26
+          },
+          "decision_ms": {
+            "p50": 31.294600001274375,
+            "p95": 105.91399999975692
+          },
+          "rejections": 0,
+          "legal_action_rate": 1.0,
+          "promotion_passed": false,
+          "strata": {
+            "size": {
+              "1": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.6666666666666666,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.6666666666666666,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 17.074999999749707,
+                  "p95": 46.97649999980058
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "2": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.5555555555555556,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.5555555555555556,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 28.587700000571203,
+                  "p95": 77.10570000017469
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "3": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.6111111111111112,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 1,
+                "without_timeout": {
+                  "mean": 0.5625,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 8
+                },
+                "decision_ms": {
+                  "p50": 38.58630000104313,
+                  "p95": 133.18080000135524
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              }
+            },
+            "preset": {
+              "classic_open": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.6111111111111112,
+                  "low": 0.05338484530781096,
+                  "high": 1.0,
+                  "independent_blocks": 27
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 1,
+                "without_timeout": {
+                  "mean": 0.5961538461538461,
+                  "low": 0.02255617767377105,
+                  "high": 1.0,
+                  "independent_blocks": 26
+                },
+                "decision_ms": {
+                  "p50": 31.294600001274375,
+                  "p95": 105.91399999975692
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              }
+            },
+            "stars": {
+              "1": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.6111111111111112,
+                  "low": 0.05338484530781096,
+                  "high": 1.0,
+                  "independent_blocks": 27
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 1,
+                "without_timeout": {
+                  "mean": 0.5961538461538461,
+                  "low": 0.02255617767377105,
+                  "high": 1.0,
+                  "independent_blocks": 26
+                },
+                "decision_ms": {
+                  "p50": 31.294600001274375,
+                  "p95": 105.91399999975692
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              }
+            }
+          },
+          "covered_strata": 3
+        }
+      },
+      "raw_report_sha256": "dad6841cbaad10598fdb5c3d1182a36194119b003800d6034807fef2621634a3",
+      "settings_sha256": "e9008b27abe608d3500c4c3c85abe686a584f7c6f66738abf839364547283ae0",
+      "manifest_sha256": "83de4cb0fa09bbc99b16035f2807ee87743d1395036fde89b4eb01ccb74928b4"
+    },
+    "combat-current": {
+      "artifact_directory": ".tmpwork/ai-v2-verified/combat-current",
+      "engine_fingerprint": "e60440c7a96fc004f40e30de2517d6b6c39123e1e2ceae46d48648951cc9e5a6",
+      "args": {
+        "kind": "combat",
+        "domain": "autochess",
+        "candidate": "heuristic-v2",
+        "baseline": "legacy",
+        "model_path": "",
+        "baseline_model_path": "",
+        "strengths": "0,25,50,75,100",
+        "reference_strength": 60,
+        "commander_candidate": "planner-v2",
+        "commander_reference": "planner-v2",
+        "mode": "ranked",
+        "ruleset": "both",
+        "blocks": 27,
+        "workers": 3,
+        "search_ms": 20,
+        "search_nodes": 0,
+        "seed": 910000
+      },
+      "elapsed_seconds": 132.5336961999983,
+      "report": {
+        "standard": {
+          "kind": "combat",
+          "score": {
+            "mean": 0.48148148148148145,
+            "low": 0.0,
+            "high": 1.0,
+            "independent_blocks": 27
+          },
+          "incomplete_blocks": 0,
+          "truncated_matches": 0,
+          "timeout_matches": 0,
+          "without_timeout": {
+            "mean": 0.48148148148148145,
+            "low": 0.0,
+            "high": 1.0,
+            "independent_blocks": 27
+          },
+          "decision_ms": {
+            "p50": 14.016300000548654,
+            "p95": 59.94300000020303
+          },
+          "rejections": 0,
+          "legal_action_rate": 1.0,
+          "promotion_passed": false,
+          "strata": {
+            "size": {
+              "2": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.3333333333333333,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.3333333333333333,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 8.06304999969143,
+                  "p95": 34.52780000043276
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "3": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.5,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.5,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 10.961399999359855,
+                  "p95": 46.503499999744236
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "5": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.6111111111111112,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.6111111111111112,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 17.059200001313002,
+                  "p95": 64.11509999998088
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.3888888888888889,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.3888888888888889,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 16.693800000211922,
+                  "p95": 72.6965999983804
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "autochess_compact": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.5555555555555556,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.5555555555555556,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 13.93850000022212,
+                  "p95": 55.08999999983644
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "autochess_standard": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.5,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.5,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 11.325000001306762,
+                  "p95": 44.78500000004715
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              }
+            },
+            "stars": {
+              "1": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.5555555555555556,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.5555555555555556,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 12.446300000192423,
+                  "p95": 55.538200000228244
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "2": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.4444444444444444,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.4444444444444444,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 13.243850000435486,
+                  "p95": 46.61110000051849
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "3": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.4444444444444444,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.4444444444444444,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 15.394200000628189,
+                  "p95": 67.72669999918435
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              }
+            }
+          },
+          "covered_strata": 27
+        },
+        "half_hs": {
+          "kind": "combat",
+          "score": {
+            "mean": 0.6481481481481481,
+            "low": 0.08152541719967776,
+            "high": 1.0,
+            "independent_blocks": 27
+          },
+          "incomplete_blocks": 0,
+          "truncated_matches": 0,
+          "timeout_matches": 0,
+          "without_timeout": {
+            "mean": 0.6481481481481481,
+            "low": 0.08152541719967776,
+            "high": 1.0,
+            "independent_blocks": 27
+          },
+          "decision_ms": {
+            "p50": 15.514699998675496,
+            "p95": 71.75219999953697
+          },
+          "rejections": 0,
+          "legal_action_rate": 1.0,
+          "promotion_passed": false,
+          "strata": {
+            "size": {
+              "2": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.5555555555555556,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.5555555555555556,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 8.091899999271845,
+                  "p95": 47.1164000009594
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "3": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.6666666666666666,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.6666666666666666,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 11.812999999165186,
+                  "p95": 47.0694999985426
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "5": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.7222222222222222,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.7222222222222222,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 20.73279999967781,
+                  "p95": 82.31809999961115
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.6666666666666666,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.6666666666666666,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 18.140700000003562,
+                  "p95": 87.34200000071723
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "autochess_compact": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.7777777777777778,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.7777777777777778,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 11.703300000590389,
+                  "p95": 46.2294999997539
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "autochess_standard": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.5,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.5,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 17.409650000445254,
+                  "p95": 70.97219999923254
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              }
+            },
+            "stars": {
+              "1": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.5,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.5,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 19.70400000027439,
+                  "p95": 94.61929999997665
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "2": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.7777777777777778,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.7777777777777778,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 17.419499999959953,
+                  "p95": 78.96189999883063
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              },
+              "3": {
+                "kind": "combat",
+                "score": {
+                  "mean": 0.6666666666666666,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "without_timeout": {
+                  "mean": 0.6666666666666666,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 9
+                },
+                "decision_ms": {
+                  "p50": 13.380399999732617,
+                  "p95": 54.117899999255314
+                },
+                "rejections": 0,
+                "legal_action_rate": 1.0,
+                "promotion_passed": false
+              }
+            }
+          },
+          "covered_strata": 27
+        }
+      },
+      "raw_report_sha256": "49a407f23ccc86b7f85a0c9aa917f64d873818dd85ce53126f7b418f69fbc31a",
+      "settings_sha256": "e9008b27abe608d3500c4c3c85abe686a584f7c6f66738abf839364547283ae0",
+      "manifest_sha256": "cce8c4d0d09426ff6c6dcb5bdb2b7917702b676310f0a5bf55df24171f0dbd54"
+    }
+  },
+  "interval_method": {
+    "name": "two-sided empirical Bernstein",
+    "alpha": 0.05,
+    "tail_alpha": 0.025,
+    "source": "https://arxiv.org/abs/0907.3740",
+    "theorem": 11,
+    "note": "Recomputed from saved blocks; immutable raw reports used a one-sided tail allocation."
+  },
+  "snapshot_note": "Experiments predate final calibration guards. Models and calibration are unpromoted and bound to their recorded source snapshots.",
+  "commander": {
+    "artifact_directory": ".tmpwork/ai-v2-verified/commander-eval",
+    "raw_report_sha256": "d3d41d96ad08908904b918bf8f786e90a49d0152c2dd5a73aa816f2da0833d1a",
+    "manifest_sha256": "5cbfeb449bf5eefb6b38b451d26ac477aefd32410e6e31d6aadb6ccdb0f1d7d8",
+    "settings_sha256": "e9008b27abe608d3500c4c3c85abe686a584f7c6f66738abf839364547283ae0",
+    "engine_fingerprint": "ad894ad11bb979c1c29ab37ba2e515383f3e18d29c097b692f896ae30dbc5acd",
+    "args": {
+      "kind": "commander",
+      "domain": "autochess",
+      "candidate": "heuristic-v2",
+      "baseline": "legacy",
+      "model_path": "",
+      "baseline_model_path": "",
+      "strengths": "0,100",
+      "reference_strength": 60,
+      "mode": "ranked",
+      "ruleset": "both",
+      "blocks": 1,
+      "workers": 3,
+      "search_ms": 20,
+      "search_nodes": 0,
+      "seed": 910000
+    },
+    "elapsed_seconds": 1904.3613212,
+    "complete_table_games": 32,
+    "raw_block_sha256": {
+      "block-00000.json": "3d4d0db56d9b01418c9dadc0fa2c52ef2145527d4ef6234929d413a70ca58f85",
+      "block-00001.json": "fe675f0acb6565c7144598596333d4bef0b1282c0abcaf590959a9e06b1b02a5",
+      "block-00002.json": "d6e89858a6fe5a4f76b3cda23f132585f3e0e50d6a9d513ee2b188902d5bd5eb",
+      "block-00003.json": "945582345c81fc30b52df8759b7638a563663901139f3f88452b1f809c372632"
+    },
+    "report": {
+      "standard": {
+        "curves": {
+          "0": {
+            "kind": "commander",
+            "score": {
+              "mean": 0.4642857142857143,
+              "low": 0.0,
+              "high": 1.0,
+              "independent_blocks": 1
+            },
+            "incomplete_blocks": 0,
+            "truncated_matches": 0,
+            "timeout_matches": 0,
+            "mean_placement": 4.75,
+            "top_four_rate": 0.5,
+            "top_half_rate": 0.5,
+            "first_rate": 0.25
+          },
+          "100": {
+            "kind": "commander",
+            "score": {
+              "mean": 0.4821428571428571,
+              "low": 0.0,
+              "high": 1.0,
+              "independent_blocks": 1
+            },
+            "incomplete_blocks": 0,
+            "truncated_matches": 0,
+            "timeout_matches": 0,
+            "mean_placement": 4.625,
+            "top_four_rate": 0.625,
+            "top_half_rate": 0.625,
+            "first_rate": 0
+          }
+        },
+        "adjacent": [
+          {
+            "lower": 0,
+            "upper": 100,
+            "difference": {
+              "mean": 0.017857142857142794,
+              "low": -1,
+              "high": 1,
+              "independent_blocks": 1
+            }
+          }
+        ],
+        "calibration_status": "unvalidated",
+        "relative_ratings": {
+          "candidate-0": 1467.5035631266564,
+          "candidate-100": 1528.8675467240128,
+          "reference-1": 1485.5311186358979,
+          "reference-2": 1514.1244905885133,
+          "reference-3": 1561.134033569025,
+          "reference-4": 1509.4227744048865,
+          "reference-5": 1468.6207541717142,
+          "reference-6": 1472.785685114801,
+          "reference-7": 1492.0100336644932
+        }
+      },
+      "half_hs": {
+        "curves": {
+          "0": {
+            "kind": "commander",
+            "score": {
+              "mean": 0.5714285714285714,
+              "low": 0.0,
+              "high": 1.0,
+              "independent_blocks": 1
+            },
+            "incomplete_blocks": 0,
+            "truncated_matches": 0,
+            "timeout_matches": 0,
+            "mean_placement": 4,
+            "top_four_rate": 0.625,
+            "top_half_rate": 0.625,
+            "first_rate": 0
+          },
+          "100": {
+            "kind": "commander",
+            "score": {
+              "mean": 0.625,
+              "low": 0.0,
+              "high": 1.0,
+              "independent_blocks": 1
+            },
+            "incomplete_blocks": 0,
+            "truncated_matches": 0,
+            "timeout_matches": 0,
+            "mean_placement": 3.625,
+            "top_four_rate": 0.625,
+            "top_half_rate": 0.625,
+            "first_rate": 0.25
+          }
+        },
+        "adjacent": [
+          {
+            "lower": 0,
+            "upper": 100,
+            "difference": {
+              "mean": 0.0535714285714286,
+              "low": -1,
+              "high": 1,
+              "independent_blocks": 1
+            }
+          }
+        ],
+        "calibration_status": "unvalidated",
+        "relative_ratings": {
+          "candidate-0": 1536.710043367503,
+          "candidate-100": 1555.0004726111986,
+          "reference-1": 1496.1124910129195,
+          "reference-2": 1517.1767722775483,
+          "reference-3": 1528.7517091337177,
+          "reference-4": 1522.481609911091,
+          "reference-5": 1455.6147684425132,
+          "reference-6": 1472.6888090375683,
+          "reference-7": 1415.4633242059408
+        }
+      }
+    },
+    "calibration_installed": false
+  },
+  "followup": {
+    "checks": {
+      "targeted_python_passed": 191,
+      "ruff": true,
+      "merged_backend_consistent": true,
+      "resume_existing_blocks": 6,
+      "resume_missing_blocks_recomputed": 1,
+      "resume_mismatched_seed_rejected": true
+    },
+    "navigation_parity": {
+      "cases": 4500,
+      "identical_results_and_order": true,
+      "seconds_before": 5.907,
+      "seconds_after": 1.978
+    },
+    "planner_parity": {
+      "cases": 140,
+      "identical_ranked_decisions": true,
+      "observations_unchanged": true,
+      "seconds_before": 2.678,
+      "seconds_after": 2.374
+    },
+    "exploratory_before_dice_fix": {
+      "development_seed_combat_score": {
+        "standard": [
+          0.48148148148148145,
+          0.5740740740740741
+        ],
+        "half_hs": [
+          0.6481481481481481,
+          0.6851851851851852
+        ]
+      },
+      "holdout_seed_combat_score": {
+        "standard": [
+          0.5,
+          0.5185185185185185
+        ],
+        "half_hs": [
+          0.5925925925925926,
+          0.6111111111111112
+        ]
+      },
+      "note": "Battle estimates of annotated dice occasionally consumed unseeded randomness in these frozen versions."
+    },
+    "completed_reports": {
+      "combat-deterministic": {
+        "artifact_directory": ".tmpwork/ai-v2-verified/combat-deterministic",
+        "engine_fingerprint": "d9564a5f756771d193795e62370b4f93100f3140e4dbf9470672971b6f9b3de0",
+        "report_sha256": "5725127b44df03a339062d44adfb890f989f5cdb14007f112962d9b02c0d66e1",
+        "args": {
+          "kind": "combat",
+          "domain": "autochess",
+          "candidate": "heuristic-v2",
+          "baseline": "legacy",
+          "model_path": "",
+          "baseline_model_path": "",
+          "strengths": "0,25,50,75,100",
+          "reference_strength": 60,
+          "commander_candidate": "planner-v2",
+          "commander_reference": "planner-v2",
+          "mode": "ranked",
+          "ruleset": "both",
+          "blocks": 54,
+          "workers": 5,
+          "search_ms": 20,
+          "search_nodes": 0,
+          "seed": 930000
+        },
+        "elapsed_seconds": 61.9383854000007,
+        "report": {
+          "standard": {
+            "kind": "combat",
+            "score": {
+              "mean": 0.5185185185185185,
+              "low": 0.20845282946070504,
+              "high": 0.8285842075763319,
+              "independent_blocks": 54
+            },
+            "incomplete_blocks": 0,
+            "truncated_matches": 0,
+            "timeout_matches": 0,
+            "without_timeout": {
+              "mean": 0.5185185185185185,
+              "low": 0.20845282946070504,
+              "high": 0.8285842075763319,
+              "independent_blocks": 54
+            },
+            "decision_ms": {
+              "p50": 7.060750000164262,
+              "p95": 28.219699999681325
+            },
+            "rejections": 0,
+            "legal_action_rate": 1.0,
+            "promotion_passed": false,
+            "covered_strata": 27
+          },
+          "half_hs": {
+            "kind": "combat",
+            "score": {
+              "mean": 0.49074074074074076,
+              "low": 0.17727534506320558,
+              "high": 0.804206136418276,
+              "independent_blocks": 54
+            },
+            "incomplete_blocks": 0,
+            "truncated_matches": 0,
+            "timeout_matches": 0,
+            "without_timeout": {
+              "mean": 0.49074074074074076,
+              "low": 0.17727534506320558,
+              "high": 0.804206136418276,
+              "independent_blocks": 54
+            },
+            "decision_ms": {
+              "p50": 7.438900000124704,
+              "p95": 28.71690000029048
+            },
+            "rejections": 0,
+            "legal_action_rate": 1.0,
+            "promotion_passed": false,
+            "covered_strata": 27
+          }
+        }
+      },
+      "commander-followup": {
+        "artifact_directory": ".tmpwork/ai-v2-verified/commander-followup",
+        "engine_fingerprint": "bd06acf9552c0f59af708018e9fdc2161d686c232ec6d78675d25328bdbcb1da",
+        "report_sha256": "0e269466f4b4c8595f57e211820053ac5651207aa7a1bd3ae05ed4073bc2f5a4",
+        "args": {
+          "kind": "commander",
+          "domain": "autochess",
+          "candidate": "heuristic-v2",
+          "baseline": "legacy",
+          "model_path": "",
+          "baseline_model_path": "",
+          "strengths": "0,100",
+          "reference_strength": 60,
+          "commander_candidate": "planner-v2",
+          "commander_reference": "planner-v2",
+          "mode": "ranked",
+          "ruleset": "both",
+          "blocks": 2,
+          "workers": 10,
+          "search_ms": 20,
+          "search_nodes": 0,
+          "seed": 910000
+        },
+        "elapsed_seconds": 705.5120868999984,
+        "report": {
+          "standard": {
+            "curves": {
+              "0": {
+                "kind": "commander",
+                "score": {
+                  "mean": 0.49107142857142855,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 2
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "mean_placement": 4.5625,
+                "top_four_rate": 0.5,
+                "top_half_rate": 0.5,
+                "first_rate": 0.125
+              },
+              "100": {
+                "kind": "commander",
+                "score": {
+                  "mean": 0.5803571428571428,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 2
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "mean_placement": 3.9375,
+                "top_four_rate": 0.6875,
+                "top_half_rate": 0.6875,
+                "first_rate": 0.1875
+              }
+            },
+            "adjacent": [
+              {
+                "lower": 0,
+                "upper": 100,
+                "difference": {
+                  "mean": 0.08928571428571427,
+                  "low": -1,
+                  "high": 1,
+                  "independent_blocks": 2
+                }
+              }
+            ],
+            "calibration_status": "unvalidated",
+            "relative_ratings": {
+              "candidate-0": 1495.3383481191581,
+              "candidate-100": 1544.2687713076934,
+              "reference-1": 1502.9544632806947,
+              "reference-2": 1510.446241043464,
+              "reference-3": 1533.4142191979324,
+              "reference-4": 1475.868600002305,
+              "reference-5": 1475.6543398596855,
+              "reference-6": 1460.7703281735864,
+              "reference-7": 1501.2846890154806
+            }
+          },
+          "half_hs": {
+            "curves": {
+              "0": {
+                "kind": "commander",
+                "score": {
+                  "mean": 0.2767857142857143,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 2
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "mean_placement": 6.0625,
+                "top_four_rate": 0.1875,
+                "top_half_rate": 0.1875,
+                "first_rate": 0
+              },
+              "100": {
+                "kind": "commander",
+                "score": {
+                  "mean": 0.625,
+                  "low": 0.0,
+                  "high": 1.0,
+                  "independent_blocks": 2
+                },
+                "incomplete_blocks": 0,
+                "truncated_matches": 0,
+                "timeout_matches": 0,
+                "mean_placement": 3.625,
+                "top_four_rate": 0.75,
+                "top_half_rate": 0.75,
+                "first_rate": 0.125
+              }
+            },
+            "adjacent": [
+              {
+                "lower": 0,
+                "upper": 100,
+                "difference": {
+                  "mean": 0.3482142857142857,
+                  "low": -1,
+                  "high": 1,
+                  "independent_blocks": 2
+                }
+              }
+            ],
+            "calibration_status": "unvalidated",
+            "relative_ratings": {
+              "candidate-0": 1375.3625176242324,
+              "candidate-100": 1605.6767268275194,
+              "reference-1": 1525.2433488666813,
+              "reference-2": 1521.8926996934927,
+              "reference-3": 1533.5849935738308,
+              "reference-4": 1516.3823003134196,
+              "reference-5": 1452.4355476479914,
+              "reference-6": 1467.4545849204485,
+              "reference-7": 1501.9672805323837
+            }
+          }
+        }
+      }
+    },
+    "offline_budget_repair": {
+      "max_batches": 40,
+      "steps_per_batch": 260,
+      "truncation_is_not_settlement": true,
+      "owned_pool_fail_fast": true,
+      "focused_checks": [
+        94,
+        47
+      ],
+      "new_run": ".tmpwork/ai-v2-verified/commander-bounded",
+      "status": "completed_unvalidated",
+      "elapsed_seconds": 1784.0590429000003,
+      "report": {
+        "standard": {
+          "curves": {
+            "0": {
+              "kind": "commander",
+              "score": {
+                "mean": 0.4464285714285714,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 2
+              },
+              "incomplete_blocks": 0,
+              "truncated_matches": 0,
+              "timeout_matches": 0,
+              "mean_placement": 4.875,
+              "top_four_rate": 0.5,
+              "top_half_rate": 0.5,
+              "first_rate": 0,
+              "mean_survived_rounds": 13.25,
+              "decisions": {
+                "buy": 479,
+                "lock": 108,
+                "reroll": 116,
+                "sell": 295,
+                "xp": 186,
+                "end": 104
+              },
+              "mean_decision_regret": 2.333728871575077
+            },
+            "50": {
+              "kind": "commander",
+              "score": {
+                "mean": 0.3125,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 2
+              },
+              "incomplete_blocks": 0,
+              "truncated_matches": 0,
+              "timeout_matches": 0,
+              "mean_placement": 5.8125,
+              "top_four_rate": 0.1875,
+              "top_half_rate": 0.1875,
+              "first_rate": 0,
+              "mean_survived_rounds": 12.125,
+              "decisions": {
+                "buy": 471,
+                "reroll": 151,
+                "lock": 68,
+                "sell": 288,
+                "end": 126,
+                "xp": 163
+              },
+              "mean_decision_regret": 0.499049103929513
+            },
+            "100": {
+              "kind": "commander",
+              "score": {
+                "mean": 0.4821428571428571,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 2
+              },
+              "incomplete_blocks": 0,
+              "truncated_matches": 0,
+              "timeout_matches": 0,
+              "mean_placement": 4.625,
+              "top_four_rate": 0.4375,
+              "top_half_rate": 0.4375,
+              "first_rate": 0.125,
+              "mean_survived_rounds": 13.3125,
+              "decisions": {
+                "buy": 479,
+                "sell": 255,
+                "xp": 162,
+                "end": 205,
+                "reroll": 156,
+                "lock": 8
+              },
+              "mean_decision_regret": 0.0
+            }
+          },
+          "adjacent": [
+            {
+              "lower": 0,
+              "upper": 50,
+              "difference": {
+                "mean": -0.13392857142857142,
+                "low": -1,
+                "high": 1,
+                "independent_blocks": 2
+              }
+            },
+            {
+              "lower": 50,
+              "upper": 100,
+              "difference": {
+                "mean": 0.16964285714285715,
+                "low": -1,
+                "high": 1,
+                "independent_blocks": 2
+              }
+            }
+          ],
+          "calibration_status": "unvalidated",
+          "relative_ratings": {
+            "candidate-0": 1461.9844939522327,
+            "candidate-100": 1513.7949364961141,
+            "candidate-50": 1446.0449842793214,
+            "reference-1": 1508.5771732879875,
+            "reference-2": 1549.7374188312563,
+            "reference-3": 1497.463678093394,
+            "reference-4": 1473.5530304511578,
+            "reference-5": 1498.4548785006934,
+            "reference-6": 1560.1230737729136,
+            "reference-7": 1490.266332334929
+          }
+        },
+        "half_hs": {
+          "curves": {
+            "0": {
+              "kind": "commander",
+              "score": {
+                "mean": 0.4553571428571428,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 2
+              },
+              "incomplete_blocks": 0,
+              "truncated_matches": 0,
+              "timeout_matches": 0,
+              "mean_placement": 4.8125,
+              "top_four_rate": 0.3125,
+              "top_half_rate": 0.3125,
+              "first_rate": 0.125,
+              "mean_survived_rounds": 12.8125,
+              "decisions": {
+                "buy": 499,
+                "reroll": 154,
+                "lock": 99,
+                "end": 106,
+                "sell": 262,
+                "xp": 177
+              },
+              "mean_decision_regret": 2.1984631855845325
+            },
+            "50": {
+              "kind": "commander",
+              "score": {
+                "mean": 0.33928571428571425,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 1
+              },
+              "incomplete_blocks": 1,
+              "truncated_matches": 1,
+              "timeout_matches": 0,
+              "mean_placement": 5.4,
+              "top_four_rate": 0.4,
+              "top_half_rate": 0.4,
+              "first_rate": 0,
+              "mean_survived_rounds": 12.8,
+              "decisions": {
+                "buy": 477,
+                "xp": 151,
+                "end": 135,
+                "sell": 234,
+                "reroll": 185,
+                "lock": 57
+              },
+              "mean_decision_regret": 0.3538294864638235
+            },
+            "100": {
+              "kind": "commander",
+              "score": {
+                "mean": 0.45535714285714285,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 2
+              },
+              "incomplete_blocks": 0,
+              "truncated_matches": 0,
+              "timeout_matches": 0,
+              "mean_placement": 4.8125,
+              "top_four_rate": 0.5,
+              "top_half_rate": 0.5,
+              "first_rate": 0.0625,
+              "mean_survived_rounds": 12.6875,
+              "decisions": {
+                "buy": 433,
+                "xp": 148,
+                "end": 191,
+                "sell": 168,
+                "reroll": 188,
+                "lock": 12
+              },
+              "mean_decision_regret": 0.0
+            }
+          },
+          "adjacent": [
+            {
+              "lower": 0,
+              "upper": 50,
+              "difference": {
+                "mean": -0.0535714285714286,
+                "low": -1,
+                "high": 1,
+                "independent_blocks": 1
+              }
+            },
+            {
+              "lower": 50,
+              "upper": 100,
+              "difference": {
+                "mean": 0.12500000000000006,
+                "low": -1,
+                "high": 1,
+                "independent_blocks": 1
+              }
+            }
+          ],
+          "calibration_status": "unvalidated",
+          "relative_ratings": {
+            "candidate-0": 1510.5286639391802,
+            "candidate-100": 1475.9855790469944,
+            "candidate-50": 1436.5139973789865,
+            "reference-1": 1470.63081761251,
+            "reference-2": 1519.2880412226498,
+            "reference-3": 1521.3250299781616,
+            "reference-4": 1542.711429140737,
+            "reference-5": 1524.675200841086,
+            "reference-6": 1455.349823810488,
+            "reference-7": 1542.9914170292066
+          }
+        }
+      },
+      "source_manifest": {
+        "method": "paired-ai-v2",
+        "version": "decision-v2",
+        "split": "test",
+        "args": {
+          "kind": "commander",
+          "domain": "autochess",
+          "candidate": "heuristic-v2",
+          "baseline": "legacy",
+          "model_path": "",
+          "baseline_model_path": "",
+          "strengths": "0,50,100",
+          "reference_strength": 60,
+          "commander_candidate": "planner-v2",
+          "commander_reference": "planner-v2",
+          "mode": "ranked",
+          "ruleset": "both",
+          "blocks": 2,
+          "workers": 8,
+          "search_ms": 20,
+          "search_nodes": 0,
+          "seed": 930000,
+          "output": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-v2-verified\\commander-bounded"
+        },
+        "sources": {
+          "backend\\account_policy.py": "c3a92a33f5df3891e523704aff65f689fa7c4e5485ff94847de8f9a995d0f1c0",
+          "backend\\ai_battle.py": "743a5cccc9a12d5473806a42ec581661adef9209379349db1bc1fbd8ef022c51",
+          "backend\\ai_combat.py": "cf67ba5ffbbfc334bbddd14c6354031a2e82f726996c33a49b56fe4f9204edcf",
+          "backend\\ai_environment.py": "63df372dfc731ad22faafecf3eafb29dd6a0bb8dc0a09ba3bfa06c3d5f266e2f",
+          "backend\\ai_model.py": "bb8161ba695ae32e9c84617325ee254bf1a913d134113d19d8a060d4cdc607eb",
+          "backend\\ai_policy.py": "7de145e9952ac83581ff7b5a5c40bee331186dfbc69af979d066f0444d656ca7",
+          "backend\\ai_reactions.py": "f4d4f1568986fb533cba990c24d4c52c31131247a36593579c4ff360b532d8bf",
+          "backend\\ai_snapshot.py": "337162522cfe988b97e7753b3012b7d90ec881727cf3db487a508d52c2ff5f63",
+          "backend\\ai_tactics.py": "a5c10a2d628fb680161a608ff58813c0dd548b01f82a941abc34765e6f75859e",
+          "backend\\ai_trainer.py": "78d327402e794053c6b93ade2d4bcc70cc1fd447c4757ba6594e4e261b6bb652",
+          "backend\\ai_trainer_pvp.py": "8cb3fe38cbdd941a6e8c42e9d982b66d6ee0209675704c7e4fd9a0194ee56b7a",
+          "backend\\arena_presets.py": "0749ce231a1bde1a0f0ee9a686f482dc75dc4afa3194b1b5b4dd8bebd38260a0",
+          "backend\\autochess_ai.py": "1e71eef9753b225ef4ebc2796458a3f285cbf21cc6db9c601d242ab47bf18285",
+          "backend\\autochess_auth.py": "90394d5c34e25badbacbbb5ec5b847096ed56a69b6f9bf48626fc51f881b0b73",
+          "backend\\autochess_catalog.py": "75ac19abc90c3d470292ed97674319002477d646cb770a4aa8973b553fb9cc41",
+          "backend\\autochess_lore.py": "a943fb4446b84b5b13cacf79925721308d70422307c6a4139aba877f01c0e66e",
+          "backend\\autochess_match.py": "e2eeec673230309e0cc6063b3f602244501bbf35307395857ce01de861412b97",
+          "backend\\autochess_ranked.py": "9f5f94879a4637658d6f245d0070fd2ecfb8dc3fda9be8a34966c059eb55f63f",
+          "backend\\autochess_trainer.py": "36a52b574bc35b4a0dd3af7d1ed1fe7a442fff450d2ef31ebfa83ef3ad5b02ea",
+          "backend\\battle_engine.py": "169ad86e927f888ff0a8f2263307637ca9fda859ceeb6983c56e516b225f282c",
+          "backend\\battle_http_server.py": "44914ecc8ab9e34b552b0d3f1d18957d2ca37da2857db2df8d9bc20b5fde4107",
+          "backend\\character_encyclopedia.py": "003dc7d245429d473fc98d96fad2355e356d6d4f9fb2a8e44698e79eab327e83",
+          "backend\\characters_data.py": "12025e052c5f0e1824b52c4a3d9b236b1de761db02650516ce9ae74985b6dbff",
+          "backend\\characters_data_pvp.py": "7ce238b01cf7be5b8093ecbeff5ed6bb88aaaa138c91373c0540b290fbaeb7e8",
+          "backend\\combat_defaults.py": "3a506efcff69b7e9f0c4473c4d378bb63f38919f88d9a37e3586e6cf89baadcd",
+          "backend\\combat_settings.py": "14ae97b5038b10f03eaa939a1247024db671ecb0b826ea4ecd381007508627e1",
+          "backend\\command_context.py": "461237495752ab86b856275cf144f2c879ec66a79fe09f1d69583319a816144f",
+          "backend\\commander_planner.py": "ceffc089bd10604016fab3be0b03e212786e16cb86f3bfdb600c1f3bd802c231",
+          "backend\\grid_nav.py": "43f536af16ad20b697e72c5469e56655960e73c498586d7886616c6954be4ce3",
+          "backend\\legacy_api.py": "b7781ba93a7eb990c058a9f5499dcf1a3ee7a90c09fac9106ba71b483aaaa681",
+          "backend\\project_paths.py": "e0671ccde98f5471f81e8a8cfa63b1826791e9e62cbee4b30f435b7773e39f11",
+          "backend\\rng_state.py": "ad560639bf9eec1ea15b2b588a26a83a954a56b45f497a9032539532d52c073e",
+          "backend\\sim.py": "43dd28c848362a689ba8ea3e064987527e18fa73bffe9dfb15f08d1b3725e9f3",
+          "backend\\sim_parallel.py": "dcf74062b0ee681215a04870085254e0b55a8e5e7f15ab01f578cfc779a5516a",
+          "backend\\skill_identity.py": "5a8df8f3cbba1d26251e66cf960d4ed40cc1a180a58e91095e034b8f2f9bae79",
+          "backend\\story_battle.py": "df29612a4415fd13ab43edb9b64812ef22a0c54794c3de7cb6021743fffd9682",
+          "backend\\story_expression.py": "bf8c841423551488df2c5ef8bbe3f2cfb95f361f5f7dc17f6db8084b021aa51c",
+          "backend\\story_flow.py": "55cc42559864202a25f2d55b181fe12b7a2e8944806173f6da036ba6665f00ff",
+          "backend\\story_game.py": "ab2c674f9a6d7480998aa36dcfded6c00701f82519e0e43a4c56bb2eee52d469",
+          "backend\\story_gates.py": "0e0a5dde7759037bc5cdd4a695e7ae274d1945612095ff2340d0812140ea0f88",
+          "backend\\story_lexer.py": "87f78ff249ef8f0910bcb20bfa274ce06a3acaf7a876b7a8a428d697dcd1679f",
+          "backend\\story_models.py": "68ad18d2fa212f18b0927883a0647c24e402350ca02df9121c6b95f3b9e98b68",
+          "backend\\story_rules.py": "7b96ea87826edf356611417f993206810d84d5e646f23ee9f358281e804130e8",
+          "backend\\story_runtime.py": "2dc0ae60897d35a05b8aa6d3a7bd7ed54b25c13e903f52c76374fd95b80114aa",
+          "backend\\story_state_codec.py": "42dd771c62495b5c38d461d3f766a0bc84a87ce1bf4b6ef3f4099cc203d44d8c",
+          "backend\\story_text.py": "9b20dc930715366ed64a4104eabd86d4b25e60561683cc66569db8d8eef4443d",
+          "backend\\story_workspace.py": "cdfe0a826996b797fd3d0a5eb408b78ec859fd39a620e17fd2cf7af2f5b3e99b",
+          "backend\\team_tables.py": "382544fb865c482318fc644c7f365efb439cfc860951c3975e840eb4f49bd578",
+          "backend\\team_validation.py": "b8627f9e8f4b2ececa432dfb77ecfd62ba5982321ddfcc762cddc736ab530e03",
+          "backend\\tournament_playoffs.py": "d72f0e0f6ab5187f2b2fed4df041f1a2105b20008558863afe334b7f29b26f2b",
+          "backend\\ui_autochess.py": "61ad7e3487acc7068ad57175a48e6e14d40cb63926d8f42cb837e75121d64008",
+          "backend\\ui_db_sync.py": "00e060e3b391b339e9db3e5b59c6b17277e6542849f2928af6c8a9e548e68f2e",
+          "backend\\ui_effects.py": "8e3d9d4cf83820f4a85bdfa4e3b1166ae2e60c18f4cb7cdc1557294654c3af94",
+          "backend\\ui_entity_cache.py": "029aed3ff3602abb6cfcd2262aad471e5bf01bdc3ca7b47e20793147a8cdeb0a",
+          "backend\\ui_management.py": "b602d9bceeb2c13fb04d6955613cb79bfd3ce48a975f631a95e9e8935e461ec1",
+          "backend\\ui_origin.py": "b5b4ad92e8cf76e6ab3d488eb47e3f2d3d1de54ad82590f5586eff4cb47eb44c",
+          "backend\\ui_reactions.py": "5fb949851fc8cc4e22e81f3930c081a0626244adb53d717134000e8bcef5a15f",
+          "backend\\ui_server.py": "8d9dba84a38ef3a7e3abe2686c00c45ef43b3a3ebb88c859c91f276fa95c672b",
+          "backend\\ui_settings.py": "73586cc245d27137fd0930f9a87384c6999d490f5f25854098bea01a970f8fa0",
+          "backend\\ui_sim_worker.py": "e3124058d877963e7360da8275531c0c7c0d7d9fb6c751cf1c759f141b2d4e52",
+          "backend\\ui_simulation_queue.py": "ef912b2ce12592ae7ee5de53a36161eda495d7bd859e82512b5d9b0c66ce3c2f",
+          "backend\\ui_store.py": "e759b3a467e714ca1820e9d452c0b515297d7e32440d4bf32190822b86a15fc1",
+          "backend\\ui_story.py": "5a6ddacc28b14c03569366e32c7eb916ede383dea08cec2163fff4c5b641cf15",
+          "backend\\ui_task_worker.py": "f12d7137bad5559cd29d4db667520099b821ddecc77465cb7991f2a1e9ca26e6",
+          "backend\\ui_tasks.py": "2bb8a7ffc3f541f1668812652f6841078f9c0ce1d0a9b30da7e43de0579d937a",
+          "backend\\ui_tcp_tunnel.py": "1abfd7fd92dab4651f214dc65236b54d28bf9b6df7487fd058bf13983501081f",
+          "backend\\ui_tournaments.py": "eaf7e31fdd32baef842a42d9ae3f85b79b0e52ccd590674d12c39562730630e1",
+          "backend\\ui_utilities.py": "c6fd7f1f46a3460083272e9103073f12fbcbaaa2f3f4531fc3be7639ad0fd163",
+          "scripts\\train_ai_v2.py": "65e575cb6012fe6ae1355c8ce0750c6df2c587f51fbf723dfe00d9e489c939d9"
+        },
+        "engine_fingerprint": "a56cdb086ff8ce0141d34d6c3aa2c4c997bc5a058dca75351a9c79e0a1acd8c5",
+        "evaluator_sha256": "821e7fa77ee1ef0e0f4320d6e49e0c7e14cc5059b282271492bece2fe415df96",
+        "models": {}
+      },
+      "table_games": 96,
+      "completed_table_games": 95,
+      "truncated_table_games": 1
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # autocombat · 星序战术平台
 
-> **当前版本**：`v0.6.0.4.2` ｜ **开源协议**：[MIT License](LICENSE)
+> **当前版本**：`v0.6.0.4.4` ｜ **开源协议**：[MIT License](LICENSE)
 
 基于 **CoC 7 版（Call of Cthulhu）** 规则构建的魔法少女半自动战斗引擎与多模式战术平台。项目以单一战斗引擎与统一角色数据源（`backend/characters_data.py`）为核心，同时提供 **浏览器战术室（WebUI）**、**星序自走棋**、**WebGAL 剧情创作与播放系统**、**多进程 AI 模拟／训练／锦标赛**、**SealDice（海豹骰）插件** 以及 **微信小游戏客户端**。
 
@@ -18,6 +18,7 @@
   - [5. 微信小游戏前端构建](#5-微信小游戏前端构建)
 - [账号、权限与常用环境变量](#账号权限与常用环境变量)
 - [命令行模拟、AI 训练与锦标赛](#命令行模拟ai-训练与锦标赛)
+- [AI v2 策略与难度](docs/AI_V2.md)
 - [SealDice 插件命令参考](#sealdice-插件命令参考)
 - [角色与内容扩展](#角色与内容扩展)
 - [开发、测试与发布](#开发测试与发布)
@@ -35,7 +36,7 @@
 | **星序自走棋（AutoChess）** | `/ui/autochess` (`backend/autochess_*.py`) | 与经典模式严格双轨并行（零侵入经典规则）；支持**标准模式**与**半变身模式**；19 位独立棋子（`Y1–Y19`）有限公共牌库与三合一升星；8 组双轴羁绊与 15 项星序祝福；4 张镜像对称地形棋盘（墙体／掩体／灵脉）与 8 向 Dijkstra 寻路；4 人／8 人排位赛、12 波 PvE、多人房间及独立空间战术 AI。 |
 | **剧情模式与创作室** | `/ui/story` (`backend/story_*.py`, `webgal-adv/`) | 支持自然文本剧情（`.txt`/`.flow`/`.chos`/`.gmf`/`.rule`）与图形流程图双向编辑；内置改版 WebGAL 独立播放引擎；最多 5 人同屏立绘；`__LOCK` 初始锁定与 `UNLOCK`/`LOCK` 玩家档案权限；多 `START`/`CONTINUE` 入口继承；无缝衔接连续 AI 战斗与战斗中途检查点；内置示例项目 `story-projects/demo/`。 |
 | **AI 模拟、训练与锦标赛** | `/ui/sim`、`/ui/tournament`、`backend/sim.py` | 多进程批量对战（`single` / `verbose` / `table` / `prelim`），按场次分配独立种子确保跨并发复现；全量或指定角色 Q-Learning 训练与自走棋进化训练；1v1／2v2／3v3 单循环预赛 + BoN 淘汰赛，支持逐回合血量／日志回放与随时进场观战接管。 |
-| **SealDice（海豹骰）插件** | `plugins/autocombat.js` | 支持本地手动（`setab 0`）、本地自动（`setab 1`）和 Python 后端模式（`setab 2`）；支持 `@玩家` 代骰操控、文字／图片双模式战报（`pictmode`）、群内 `.sim` 模拟、`.train` 训练与 `.jour` 锦标赛。 |
+| **SealDice（海豹骰）插件** | `plugins/autocombat.js` | 默认且仅支持 Python 后端模式（`setab 2`），旧本地模式 `0/1` 已停用并兼容迁移；支持 `@玩家` 代骰操控、文字／图片双模式战报（`pictmode`）、群内 `.sim` 模拟、`.train` 训练与 `.jour` 锦标赛。 |
 | **微信小游戏客户端** | `minigame/` | 面向星序自走棋的轻量化 Canvas 客户端，支持大厅、多人房间、完整对局与内置维基速览，兼容微信云托管与直连 HTTP 两种传输模式。 |
 
 ---
@@ -54,6 +55,9 @@
 
 ```powershell
 python -m pip install -r requirements.txt
+# 首次启动或从旧版升级时，创建独立主管理员（替换为自己的账号与口令）
+$env:AUTOCOMBAT_PRIMARY_ADMIN_USERNAME = "deployment_admin"
+$env:AUTOCOMBAT_PRIMARY_ADMIN_PASSWORD = "<自设的6至128位口令>"
 python start_ui.py
 ```
 
@@ -92,20 +96,26 @@ docker build -t autocombat:latest .
 docker run -d --name autocombat \
   -p 8889:8889 -p 8892:8892 \
   -v autocombat-data:/data/.ui-runtime \
+  -e AUTOCOMBAT_PRIMARY_ADMIN_USERNAME \
+  -e AUTOCOMBAT_PRIMARY_ADMIN_PASSWORD \
+  -e AUTOCOMBAT_PLUGIN_API_TOKEN \
   autocombat:latest
 ```
 
 可通过环境变量调整 `PORT`（默认 `8889`）、`TCP_PORT`（默认 `8892`）及 `AUTOCOMBAT_RUNTIME_DIR`（容器内默认 `/data/.ui-runtime`）。
 
+运行前在宿主机环境中设置上述三个变量；镜像会构建并包含主前端、WebGAL 播放器与示例素材。按当前部署需求，镜像继续保留微信身份头信任设置，SEC-02 来源校验留作待实现项。
+
 ### 4. 接入 SealDice（海豹骰）插件
 
 1. 确保 Python 后端已启动（默认 `http://127.0.0.1:8889`）。
 2. 将 `plugins/autocombat.js` 复制到 SealDice 插件目录并重载插件。
+   同步升级插件与后端，在插件配置的“PvP战斗后端密钥”中填写与后端 `AUTOCOMBAT_PLUGIN_API_TOKEN` 相同的值。不要在群消息中发送密钥。未配置的受保护接口返回 503，缺失或错误密钥返回 401。
 3. 在群内启用规则：
    ```text
    .set autocombat
    ```
-   也支持别名 `.set mg` 或 `.set magicgirl`。切换至后端完整模式请发送 `.setab 2`。
+   也支持别名 `.set mg` 或 `.set magicgirl`。默认使用后端模式，也可发送 `.setab 2` 确认设置。
 
 ### 5. 微信小游戏前端构建
 
@@ -129,6 +139,7 @@ npm --prefix minigame run build
 系统已从早期 IP 白名单全面切换为 **统一账号登录与细粒度权限管理**（存储在 `.ui-runtime/` SQLite 数据库中），同时支持自走棋跨端登录、自定义头像／棋子令牌与微信账号绑定：
 
 - **角色级别**：普通用户（`user`）、管理员（`admin`）、主管理员（`super_admin`）。
+- **主管理员初始化**：不再提供内置口令。首次启动须设置独立账号名和口令；初始化完成后移除环境变量不会覆盖数据库中的口令。原 `fanmm01` 账号保留口令与游戏数据，迁移为普通用户并撤销旧令牌，不能重新提升。改密会撤销既有登录令牌。
 - **四项可分配管理权限**：
   - `player_manage`（玩家管理）：查看注册用户列表与管理普通账户。
   - `story_manage`（剧情创作管理）：访问剧情创作室、编辑源码／流程图与发布版本。
@@ -140,6 +151,12 @@ npm --prefix minigame run build
 | 环境变量 | 说明 |
 |----------|------|
 | `AUTOCOMBAT_RUNTIME_DIR` | 指定运行数据目录（SQLite、设置、备份、日志等），默认使用根目录 `.ui-runtime/` |
+| `AUTOCOMBAT_PRIMARY_ADMIN_USERNAME` / `AUTOCOMBAT_PRIMARY_ADMIN_PASSWORD` | 首次初始化或旧库升级时创建独立主管理员；口令 6–128 位；账号名不得与现有账号冲突 |
+| `AUTOCOMBAT_PLUGIN_API_TOKEN` | 后端与 SealDice 插件的共享 Bearer 密钥 |
+| `AUTOCOMBAT_STORY_WORKSPACE_ROOTS` | 除 `story-projects` 外的创作根目录，JSON 路径数组；不允许源码或运行数据目录 |
+| `AUTOCOMBAT_STORY_EXEC_ALLOWLIST` | 允许剧情规则执行的完整 argv 数组的 JSON 数组；默认 `[]`，仅由部署端配置 |
+| `AUTOCOMBAT_CACHE_LIMIT` | 单人对局和房间缓存总数上限，默认 128 |
+| `AUTOCOMBAT_CACHE_FINISHED_TTL` / `AUTOCOMBAT_CACHE_IDLE_TTL` | 已结束／可恢复闲置实体的回收秒数，默认 900／1800 |
 | `AUTOCOMBAT_WEB_WORKERS` | 限制 WebUI 模拟／训练／预赛的最大并发子进程数（默认 `max(1, min(8, CPU数 - 2))`） |
 | `AUTOCOMBAT_UI_INSTANCE` | 指定多实例配置标识（默认 `8889`，对应 `.ui-runtime/settings[-实例].json`） |
 | `AUTOCOMBAT_TRUSTED_PROXIES` | 可信反向代理 IP／CIDR，用于安全解析 `X-Forwarded-For` |
@@ -199,8 +216,12 @@ python scripts/analysis/autochess_balance.py
 
 | 命令 | 说明 |
 |------|------|
-| `.setab 0` / `.setab 1` / `.setab 2` | 切换模式：`0`=本地手动、`1`=本地自动、`2`=Python 后端（PvP/PvE） |
+| `.setab 2` | 默认且仅支持 Python 后端（PvP/PvE）；旧配置和 `.setab 0/1` 输入自动按 `2` 处理 |
 | `.setrestim 0` / `.setrestim 1` | 检定公布时机：`0`=攻击时立即公布、`1`=反应后一并公布 |
+
+旧本地引擎已注释停用。旧模式值会在使用战斗指令时迁移为 `2`，历史角色和本地战斗数据保留；无后端战斗或请求失败时不会回落到本地结算。`.btastart` / `.btastartfull` 兼容为后端开始命令，请使用 `Y1 vs Y2` 等后端参数。旧本地专用的 `.btaint`、`.stb`、`.g` 及 `.bta map/add/new/save/import/setreaction` 仅返回迁移提示。
+
+自然结束或发送 `.btaend` 时，插件先从本次后端战斗取得并冻结最终 HP／MP／SAN，按后端角色控制绑定写入 SealDice 人物卡并读回核验，再确认清理战斗。单角色写入普通属性；多角色分别写入 `Y1_体力`、`Y2_魔力` 等带序号属性，当前 `.as` 绑定的角色同时写入普通属性。共享控制会同步各控制者的人物卡，召唤物不覆盖主体人物卡。同步失败保留战斗和快照，可用 `.btaend` 重试；同步期间不能更换绑定或开始新战斗。此流程需要同步更新插件与 `battle_http_server.py`，重载插件并重启后端；旧后端缺少同步接口时会停止清理并提示失败。`.stsave` 仍只保存人物卡现有数据。
 
 ### 攻击与反应
 
@@ -225,7 +246,7 @@ python scripts/analysis/autochess_balance.py
 | `.a m <坐标>` | 显式移动（消耗 1 次附加动作及对应移动力，非法移动不扣费） |
 | `.a s<序号>` | 使用附加动作释放允许附加时机的技能 |
 | `.a eat [目标]` / `.a give <目标>` | 食用或给予蛋糕等恢复／增益道具 |
-| `.hs` / `.unh` | 魔法少女变身（henshin）／解除变身 |
+| `.hs` / `.unh` | 独立人物卡工具：变身（henshin）／解除变身，不修改后端战斗角色 |
 
 > 主动作耗尽后立即结束当前行动者回合；`timing=23` 技能在主动作尚有余量时优先消耗附加动作槽。
 
@@ -233,15 +254,15 @@ python scripts/analysis/autochess_balance.py
 
 | 命令 | 说明 |
 |------|------|
-| `.btastart` / `.btaend` / `.i end` | 开始战斗（快照属性）／结束战斗（回写 HP）／手动结束当前回合 |
-| `.bta int` / `.bta map [宽*高]` / `.bta add <人物> <坐标>` | 掷先攻入场／创建查看地图／放置单位到指定坐标 |
-| `.stb <增减> HP/MP/SAN <值>` / `.stsave` / `.pr save\|restore` | 修改战斗数值／保存属性快照／战斗状态持久化与恢复 |
+| `.btastart` / `.btaend` / `.i end` | 开始后端战斗（兼容别名）／最终 HP、MP、SAN 写入人物卡后清理战斗／手动结束当前回合 |
+| `.tlist` / `.m <坐标>` | 查看后端先攻表／移动当前角色 |
+| `.stsave` / `.pr save\|restore` | 保存人物卡属性／后端战斗状态持久化与恢复 |
 | `.btast Y1 Y2 vs Y3 Y4` / `.btastartfullai <对手> as <自己> [with <队友>]` | `setab=2` PvP 多人战斗／PvE 对战 |
 | `.as <编号>` / `.asfull <编号>` / `.unbind [编号\|all]` | 绑定角色／绑定角色含召唤物／解除绑定 |
 | `.alist` / `.clist` / `.cm` | 查看可用操作列表／战斗人物列表／战斗地图 |
 | `.bteam new <名> <成员...>` / `.bteam list` / `.bteam delete <名>` | 固定战队管理 |
 | `.setaiact <目标> [clear] [main ...] [addi ...] [react ...]` | 为 `setab=2` AI 角色设定固定策略 |
-| `.g <物品序号> @目标` / `.u <物品序号>` | 转移／使用物品 |
+| `.a eat [目标]` / `.a give <目标>` / `.u <物品名>` | 后端物品操作；`.u` 保留为人物卡物品文字展示工具 |
 | `.chreload` | 手动重载后端角色卡数据 |
 
 ### 训练、锦标赛与 `.sim` 快速模拟
@@ -273,7 +294,7 @@ python scripts/analysis/autochess_balance.py
 |--------|------|--------|------|
 | `PvP战斗后端地址` | string | `http://127.0.0.1:8889` | Python 后端服务地址 |
 | `pictmode` | int | `1` | 战斗与锦标赛消息模式（`0`=纯文本，`1`=图片） |
-| `自动战斗模式` | int | `1` | 默认 `setab` 模式 |
+| `自动战斗模式` | int | `2` | 仅支持 Python 后端；保留配置名兼容旧安装，旧值 `0/1` 自动按 `2` 处理 |
 | `检定公布时机` | int | `0` | 默认 `setrestim` 模式 |
 | `失败攻击允许反应` | int | `1` | 失败攻击是否允许防御方反应 |
 | `AI回合延迟` | bool | `true` | AI 回合间是否启用随机延迟 |
@@ -403,6 +424,13 @@ npm --prefix frontend run test:story:coverage
 # 前端完整构建（主界面 + WebGAL 剧情播放器）
 npm --prefix frontend run build
 
+# 独立端口、临时数据与测试账号的六组浏览器回归（先完成构建）
+python scripts/run_browser_tests.py
+
+# 代码质量；加 --write 或运行 format:write 才会改写
+python scripts/check_quality.py
+npm --prefix frontend run format:check
+
 # 浏览器端到端回归测试（需先启动独立测试服务）
 npm --prefix frontend run test:browser
 ```
@@ -460,6 +488,9 @@ autocombat/
 | [WebGAL 兼容说明](docs/STORY_WEBGAL_COMPATIBILITY.md) | 原生 WebGAL 指令混写与引擎兼容边界 |
 | [目录与发布流程](docs/PROJECT_STRUCTURE.md) | 仓库目录规范、开发验证细节与构建发布说明 |
 | [平衡性测试总报告 (0.6.0.4.1)](docs/平衡性测试总报告_0.6.0.4.1.md) | 经典模式与自走棋双模式平衡性实测报告 |
+| [当前强度评测方法](docs/RATING_V3.md) | 时间与资源上限、缓存、三类背景、分层验证、综合成本分与配对比较 |
+| [v2 强度评测方法](docs/RATING_V2.md) | 历史配对替换评分、时间档位与原始结果复核 |
+| [审查修复与验证记录](docs/reviews/2026-11-28/06_修复实施与验证.md) | 本轮改动、部署迁移、验证证据与待实现事项 |
 | [发布包说明](docs/RELEASE_README.md) | 独立便携发布包的解压运行与升级指南 |
 
 ---

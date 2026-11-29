@@ -31,6 +31,17 @@ def advance(engine, rnd):
 
 
 class SeasonalCombatTests(unittest.TestCase):
+    def test_search_can_compare_seasonal_moves_without_changing_the_greedy_choice(self):
+        from ai_combat import legal_actions
+        from ai_tactics import decide_tactical_action
+
+        engine = next(battles())
+        engine._ai_config = {'combat_policy': 'heuristic-v2'}
+        preferred, _ = decide_tactical_action(engine, 'bard')
+        actions = [action for _, action, _ in legal_actions(engine, 'bard')]
+        self.assertEqual(actions[0].command, preferred)
+        self.assertTrue({'.s1', '.s2'} <= {action.command for action in actions})
+
     def test_star_profiles_and_wiki_agree(self):
         for serial, skill, health, skill_values in [('Y18', '斗殴', [9, 15, 23], [50, 60, 70]),
                                                     ('Y19', '剑', [11, 18, 29], [78, 88, 92])]:
@@ -87,7 +98,7 @@ class SeasonalCombatTests(unittest.TestCase):
                 cast(engine, 'bard', 2)
                 self.assertEqual(engine._get_effective_mov('bard'), 12)
                 mana = bard.get_attr('魔力')
-                with patch.object(be, 'roll_dice', side_effect=lambda expr: {'1d3': 3, '1d4+1': 4}.get(expr, 1)):
+                with patch.object(be, 'roll_dice', side_effect=lambda expr, **_rng_context: {'1d3': 3, '1d4+1': 4}.get(expr, 1)):
                     cast(engine, 'bard', 1)
                 self.assertEqual(bard.get_attr('魔力'), mana - 3)
                 spirits = [uid for uid, e in engine._summon_members.items() if e['name'] == '仙境生灵']

@@ -22,6 +22,8 @@ class StoryResumeTests(unittest.TestCase):
             (root/'A.flow').write_text('@START:\n->fight{\'w\':->;\'l\':->;}\n->END',encoding='utf-8')
             (root/'fight.gmf').write_text('rule AUTOCOMBAT\nset TEAMS:Y{Y1},X{Y2};\nset CONTROL:Y,X;\nset BIND:Y;\nbattle Y vs X;\nif(isAlive(Y)) return "w";\nelse return "l";',encoding='utf-8')
             (root/'AUTOCOMBAT.rule').write_text(json.dumps(dict(schema=1,syntax='autocombat-v1',executor=dict(kind='builtin',target='AUTOCOMBAT'),returns=['w','l'])),encoding='utf-8')
+            service.workspaces.allowed_roots.append(root)
+            self.addCleanup(service.workspaces.allowed_roots.remove, root)
             service.workspaces.publish_version(service.workspaces.open_workspace(root))
             response=client.post('/api/ui/story/runs',json={'project':identifier,'flow':'A'});self.assertEqual(response.status_code,200,response.json);run=response.json
             def command(op,payload=None):

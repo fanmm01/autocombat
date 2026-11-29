@@ -2,7 +2,7 @@ import secrets
 import time
 import unittest
 
-import autocombat_backend as backend
+import battle_http_server as backend
 from autochess_auth import AuthError, validate_token_url
 
 
@@ -228,7 +228,12 @@ class AutoChessMultiplayerTests(unittest.TestCase):
         # Step combat & verify vfx_events + resolve round + next round
         saw_vfx = False
         for _ in range(25):
-            r_step = c1.post(f'/api/ui/autochess/rooms/{code}/action', json={'action': 'step_combat', 'steps': 2}).get_json()
+            with self.ac_ui.registry.locked('room', code):
+                internal_room, internal_match = self.ac_ui._load_room_locked(code)
+                if internal_match.phase == 'combat':
+                    internal_match.step_combat(2)
+                    self.ac_ui._save_room_locked(internal_room, internal_match)
+            r_step = c1.post(f'/api/ui/autochess/rooms/{code}/action', json={'action': 'ready_combat', 'ready': True}).get_json()
             for fr in r_step['room']['match']['combat_frames']:
                 if fr.get('vfx_events'):
                     saw_vfx = True
@@ -238,7 +243,11 @@ class AutoChessMultiplayerTests(unittest.TestCase):
 
         cur_phase = c1.get(f'/api/ui/autochess/rooms/{code}').get_json()['room']['match']['phase']
         if cur_phase == 'combat':
-            r_res = c1.post(f'/api/ui/autochess/rooms/{code}/action', json={'action': 'resolve_combat'}).get_json()
+            with self.ac_ui.registry.locked('room', code):
+                internal_room, internal_match = self.ac_ui._load_room_locked(code)
+                internal_match.resolve_combat()
+                self.ac_ui._save_room_locked(internal_room, internal_match)
+            r_res = c1.get(f'/api/ui/autochess/rooms/{code}').get_json()
             cur_phase = r_res['room']['match']['phase']
         self.assertIn(cur_phase, ('round_result', 'finished'))
 
@@ -314,6 +323,11 @@ class AutoChessMultiplayerTests(unittest.TestCase):
         d2 = r_skip2.get_json()
         self.assertTrue(d2['ok'])
         m2 = d2['room']['match']
+        for _ in range(1000):
+            if m2['phase'] != 'combat':
+                break
+            time.sleep(.01)
+            m2 = c2.get(f'/api/ui/autochess/rooms/{code}').get_json()['room']['match']
         self.assertEqual(m2['phase'], 'round_result')
         self.assertIsNotNone(m2.get('round_result_deadline'))
         self.assertGreater(m2['round_result_deadline'], time.time())

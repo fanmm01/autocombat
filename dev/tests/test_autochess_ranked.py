@@ -2,7 +2,7 @@ import random
 import secrets
 import unittest
 
-import autocombat_backend as backend
+import battle_http_server as backend
 from autochess_ai import RANKED_AI_ARCHETYPES, generate_ranked_bots
 import autochess_catalog as ac_cat
 from autochess_match import AutoChessMatch

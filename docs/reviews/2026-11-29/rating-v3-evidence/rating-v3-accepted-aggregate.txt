@@ -1,0 +1,1 @@
+{"groups": 42, "bouts": 192, "failed_groups": 0, "cache_hits": 42, "worker_seconds": 0.0, "incomplete_rings": 0}

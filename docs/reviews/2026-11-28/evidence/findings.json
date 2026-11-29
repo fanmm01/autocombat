@@ -1,0 +1,105 @@
+{
+  "date": "2026-11-28",
+  "scope": "performance, game rules and balance, style and engineering; network security excluded",
+  "daybreak_local_scan_status": "not_started_missing_native_context_and_tool",
+  "findings": [
+    {
+      "id": "PERF-01",
+      "priority": "P2",
+      "category": "performance",
+      "title": "全局对局锁",
+      "evidence_type": "source_and_controlled_probe"
+    },
+    {
+      "id": "PERF-02",
+      "priority": "P1",
+      "category": "performance",
+      "title": "并发模拟 stdout 串写",
+      "evidence_type": "controlled_probe"
+    },
+    {
+      "id": "PERF-03",
+      "priority": "P2",
+      "category": "performance",
+      "title": "全库加载存档再过滤",
+      "evidence_type": "source_and_synthetic_benchmark"
+    },
+    {
+      "id": "PERF-04",
+      "priority": "P2",
+      "category": "performance",
+      "title": "缓存无自动淘汰",
+      "evidence_type": "source"
+    },
+    {
+      "id": "BAL-01",
+      "priority": "P1",
+      "category": "balance",
+      "title": "多人阶段推进绕过准备",
+      "evidence_type": "source_and_engine_probe"
+    },
+    {
+      "id": "BAL-02",
+      "priority": "P1",
+      "category": "balance",
+      "title": "3v3 预设人数异常",
+      "evidence_type": "data_and_simulation"
+    },
+    {
+      "id": "BAL-03",
+      "priority": "P2",
+      "category": "balance",
+      "title": "恢复未保存 PRNG 状态",
+      "evidence_type": "controlled_probe"
+    },
+    {
+      "id": "BAL-04",
+      "priority": "P2",
+      "category": "balance",
+      "title": "战斗 RNG 依赖进程全局状态",
+      "evidence_type": "controlled_probe"
+    },
+    {
+      "id": "BAL-05",
+      "priority": "P2",
+      "category": "balance",
+      "title": "当前角色强度需专项校准",
+      "evidence_type": "single_seed_signal_requires_replication"
+    },
+    {
+      "id": "STYLE-01",
+      "priority": "P2",
+      "category": "engineering",
+      "title": "超大处理函数",
+      "evidence_type": "ast_and_source"
+    },
+    {
+      "id": "STYLE-02",
+      "priority": "P3",
+      "category": "engineering",
+      "title": "压缩式排版",
+      "evidence_type": "source"
+    },
+    {
+      "id": "STYLE-03",
+      "priority": "P3",
+      "category": "engineering",
+      "title": "退役插件代码",
+      "evidence_type": "source"
+    },
+    {
+      "id": "STYLE-04",
+      "priority": "P2",
+      "category": "engineering",
+      "title": "测试基线和生成物不一致",
+      "evidence_type": "test_failures_and_source"
+    },
+    {
+      "id": "STYLE-05",
+      "priority": "P1",
+      "category": "engineering",
+      "title": "Docker 缺失 WebUI 产物",
+      "evidence_type": "source_not_container_test"
+    }
+  ]
+}

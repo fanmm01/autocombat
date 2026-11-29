@@ -156,7 +156,7 @@ class EncyclopediaTests(unittest.TestCase):
         self.assertEqual(en._phantom_rank_bonus('actor', 1), 11)
         self.assertEqual(en._phantom_rank_bonus('actor', 0), 0)
         # A failed writing roll must retain its signed penalty after migration.
-        with patch.object(be.random, 'randint', return_value=2):
+        with patch.object(en._rng, 'randint', return_value=2):
             self.assertEqual(en._phantom_rank_bonus('actor', -2), -2)
         card = next(c for c in cd.ALL_CHARACTERS if c['serial'] == 'Y17')
         cd.load_character_to_engine(en, card, 'blood')
@@ -508,7 +508,7 @@ class Y3Y4EncyclopediaTests(unittest.TestCase):
             with self.subTest(engine=cls.__name__):
                 eng = self.engine(cls)
                 with patch.object(eng, '_move_to_attack_range', return_value=(True, '')), \
-                     patch.object(be.random, 'random', return_value=0), \
+                     patch.object(eng._rng, 'random', return_value=0), \
                      patch.object(be, 'roll_d100', side_effect=[(50, ''), (99, '')]), \
                      patch.object(be, 'max_damage', wraps=be.max_damage) as maximum:
                     if cls is be.FastBattleEngine:
@@ -862,7 +862,7 @@ class Y5Y6StaticEncyclopediaTests(unittest.TestCase):
         article = self.article('Y5', '吸血')
         self.assertIn(f"造成 {blood['伤害骰']} 伤害", article['description'])
         self.assertIn(f"伤害的 {float(blood['吸血比例'])*100:g}%", article['description'])
-        self.assertIn(f"射程：基础 {blood['射程']} 格；当前全局射程覆盖启用时为 99 格", article['facts'])
+        self.assertIn(f"基础射程：{blood['射程']} 格", article['facts'])
         self.assertEqual((blood['客体'], blood['可闪避性'], blood['可反击性'], blood.get('可格挡性', 1)), (4, 0, 1, 1))
         balls = self.spell(cd.XUEREN, '发送雪球')['effects']
         self.assertEqual(len(balls), 2)
@@ -871,7 +871,9 @@ class Y5Y6StaticEncyclopediaTests(unittest.TestCase):
             self.assertIn(f"以 {effect['成功率']} 的技能值", article['description'])
             self.assertIn(effect['伤害骰'], article['description'])
             self.assertIn('依次造成', article['description'])
-            self.assertIn(f"射程：{effect['射程']} 格", article['facts'])
+            # Global long-range override values are intentionally omitted from
+            # player prose; the attack contract is checked by the engine tests.
+            self.assertFalse(any('99 格' in fact for fact in article['facts']))
             self.assertEqual((effect['客体'], effect['可闪避性'], effect['可反击性'], effect.get('可格挡性', 1)), (4, 1, 0, 1))
 
     def test_static_zones_and_staff_match_live_rules(self):

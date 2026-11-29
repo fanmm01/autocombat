@@ -1,0 +1,36 @@
+{
+  "SEC-01_default_admin": {
+    "login_with_default_password": true,
+    "role": "super_admin",
+    "permissions": [
+      "player_manage",
+      "story_manage",
+      "server_manage",
+      "character_manage"
+    ],
+    "token_issued": true
+  },
+  "SEC-03_legacy_battle_api": {
+    "create_status": 200,
+    "unauthenticated_state_status": 200,
+    "unauthenticated_state_has_payload": true,
+    "setaiact_as_claimed_player_status": 200,
+    "start_as_claimed_player_status": 200,
+    "overwrite_same_group_status": 200,
+    "controllers_after_overwrite": [
+      "someone_else"
+    ]
+  },
+  "SEC-04_workspace_scope": {
+    "project_root_workspace": {
+      "listed_files": 2657,
+      "lists_backend_source": true,
+      "backend_source_chars": 31352,
+      "contains_primary_admin_const": true
+    },
+    "runtime_folder_workspace": {
+      "local_cookie_file_chars": 206,
+      "log_files_listed": 86
+    }
+  }
+}

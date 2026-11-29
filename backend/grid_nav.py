@@ -185,6 +185,9 @@ def compute_navigation(map_data, start_coord, max_cost, *, flying=False, team='Y
     # Tie-breaker prefers orthogonal steps slightly (fewer diagonal zigzags)
     heap = [(0, 0, start_xy[0], start_xy[1], start_str)]
     seq = 0
+    # Traversal/landing rules depend on the tile, not on which edge led to it.
+    # Keep this cache inside one traversal because the board is mutable.
+    tile_info = {}
     while heap:
         cur_cost, _, cx, cy, ccoord = heapq.heappop(heap)
         if cur_cost > costs.get(ccoord, 10**9):
@@ -196,31 +199,42 @@ def compute_navigation(map_data, start_coord, max_cost, *, flying=False, team='Y
             ncoord = format_coord(nx, ny)
             if not ncoord:
                 continue
+            old_cost = costs.get(ncoord)
+            if old_cost is not None and old_cost <= cur_cost + 1:
+                continue
             if not flying and size == 1 and dc != 0 and dr != 0:
                 # Prevent squeezing diagonally through two touching wall corners.
                 c1 = format_coord(cx + dc, cy)
                 c2 = format_coord(cx, cy + dr)
                 if terrain_type(map_data, c1) == 'wall' and terrain_type(map_data, c2) == 'wall':
                     continue
-            if not _is_pass_valid(map_data, (nx, ny), size=size, flying=flying,
-                                  team=team, unit_teams=unit_teams,
-                                  ignore_uids=ignore_uids):
+            if ncoord not in tile_info:
+                tile = (nx, ny)
+                if _is_pass_valid(map_data, tile, size=size, flying=flying,
+                                  team=team, unit_teams=unit_teams, ignore_uids=ignore_uids):
+                    cost = 1 if flying else max(
+                        tile_enter_cost(map_data, format_coord(fx, fy))
+                        for fx, fy in footprint_cells(tile, size)
+                    )
+                    tile_info[ncoord] = (cost, _is_landing_valid(
+                        map_data, tile, size=size, ignore_uids=ignore_uids
+                    ))
+                else:
+                    tile_info[ncoord] = None
+            info = tile_info[ncoord]
+            if info is None:
                 continue
-            step_cost = max(
-                tile_enter_cost(map_data, format_coord(fx, fy), flying=flying)
-                for fx, fy in footprint_cells((nx, ny), size)
-            )
+            step_cost, can_land = info
             new_cost = cur_cost + step_cost
             if new_cost > max_cost:
                 continue
-            old_cost = costs.get(ncoord)
             if old_cost is None or new_cost < old_cost:
                 costs[ncoord] = new_cost
                 parents[ncoord] = ccoord
                 seq += 1
                 diag_tie = 1 if (dc != 0 and dr != 0) else 0
                 heapq.heappush(heap, (new_cost, diag_tie * 100000 + seq, nx, ny, ncoord))
-                if _is_landing_valid(map_data, (nx, ny), size=size, ignore_uids=ignore_uids):
+                if can_land:
                     reachable[ncoord] = (new_cost, ccoord)
 
     return {'reachable': reachable, 'parents': parents, 'costs': costs}

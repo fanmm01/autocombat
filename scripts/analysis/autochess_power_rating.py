@@ -32,6 +32,9 @@ _BACKEND = os.path.join(_ROOT, 'backend')
 if _BACKEND not in sys.path:
     sys.path.insert(0, _BACKEND)
 
+if __name__ == '__main__':
+    os.environ.setdefault('AUTOCOMBAT_NO_FILE_LOG', '1')
+
 import autochess_catalog as ac
 from autochess_match import AutoChessMatch
 
@@ -548,6 +551,19 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if '--legacy' not in arguments:
+        if '--v2' in arguments:
+            arguments.remove('--v2')
+            from rating_v2 import main as paired_main
+        else:
+            from rating_v3 import main as paired_main
+        return paired_main(arguments, suites=['standard', 'half_hs'])
+    arguments.remove('--legacy')
+    return legacy_main(arguments)
+
+
+def legacy_main(argv=None):
     args = parse_args(argv)
     if args.focus:
         focus_serial = args.focus.strip().upper()
@@ -592,4 +608,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

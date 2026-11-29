@@ -1,0 +1,1 @@
+{"method": "paired-replacement-v2", "elapsed_seconds": 1187.5208793000784, "bouts": 6900, "failed_groups": 0, "precision_reached": false}

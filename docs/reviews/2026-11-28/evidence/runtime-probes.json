@@ -1,0 +1,102 @@
+{
+  "BAL-01_multiplayer_ready_bypass": {
+    "all_humans_ready_before": false,
+    "raw_action_ok": true,
+    "phase_after": "combat"
+  },
+  "BAL-03_rng_restore": {
+    "original_shop": [
+      "Y11",
+      "Y7",
+      "Y8",
+      "Y11",
+      "Y11"
+    ],
+    "restored_shop": [
+      "Y8",
+      "Y11",
+      "Y11",
+      "Y8",
+      "Y8"
+    ],
+    "equal": false
+  },
+  "BAL-04_global_combat_rng": {
+    "same_match_seed": 123,
+    "same_bout_seed": 123,
+    "different_ambient_seeds": [
+      101,
+      202
+    ],
+    "initiatives": [
+      [
+        [
+          "X_0_Y2",
+          70
+        ],
+        [
+          "Y_0_Y1",
+          85
+        ]
+      ],
+      [
+        [
+          "X_0_Y2",
+          33
+        ],
+        [
+          "Y_0_Y1",
+          76
+        ]
+      ]
+    ],
+    "initiative_equal": false
+  },
+  "BAL-02_preset_cardinality": [
+    {
+      "index": 0,
+      "size": 4,
+      "team": [
+        "Y5",
+        "Y60",
+        "Y7",
+        "Y8"
+      ]
+    },
+    {
+      "index": 1,
+      "size": 2,
+      "team": [
+        "Y9",
+        "Y12"
+      ]
+    },
+    {
+      "index": 2,
+      "size": 2,
+      "team": [
+        "Y9",
+        "Y3"
+      ]
+    }
+  ],
+  "PERF-02_stdout_race": {
+    "responses": {
+      "A": {
+        "ok": true,
+        "output": ""
+      },
+      "B": {
+        "ok": true,
+        "output": "PRIVATE_RESULT_A\n"
+      }
+    },
+    "stdout_restored_to_original_sink": false,
+    "cross_request_leak": true
+  },
+  "PERF-01_shared_match_lock": {
+    "independent_reader_wait_ms": 210.41,
+    "controlled_hold_ms": 200,
+    "real_workload_benchmark": false
+  }
+}

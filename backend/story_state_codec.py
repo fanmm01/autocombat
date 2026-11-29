@@ -1,6 +1,8 @@
 """Explicit JSON object-graph codec for resumable combat. Never pickle."""
 from collections import defaultdict, OrderedDict
 import math
+import random
+from rng_state import encode_rng, decode_rng
 from story_models import StoryError, validate_checkpoint_version
 
 
@@ -29,12 +31,14 @@ def encode_value(value):
                     node['factory']='template';node['template']=encode(template)
         elif isinstance(item,(list,tuple,set,frozenset)):
             node.update(type=type(item).__name__,data=[encode(x) for x in item])
+        elif isinstance(item, random.Random):
+            node.update(type='Random', data=encode_rng(item))
         elif type(item).__name__=='Character':
             node.update(type='Character',data=encode(vars(item)))
         else: raise StoryError('存档不支持对象: '+type(item).__name__)
         return {'$ref':index}
     root=encode(value)
-    return dict(schema=1,root=root,nodes=nodes)
+    return dict(schema=2,root=root,nodes=nodes)
 
 
 def decode_value(document):
@@ -56,6 +60,8 @@ def decode_value(document):
             if tag=='defaultdict' and node.get('factory')=='template':
                 import copy
                 template=decode(node['template']);result.default_factory=lambda:copy.deepcopy(template)
+        elif tag=='Random':
+            result=decode_rng(data);memo[index]=result
         elif tag=='Character':
             result=Character.__new__(Character);memo[index]=result;result.__dict__.update(decode(data))
         elif tag in ('list','tuple','set','frozenset'):
@@ -77,6 +83,10 @@ def restore_room_state(document,engine_factory,q_table=None):
     import threading,time
     data=decode_value(document);engine=engine_factory();engine.__dict__.clear();engine.__dict__.update(data['engine'])
     engine._ui_q_table=q_table or {}
+    if not hasattr(engine, '_rng'):
+        engine._rng = random.Random(0)
+        if data['room'].get('rng'):
+            engine._rng.setstate(data['room']['rng'])  # Explicit legacy checkpoint migration.
     room=data['room'];room.update(updated=threading.Event(),touched=time.time(),running=False)
     room.setdefault('history',[])
     return room,engine,data['pending']

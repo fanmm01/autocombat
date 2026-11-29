@@ -56,6 +56,10 @@ node_modules/
 # ai_weights_pvp.json
 /archive/artifacts/**/*_weights.json
 /artifacts/**/*_weights.json
+# Reproducible local rating runs include large per-task outputs and pinned source.
+/archive/artifacts/rating-v2-*/
+/archive/artifacts/rating-v3*/
+/archive/artifacts/rating-v3*.sqlite*
 
 # Editor and OS files
 .vscode/

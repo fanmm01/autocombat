@@ -273,7 +273,7 @@ class FrostTests(unittest.TestCase):
             with patch.object(be, 'roll_d100', return_value=(100, '100')):
                 attack('snow', 'enemy', '斗殴', 50, '1', 0, 0)
             self.assertIsNone(frost(eng))
-            with patch.object(be, 'roll_d100', side_effect=[(20, '20'), (100, '100')]), patch.object(be.random, 'random', return_value=0):
+            with patch.object(be, 'roll_d100', side_effect=[(20, '20'), (100, '100')]), patch.object(eng._rng, 'random', return_value=0):
                 attack('snow', 'enemy', '斗殴', 50, '1', 0, 0)
             self.assertEqual(frost(eng)['stacks'], 1)
 

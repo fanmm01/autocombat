@@ -24,7 +24,7 @@ const base=process.env.UI_BASE_URL||'http://127.0.0.1:8895';
     for(let i=0;i<10&&run.status==='text';i++){await api('/api/ui/story/runs/'+run.id+'/commands',{commandId:'finish-'+i,expectedRevision:run.revision,op:'advance',payload:{token:run.scene.token}});run=await getRun();}
     assert.equal(run.status,'continue');await page.locator('.story-battle-banner').getByRole('button',{name:'返回剧情',exact:true}).click();
     const next=page.locator('.story-state-card').getByRole('button').filter({hasText:'黎明的回声'});await next.waitFor();await next.click();
-    await page.waitForTimeout(600);const third=await getRun();assert.equal(third.flow,'MC2.flow');assert.equal(third.variables.signal,2);assert.notEqual(third.entry,'START');
+    await page.waitForFunction(async()=>{const id=localStorage.getItem('story-run');if(!id)return false;const run=await fetch('/api/ui/story/runs/'+id).then(r=>r.json());return run.flow==='MC2.flow';},null,{timeout:15000});const third=await getRun();assert.equal(third.flow,'MC2.flow');assert.equal(third.variables.signal,2);assert.notEqual(third.entry,'START');
     console.log('Story continuation browser: real two-wave AI battle, continuation prompt and chapter-three state transfer passed');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

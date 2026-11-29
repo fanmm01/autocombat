@@ -5,7 +5,7 @@ import time
 import unittest
 from unittest import mock
 
-import autocombat_backend as backend
+import battle_http_server as backend
 
 
 class MiniGameBackendApiTests(unittest.TestCase):

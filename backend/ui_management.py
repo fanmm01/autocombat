@@ -121,7 +121,7 @@ class Management:
         if not acc:
             raise Forbidden('请先登录主管理员账号')
         if not self.auth.is_super_admin(acc):
-            raise Forbidden('仅主管理员（fanmm01）可增删管理员及分配权限')
+            raise Forbidden('仅主管理员可增删管理员及分配权限')
         return acc
 
     def list_admins(self):
@@ -134,7 +134,7 @@ class Management:
             admins=admins,
             users=users,
             permission_defs=PERMISSION_DEFS,
-            primary_admin=PRIMARY_ADMIN_USERNAME,
+            primary_admin=self.auth.primary_admin_id,
         )
 
     def add_admin(self):
@@ -158,7 +158,7 @@ class Management:
             admins=admins,
             users=users,
             permission_defs=PERMISSION_DEFS,
-            primary_admin=PRIMARY_ADMIN_USERNAME,
+            primary_admin=self.auth.primary_admin_id,
         )
 
     def update_admin_permissions(self):
@@ -185,7 +185,7 @@ class Management:
             admins=admins,
             users=users,
             permission_defs=PERMISSION_DEFS,
-            primary_admin=PRIMARY_ADMIN_USERNAME,
+            primary_admin=self.auth.primary_admin_id,
         )
 
     def remove_admin(self):
@@ -211,7 +211,7 @@ class Management:
             admins=admins,
             users=users,
             permission_defs=PERMISSION_DEFS,
-            primary_admin=PRIMARY_ADMIN_USERNAME,
+            primary_admin=self.auth.primary_admin_id,
         )
 
     def list_players(self):
@@ -220,7 +220,7 @@ class Management:
             players = self.auth.list_players(actor['id'])
         except AuthError as exc:
             return self._auth_err(exc)
-        return jsonify(players=players, permission_defs=PERMISSION_DEFS, primary_admin=PRIMARY_ADMIN_USERNAME)
+        return jsonify(players=players, permission_defs=PERMISSION_DEFS, primary_admin=self.auth.primary_admin_id)
 
     def kick_player(self):
         actor = self.require_permission(PERM_PLAYER_MANAGE)

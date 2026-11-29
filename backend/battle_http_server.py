@@ -1,3 +1,4 @@
+from command_context import CommandContext
 #!/usr/bin/env python3
 """
 PvP/PvE Battle HTTP Server (battle_http_server.py)
@@ -11,6 +12,7 @@ Uses sys.modules trick to redirect battle_engine's lazy imports to characters_da
 """
 
 import sys, os, json, uuid, threading, random, math, time, importlib, re
+from functools import wraps
 from datetime import datetime
 from combat_settings import value as _battle_setting, pinned as _settings_pinned
 from ai_tactics import decide_tactical_action, choose_tactical_reaction
@@ -128,7 +130,51 @@ def internal_error(e):
 
 _battles: dict = {}           # group_id → FullBattleEngine instance
 _pending_reactions: dict = {} # group_id → saved reaction state dict
+_completed_card_settlements: dict = {}  # token → battle id, for lost commit replies
 _lock = threading.RLock()
+
+
+def _guard_card_settlement(handler):
+    """Keep the prepared final values stable until SealDice acknowledges them."""
+    @wraps(handler)
+    def guarded(battle_id, *args, **kwargs):
+        with _lock:
+            engine = _battles.get(battle_id)
+            if engine and getattr(engine, '_sealdice_settlement', None):
+                return jsonify(error=True, code='card_sync_pending',
+                               message='战后人物卡同步中，请使用 .btaend 重试完成同步'), 409
+            return handler(battle_id, *args, **kwargs)
+    return guarded
+
+
+def _card_settlement_values(engine):
+    """One row per human-controlled principal, including dead units; never summons."""
+    entries = {engine._resolve_uid(e['userId']): e for e in engine._get_initiative()}
+    graves = getattr(engine, '_graveyard', {})
+    rows = []
+    seen = set()
+    for uid, players in getattr(engine, '_player_controllers', {}).items():
+        base = engine._resolve_uid(uid)
+        if base in seen or not players:
+            continue
+        seen.add(base)
+        entry = entries.get(base) or graves.get(base) or {}
+        if entry.get('isSummon') or base in getattr(engine, '_summon_members', {}):
+            continue
+        char = engine.characters.get(base)
+        grave = graves.get(base, {})
+        if char is None and not grave:
+            raise ValueError(f'未找到受控角色的最终数据: {base}')
+        attrs = char.attrs if char is not None else grave['attrs']
+        hp = engine._get_combat_hp(base)
+        hp = attrs.get('体力') if hp is None else hp
+        values = {'hp': hp, 'mp': attrs.get('魔力'), 'san': attrs.get('理智')}
+        if any(isinstance(v, bool) or not isinstance(v, (int, float)) or
+               not math.isfinite(v) or int(v) != v for v in values.values()):
+            raise ValueError(f'角色HP/MP/SAN不完整或不是整数: {base}')
+        rows.append(dict(uid=base, serial=getattr(char, 'serial', '') if char else grave.get('serial', ''),
+                         player_ids=sorted(set(players)), **values))
+    return rows
 
 # Team storage for .bteam command
 _teams: dict = {}            # team_id (e.g. "T1") → {name, members: [serial,...], creator}
@@ -484,7 +530,7 @@ class PvPFullBattleEngine(FullBattleEngine):
         atk_buffs = self._get_active_buffs(atk_uid)
         eff_bp = _calc_net_bp(atk_buffs, bp_suffix, skill_name)
 
-        atk_result, bp_detail = roll_d100(eff_bp)
+        atk_result, bp_detail = roll_d100(eff_bp, rng=self._rng)
         atk_rank = success_rank(atk_result, eff_skill, *self._get_buff_crit_adjustment(atk_uid))
         bp_str = f", {bp_detail}" if bp_detail else ""
         lines.append(f"{aname} 的【{skill_name}】检定:")
@@ -580,7 +626,7 @@ class PvPFullBattleEngine(FullBattleEngine):
 
         if choice == 'dodge':
             # ── Dodge resolution (parent lines 1212-1221) ──
-            rr, rd = roll_d100(def_bp_dodge)
+            rr, rd = roll_d100(def_bp_dodge, rng=self._rng)
             react_rank = success_rank(rr, state['dodge_val'])
             rbs = f", {rd}" if rd else ""
             lines.append(f"{dname} 的反应【闪避={state['dodge_val']}】:")
@@ -601,7 +647,7 @@ class PvPFullBattleEngine(FullBattleEngine):
         elif choice == 'counter':
             # ── Counter resolution (parent lines 1223-1291) ──
             dchar = self.get_char(def_uid)
-            rr, rd = roll_d100(def_bp_counter)
+            rr, rd = roll_d100(def_bp_counter, rng=self._rng)
             react_rank = success_rank(rr, state['counter_val'])
             rbs = f", {rd}" if rd else ""
             lines.append(f"{dname} 的反应【反击:{state['counter_skill']}={state['counter_val']}】:")
@@ -638,12 +684,12 @@ class PvPFullBattleEngine(FullBattleEngine):
                 adv = 0
                 adetail = ""
                 if eff_atk == 2:
-                    r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice)
+                    r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng)
                     adv = max(r1, r2)
                     adetail = f"优势({dmg_dice}={r1},{r2})→{adv}"
                 elif eff_atk == 3:
                     if pen:
-                        extra = roll_dice(dmg_dice)
+                        extra = roll_dice(dmg_dice, rng=self._rng)
                         adv = amx + extra
                         adetail = f"贯穿!满值{amx}+{dmg_dice}={extra}={adv}"
                     else:
@@ -657,20 +703,20 @@ class PvPFullBattleEngine(FullBattleEngine):
                         adv = amx * 2
                         adetail = f"贯穿!满值{amx}×2={adv}"
                     else:
-                        extra = roll_dice(dmg_dice)
+                        extra = roll_dice(dmg_dice, rng=self._rng)
                         adv = amx + extra
                         adetail = f"{dmg_dice}满值{amx}+{extra}={adv}"
                 else:
                     if dmg_adv:
-                        r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice)
+                        r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng)
                         adv = max(r1, r2)
                         adetail = f"优势({dmg_dice}={r1},{r2})→{adv}"
                     elif dmg_dis:
-                        r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice)
+                        r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng)
                         adv = min(r1, r2)
                         adetail = f"劣势({dmg_dice}={r1},{r2})→{adv}"
                     else:
-                        adv = roll_dice(dmg_dice)
+                        adv = roll_dice(dmg_dice, rng=self._rng)
                         adetail = f"{dmg_dice}={adv}"
                 adv = self._seasonal_melee_damage(atk_uid, def_uid, adv)
                 asr = self._absorb_damage_with_shield(def_uid, adv)
@@ -696,12 +742,12 @@ class PvPFullBattleEngine(FullBattleEngine):
                 ddmg = 0
                 ddetail = ""
                 if eff_react == 2:
-                    r1, r2 = roll_dice(cdmg), roll_dice(cdmg)
+                    r1, r2 = roll_dice(cdmg, rng=self._rng), roll_dice(cdmg, rng=self._rng)
                     ddmg = max(r1, r2)
                     ddetail = f"优势({cdmg}={r1},{r2})→{ddmg}"
                 elif eff_react == 3:
                     if cpen:
-                        extra = roll_dice(cdmg)
+                        extra = roll_dice(cdmg, rng=self._rng)
                         ddmg = dmx + extra
                         ddetail = f"贯穿!满值{dmx}+{cdmg}={extra}={ddmg}"
                     else:
@@ -715,7 +761,7 @@ class PvPFullBattleEngine(FullBattleEngine):
                         ddmg = dmx * 2
                         ddetail = f"贯穿!满值{dmx}×2={ddmg}"
                     else:
-                        extra = roll_dice(cdmg)
+                        extra = roll_dice(cdmg, rng=self._rng)
                         ddmg = dmx + extra
                         ddetail = f"{cdmg}满值{dmx}+{extra}={ddmg}"
                 else:
@@ -742,7 +788,7 @@ class PvPFullBattleEngine(FullBattleEngine):
             block_name = state.get('block_skill', '格挡')
             block_val = state.get('block_val', 0)
             block_hp = state.get('block_hp', 0)
-            rr, rd = roll_d100(def_bp_block)
+            rr, rd = roll_d100(def_bp_block, rng=self._rng)
             react_rank = success_rank(rr, block_val)
             rbs = f", {rd}" if rd else ""
             lines.append(f"{dname} 的反应【格挡:{block_name}={block_val}】:")
@@ -756,10 +802,10 @@ class PvPFullBattleEngine(FullBattleEngine):
                 # 格挡成功：盾牌承受伤害
                 lines.append(f"  {dname} 格挡成功！盾牌承受攻击。")
                 mx = max_damage(dmg_dice); blk_dmg = 0
-                if atk_rank == 2: blk_dmg = max(roll_dice(dmg_dice), roll_dice(dmg_dice))
-                elif atk_rank == 3: blk_dmg = mx + roll_dice(dmg_dice) if pen else mx
-                elif atk_rank == 4: blk_dmg = mx * 2 if (atk_result == 1 or pen) else mx + roll_dice(dmg_dice)
-                else: blk_dmg = roll_dice(dmg_dice)
+                if atk_rank == 2: blk_dmg = max(roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng))
+                elif atk_rank == 3: blk_dmg = mx + roll_dice(dmg_dice, rng=self._rng) if pen else mx
+                elif atk_rank == 4: blk_dmg = mx * 2 if (atk_result == 1 or pen) else mx + roll_dice(dmg_dice, rng=self._rng)
+                else: blk_dmg = roll_dice(dmg_dice, rng=self._rng)
                 blk_dmg = self._seasonal_melee_damage(atk_uid, def_uid, blk_dmg)
                 sr = self._absorb_damage_with_shield(def_uid, blk_dmg); blk_eff = sr[0]
                 # ── block_redirect: 伤害由召唤物承担 ──
@@ -810,12 +856,12 @@ class PvPFullBattleEngine(FullBattleEngine):
         dmg_val = 0
         dmg_detail = ""
         if winner_rank == 2:
-            r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice)
+            r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng)
             dmg_val = max(r1, r2)
             dmg_detail = f"优势({dmg_dice}={r1},{r2})→{dmg_val}"
         elif winner_rank == 3:
             if pen:
-                extra = roll_dice(dmg_dice)
+                extra = roll_dice(dmg_dice, rng=self._rng)
                 dmg_val = mx + extra
                 dmg_detail = f"贯穿!满值{mx}+{dmg_dice}={extra}={dmg_val}"
             else:
@@ -829,20 +875,20 @@ class PvPFullBattleEngine(FullBattleEngine):
                 dmg_val = mx * 2
                 dmg_detail = f"贯穿!满值{mx}×2={dmg_val}"
             else:
-                extra = roll_dice(dmg_dice)
+                extra = roll_dice(dmg_dice, rng=self._rng)
                 dmg_val = mx + extra
                 dmg_detail = f"{dmg_dice}满值{mx}+{extra}={dmg_val}"
         else:
             if dmg_adv:
-                r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice)
+                r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng)
                 dmg_val = max(r1, r2)
                 dmg_detail = f"优势({dmg_dice}={r1},{r2})→{dmg_val}"
             elif dmg_dis:
-                r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice)
+                r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng)
                 dmg_val = min(r1, r2)
                 dmg_detail = f"劣势({dmg_dice}={r1},{r2})→{dmg_val}"
             else:
-                dmg_val = roll_dice(dmg_dice)
+                dmg_val = roll_dice(dmg_dice, rng=self._rng)
                 dmg_detail = f"{dmg_dice}={dmg_val}"
 
         lines.append(f"  {winner_name} 胜利! {rank_text(winner_rank)}")
@@ -856,7 +902,7 @@ class PvPFullBattleEngine(FullBattleEngine):
         if leth and exp_dmg > 6:
             # Lethality: d(2×cur_hp) ≤ expected_damage → instant 120% max HP death
             leth_die = max(2, cur_hp * 2)
-            lr = random.randint(1, leth_die)
+            lr = self._rng.randint(1, leth_die)
             if lr <= int(exp_dmg):
                 cur_hp = 0
                 lines.append(f"  致死骰: 1d{leth_die}={lr} ≤ {int(exp_dmg)} 成功! {loser_name}死亡")
@@ -1351,7 +1397,7 @@ def _resolve_override_main(engine, uid, override):
             # Weighted random selection
             actions_list = [a for a, _ in avail]
             weights_list = [w for _, w in avail]
-            chosen = _random.choices(actions_list, weights=weights_list, k=1)[0]
+            chosen = engine._rng.choices(actions_list, weights=weights_list, k=1)[0]
             ost['main_group'] = gidx + 1
             engine._ai_override_state[uid] = ost
             return _override_action_to_cmd(engine, uid, chosen)
@@ -1373,7 +1419,7 @@ def _resolve_override_main(engine, uid, override):
         if avail:
             actions_list = [a for a, _ in avail]
             weights_list = [w for _, w in avail]
-            chosen = _random.choices(actions_list, weights=weights_list, k=1)[0]
+            chosen = engine._rng.choices(actions_list, weights=weights_list, k=1)[0]
             ost['addi_group'] = aidx + 1
             engine._ai_override_state[uid] = ost
             return _override_action_to_cmd(engine, uid, chosen)
@@ -1456,7 +1502,8 @@ def _resolve_ai_reaction_choice(engine, def_uid, can_dodge=True, can_counter=Tru
             return _random_rc.choices(choices_list, weights=weights_list, k=1)[0]
         # Fall through if no valid choices in override
 
-    if getattr(engine, 'autochess_mode', False):
+    if (getattr(engine, 'autochess_mode', False)
+            or getattr(engine, '_ai_config', {}).get('combat_policy', 'legacy') != 'legacy'):
         return choose_tactical_reaction(
             engine, None, def_uid,
             can_dodge=can_dodge, can_counter=can_counter,
@@ -1501,6 +1548,14 @@ def _ai_decide_action(engine, uid: str, Q=None):
     if getattr(engine, 'autochess_mode', False):
         cmd, reason = decide_tactical_action(engine, uid)
         return (cmd, f'AUTOCHESS:{reason}' if reason else 'AUTOCHESS')
+
+    config = getattr(engine, '_ai_config', {})
+    if config.get('combat_policy', 'legacy') != 'legacy':
+        from ai_combat import choose_combat_action
+        decision = choose_combat_action(engine, uid, config)
+        # The structured executor below owns target and parameter semantics.
+        engine._ai_structured_action = (uid, decision.action)
+        return decision.action.command, 'STRUCTURED_V2'
 
     if not char or not spells:
         return ('.i end', None)
@@ -1564,16 +1619,16 @@ def _ai_decide_action(engine, uid: str, Q=None):
                     # deformation
                     zt = char.get_attr('状态', _battle_setting('AI_DEFAULT_STATUS'))
                     deform_prob = (100 - zt) / 100.0 * _battle_setting('AI_STATE_NOISE')
-                    if _random.random() < deform_prob:
+                    if engine._rng.random() < deform_prob:
                         scale = max(max(abs(q) for q in q_vals), 1.0)
-                        q_vals = [q + _random.uniform(-deform_prob, deform_prob) * scale for q in q_vals]
+                        q_vals = [q + engine._rng.uniform(-deform_prob, deform_prob) * scale for q in q_vals]
                     if q_vals:
                         import math
                         max_q = max(q_vals)
                         exp_vals = [math.exp((q - max_q) / _battle_setting('AI_TEMPERATURE')) for q in q_vals]
                         total = sum(exp_vals)
                         probs = [e / total for e in exp_vals] if total > 0 else None
-                        idx = _random.choices(range(len(avail)), weights=probs, k=1)[0]
+                        idx = engine._rng.choices(range(len(avail)), weights=probs, k=1)[0]
                         ak, an = avail[idx]
                         # Map action key to command
                         base_ak = ak.split('__')[0] if '__' in ak else ak
@@ -1610,7 +1665,7 @@ def _ai_decide_action(engine, uid: str, Q=None):
             logging.getLogger(__name__).exception('HTTP AI policy failed; explicitly falling back to random commands')
 
     # Fallback: random among available (no Q-table, so no action_key)
-    cmd = random.choice(available)
+    cmd = engine._rng.choice(available)
     return (cmd, None)
 
 
@@ -2137,17 +2192,17 @@ def _run_ai_turns(engine, player_uid: str = None, Q=None, start_round: int = 0,
                         if av:
                             import random as _random, math
                             q_vals = [sdict.get((st, ak), 0.0) for ak, an in av]
-                            zt = _random.randint(_battle_setting('AI_SUMMON_STATUS_MIN'), _battle_setting('AI_SUMMON_STATUS_MAX'))
+                            zt = engine._rng.randint(_battle_setting('AI_SUMMON_STATUS_MIN'), _battle_setting('AI_SUMMON_STATUS_MAX'))
                             deform_prob = (100 - zt) / 100.0 * _battle_setting('AI_STATE_NOISE')
-                            if _random.random() < deform_prob:
+                            if engine._rng.random() < deform_prob:
                                 scale = max(max(abs(q) for q in q_vals), 1.0)
-                                q_vals = [q + _random.uniform(-deform_prob, deform_prob) * scale for q in q_vals]
+                                q_vals = [q + engine._rng.uniform(-deform_prob, deform_prob) * scale for q in q_vals]
                             if q_vals:
                                 max_q = max(q_vals)
                                 exp_vals = [math.exp((q - max_q) / _battle_setting('AI_TEMPERATURE')) for q in q_vals]
                                 total = sum(exp_vals)
                                 probs = [e / total for e in exp_vals] if total > 0 else None
-                                idx = _random.choices(range(len(av)), weights=probs, k=1)[0]
+                                idx = engine._rng.choices(range(len(av)), weights=probs, k=1)[0]
                                 ak, an = av[idx]
                                 # Resolve actual target name from strategy for display
                                 # (canonical candidates include hidden group members)
@@ -2208,7 +2263,38 @@ def _run_ai_turns(engine, player_uid: str = None, Q=None, start_round: int = 0,
         except Exception:
             cmd, action_key = '.s0', None
 
-        if cmd == '.i end':
+        structured = getattr(engine, '_ai_structured_action', None)
+        engine._ai_structured_action = None
+        if action_key == 'STRUCTURED_V2' and structured and cmd != '.i end':
+            from ai_policy import execute_battle_action
+            action = structured[1]
+            try:
+                result = execute_battle_action(engine, base_uid, action, charge=True)
+                if result:
+                    outputs.append(str(result))
+            except ReactionNeeded as exc:
+                # The attack has committed; charge now, never again on resume.
+                engine._consume_action(base_uid, action.slot)
+                target = exc.data.get('def_uid', '')
+                exc.data.update(battle_id=engine.group_id, target_uid=target)
+                if _is_human_controlled(engine, target):
+                    target_base = engine._resolve_uid(target)
+                    exc.data['restim_mode'] = getattr(engine, '_restim_modes', {}).get(target_base, 0)
+                    _pending_reactions[engine.group_id] = exc.data
+                    if exc.data['restim_mode'] != 1:
+                        outputs.extend(exc.data.get('prefix_lines', []))
+                    outputs.append(_build_reaction_prompt(exc.data['def_name'],
+                                   can_dodge=exc.data.get('can_dodge', True),
+                                   can_counter=exc.data.get('can_counter', True),
+                                   can_block=exc.data.get('can_block', False)))
+                    _flush_summons()
+                    return outputs
+                choice = _resolve_ai_reaction_choice(engine, target,
+                         exc.data.get('can_dodge', True), exc.data.get('can_counter', True),
+                         exc.data.get('can_block', False), attack_rank=exc.data.get('atk_rank'))
+                resolver = engine.resolve_spell_reaction if exc.data.get('spell') else engine.resolve_reaction
+                outputs.extend(resolver(exc.data, choice)[2])
+        elif cmd == '.i end':
             engine._end_turn(uid)
             # Round/turn display will be generated at the start of the next iteration
         elif cmd.startswith('.a '):
@@ -3149,12 +3235,17 @@ def create_battle():
 
     with _lock:
         if group_id in _battles:
-            # Auto-stop old battle to allow new one
-            old_engine = _battles.pop(group_id, None)
-            _pending_reactions.pop(group_id, None)
-            _debug_log(f"Auto-stopped old battle for group={group_id}")
+            if getattr(_battles[group_id], '_sealdice_settlement', None):
+                return jsonify(error=True, code='card_sync_pending',
+                               message='旧战斗尚未同步人物卡，请先使用 .btaend'), 409
+            return jsonify(error=True, message='该群已有对局，请先显式结束旧对局'), 409
 
         engine = PvPFullBattleEngine()
+        seed = data.get('seed')
+        if seed is not None:
+            if type(seed) is not int or not 0 <= seed < 2**63:
+                return jsonify(error=True, message='种子必须是非负整数'), 400
+            engine._rng.seed(seed)
         engine.group_id = group_id
         engine.team_label_mode = 'neutral' if mode == 'multi_pvp' else 'friendly'
         engine.use_dying_system = USE_DYING_SYSTEM  # apply backend config toggle
@@ -3180,7 +3271,7 @@ def create_battle():
             self_data = _find_chdata_by_serial(self_serial)
             if not self_data:
                 return jsonify({'error': True, 'message': f'未找到角色: {self_serial}'}), 400
-            self_uid = player_uid or f"self_{self_serial}_{random.randint(1000, 9999)}"
+            self_uid = player_uid or f"self_{self_serial}_{engine._rng.randint(1000, 9999)}"
             load_character_to_engine(engine, self_data, self_uid)
             engine.get_char(self_uid).name = self_data.get('name', self_serial)
             if not self_data.get('pre_transformed'):
@@ -3192,7 +3283,7 @@ def create_battle():
             for a_serial in ally_serials:
                 a_data = _find_chdata_by_serial(a_serial)
                 if a_data:
-                    a_uid = f"ally_{a_serial}_{random.randint(1000, 9999)}"
+                    a_uid = f"ally_{a_serial}_{engine._rng.randint(1000, 9999)}"
                     load_character_to_engine(engine, a_data, a_uid)
                     engine.get_char(a_uid).name = a_data.get('name', 'AI队友')
                     if not a_data.get('pre_transformed'):
@@ -3204,7 +3295,7 @@ def create_battle():
                 for o_serial in opponent_serials:
                     o_data = _find_chdata_by_serial(o_serial)
                     if o_data:
-                        o_uid = f"opp_{o_serial}_{random.randint(1000, 9999)}"
+                        o_uid = f"opp_{o_serial}_{engine._rng.randint(1000, 9999)}"
                         load_character_to_engine(engine, o_data, o_uid)
                         engine.get_char(o_uid).name = o_data.get('name', o_serial)
                         if not o_data.get('pre_transformed'):
@@ -3220,10 +3311,10 @@ def create_battle():
                     team_prefixes = {s[0] for s in team_serials if s}
                     ai_candidates = [c for c in characters_data_pvp.ALL_CHARACTERS
                                      if c.get('serial', '')[:1] not in team_prefixes]
-                random.shuffle(ai_candidates)
+                engine._rng.shuffle(ai_candidates)
                 for i in range(min(player_team_size, len(ai_candidates))):
                     ai_data = ai_candidates[i]
-                    ai_uid = f"opp_{ai_data.get('serial', '')}_{random.randint(1000, 9999)}"
+                    ai_uid = f"opp_{ai_data.get('serial', '')}_{engine._rng.randint(1000, 9999)}"
                     load_character_to_engine(engine, ai_data, ai_uid)
                     engine.get_char(ai_uid).name = ai_data.get('name', 'AI对手')
                     engine.get_char(ai_uid).serial = ai_data.get('serial', '')
@@ -3269,7 +3360,7 @@ def create_battle():
                 cdata = _find_chdata_by_serial(serial.upper())
                 if not cdata:
                     return jsonify({'error': True, 'message': f'未找到角色: {serial}'}), 400
-                uid = f"y_{serial}_{random.randint(1000, 9999)}"
+                uid = f"y_{serial}_{engine._rng.randint(1000, 9999)}"
                 load_character_to_engine(engine, cdata, uid)
                 engine.get_char(uid).name = cdata.get('name', serial)
                 engine.get_char(uid).serial = serial.upper()
@@ -3282,7 +3373,7 @@ def create_battle():
                 cdata = _find_chdata_by_serial(serial.upper())
                 if not cdata:
                     return jsonify({'error': True, 'message': f'未找到角色: {serial}'}), 400
-                uid = f"x_{serial}_{random.randint(1000, 9999)}"
+                uid = f"x_{serial}_{engine._rng.randint(1000, 9999)}"
                 load_character_to_engine(engine, cdata, uid)
                 engine.get_char(uid).name = cdata.get('name', serial)
                 engine.get_char(uid).serial = serial.upper()
@@ -3331,7 +3422,7 @@ def create_battle():
                     coord = format_coord(1, row)
                     label = f" (行动{ai+1})"
                     dex_val = char.get_attr('敏捷', 50)
-                    init_roll = random.randint(1, 100)
+                    init_roll = engine._rng.randint(1, 100)
                     il.append({'userId': entry_id, 'baseUserId': uid,
                                'name': char.name + label, 'actionIdx': ai, 'team': 'Y',
                                'dex': dex_val, 'initRoll': init_roll,
@@ -3347,7 +3438,7 @@ def create_battle():
                     coord = format_coord(w - 2, row)
                     label = f" (行动{ai+1})"
                     dex_val = char.get_attr('敏捷', 50)
-                    init_roll = random.randint(1, 100)
+                    init_roll = engine._rng.randint(1, 100)
                     il.append({'userId': entry_id, 'baseUserId': uid,
                                'name': char.name + label, 'actionIdx': ai, 'team': 'X',
                                'dex': dex_val, 'initRoll': init_roll,
@@ -3408,7 +3499,7 @@ def create_battle():
                         coord = format_coord(1, row)
                         label = f" (行动{ai+1})"
                         dex_val = char.get_attr('敏捷', 50)
-                        init_roll = random.randint(1, 100)
+                        init_roll = engine._rng.randint(1, 100)
                         il.append({'userId': entry_id, 'baseUserId': uid,
                                    'name': char.name + label, 'actionIdx': ai, 'team': 'Y',
                                    'dex': dex_val, 'initRoll': init_roll,
@@ -3424,7 +3515,7 @@ def create_battle():
                         coord = format_coord(w - 2, row)
                         label = f" (行动{ai+1})"
                         dex_val = char.get_attr('敏捷', 50)
-                        init_roll = random.randint(1, 100)
+                        init_roll = engine._rng.randint(1, 100)
                         il.append({'userId': entry_id, 'baseUserId': uid,
                                    'name': char.name + label, 'actionIdx': ai, 'team': 'X',
                                    'dex': dex_val, 'initRoll': init_roll,
@@ -3546,7 +3637,897 @@ def create_battle():
         return jsonify(result)
 
 
+def _command_preparation(ctx):
+    """Execute the preparation command after common eligibility checks."""
+    import re
+    action = ctx.action
+    effective_uid = ctx.effective_uid
+    engine = ctx.engine
+    il = ctx.il
+    my_acts = ctx.my_acts
+    needs_reaction = ctx.needs_reaction
+    output = ctx.output
+    pending_attack = ctx.pending_attack
+    pending_attacks_list = ctx.pending_attacks_list
+    turn_advanced = ctx.turn_advanced
+    try:
+        if action.startswith('.a m '):
+            coord = action[5:].strip().upper()
+            mp = engine._get_map()
+            if mp:
+                for c, occ in list(mp.get('occupants', {}).items()):
+                    if occ == effective_uid:
+                        del mp['occupants'][c]
+                mp['occupants'][coord] = effective_uid
+                engine._set_map(mp)
+            output = f"{engine.get_char(effective_uid).name} 移动至 {coord}（准备阶段，不消耗行动数）"
+        elif action in ('.s0', '.i end') or (action.startswith('.s') and len(action) > 2):
+            return jsonify({'error': True, 'message': '战斗尚未正式开始，请使用 .pr 开始战斗。准备阶段可用 .a m 移动位置。'}), 400
+        else:
+            output = ''  # no-op for unknown prep actions
+
+    finally:
+        ctx.il = il
+        ctx.my_acts = my_acts
+        ctx.needs_reaction = needs_reaction
+        ctx.output = output
+        ctx.pending_attack = pending_attack
+        ctx.pending_attacks_list = pending_attacks_list
+        ctx.turn_advanced = turn_advanced
+
+
+def _command_end_effect(ctx):
+    """Execute the end_effect command after common eligibility checks."""
+    import re
+    action = ctx.action
+    effective_uid = ctx.effective_uid
+    engine = ctx.engine
+    il = ctx.il
+    my_acts = ctx.my_acts
+    needs_reaction = ctx.needs_reaction
+    output = ctx.output
+    pending_attack = ctx.pending_attack
+    pending_attacks_list = ctx.pending_attacks_list
+    turn_advanced = ctx.turn_advanced
+    try:
+        output = engine.end_skill_effects(effective_uid, int(action[2:].split()[0]))
+
+    finally:
+        ctx.il = il
+        ctx.my_acts = my_acts
+        ctx.needs_reaction = needs_reaction
+        ctx.output = output
+        ctx.pending_attack = pending_attack
+        ctx.pending_attacks_list = pending_attacks_list
+        ctx.turn_advanced = turn_advanced
+
+
+def _command_end_turn(ctx):
+    """Execute the end_turn command after common eligibility checks."""
+    import re
+    effective_uid = ctx.effective_uid
+    engine = ctx.engine
+    entry_uid = ctx.entry_uid
+    il = ctx.il
+    my_acts = ctx.my_acts
+    needs_reaction = ctx.needs_reaction
+    output = ctx.output
+    pending_attack = ctx.pending_attack
+    pending_attacks_list = ctx.pending_attacks_list
+    turn_advanced = ctx.turn_advanced
+    try:
+        remaining_main = my_acts.get('主动', 0)
+        remaining_extra = my_acts.get('附加', 0)
+        char_name = engine.get_char(effective_uid).name
+        # Action pool lives under the stable summon-group key, never the
+        # (possibly promoted) representative uid.
+        group_key = engine._summon_group_key(entry_uid)
+        actions_dict = engine._get_actions()
+        actions_dict[group_key] = {'主动': 0, '附加': 0}
+        engine._set_actions(actions_dict)
+        output = engine._end_turn(entry_uid)
+        if isinstance(output, str):
+            pass
+        else:
+            output = f"{char_name} 结束回合（剩余主动×{remaining_main} 附加×{remaining_extra}）"
+        turn_advanced = True
+
+    finally:
+        ctx.il = il
+        ctx.my_acts = my_acts
+        ctx.needs_reaction = needs_reaction
+        ctx.output = output
+        ctx.pending_attack = pending_attack
+        ctx.pending_attacks_list = pending_attacks_list
+        ctx.turn_advanced = turn_advanced
+
+
+def _command_basic_attack(ctx):
+    """Execute the basic_attack command after common eligibility checks."""
+    import re
+    active_entry = ctx.active_entry
+    args = ctx.args
+    batch_summons = ctx.batch_summons
+    battle_id = ctx.battle_id
+    count = ctx.count
+    data = ctx.data
+    effective_uid = ctx.effective_uid
+    engine = ctx.engine
+    il = ctx.il
+    my_acts = ctx.my_acts
+    needs_reaction = ctx.needs_reaction
+    output = ctx.output
+    pending_attack = ctx.pending_attack
+    pending_attacks_list = ctx.pending_attacks_list
+    restim_mode = ctx.restim_mode
+    target = ctx.target
+    turn_advanced = ctx.turn_advanced
+    try:
+        if batch_summons:
+            sum_enemy_text = _enemy_list_text(engine, batch_summons[0]['userId'])
+            sum_name = active_entry.get('name', '召唤物')
+
+            # Determine common enemy and reaction choice (used for all summons)
+            enemies_s = engine._enemy_target_entries(batch_summons[0]['userId'])
+            if not enemies_s:
+                return jsonify({'error': True, 'message': '没有可攻击的敌人'}), 400
+            requested = data.get('_ui_target') or target
+            common_tid = requested if any(e['userId'] == requested for e in enemies_s) else enemies_s[0]['userId']
+            tgt_entry_common = engine._unit_il_entry(common_tid, il)
+            tgt_name = (tgt_entry_common or {}).get('name', common_tid)
+
+            # Determine if defender is human and pre-compute AI reaction choice
+            is_human_defender = _is_human_controlled(engine, common_tid)
+            ai_choice = None
+            if not is_human_defender:
+                ai_choice = _resolve_ai_reaction_choice(engine, common_tid, can_dodge=True, can_counter=True)
+            # Now process all summons for count iterations
+            batch_entries = []
+            actual_s0_count = 0
+            for act_num in range(count):
+                if my_acts.get('主动', 0) <= 0:
+                    break
+                for i, sum_entry in enumerate(batch_summons, 1):
+                    sum_uid = sum_entry['userId']
+                    sum_char = engine.get_char(sum_uid)
+                    sum_hp = engine._get_combat_hp(sum_uid) or 0
+                    sum_hp_max = sum_char.get_attr('体力上限', sum_hp) if sum_char else sum_hp
+                    sum_skills = sum_entry.get('skills', [])
+                    if sum_skills:
+                        sum_sk = sum_skills[0]
+                        sum_bn = sum_sk.get('name', '斗殴')
+                        sum_bv = sum_sk.get('val', 25)
+                    # ── Override with .bta custom skill / dice / pen / leth if provided ──
+                    _custom_sv2 = data.get('skill_value')
+                    if _custom_sv2 is not None:
+                        sum_bv = int(_custom_sv2)
+                    dd_s = engine._get_damage_dice(sum_uid, sum_bn)
+                    p_s = sum_char.get_attr('伤害贯穿', 1)
+                    l_s = sum_char.get_attr('致死骰', 1) or 0
+                    _custom_dd = data.get('damage_dice', '')
+                    if _custom_dd:
+                        dd_s = _custom_dd
+                    _custom_pen = data.get('penetration')
+                    if _custom_pen is not None:
+                        p_s = int(_custom_pen)
+                    _custom_leth = data.get('lethality')
+                    if _custom_leth is not None:
+                        l_s = int(_custom_leth)
+                    header_s = f"斗殴→{tgt_name}"
+                    lines_s = []
+                    try:
+                        _, _, lines_s = engine._coc7_attack(sum_uid, common_tid, sum_bn, sum_bv, dd_s, p_s, l_s, bp_suffix=data.get('bp_suffix', ''))
+                    except ReactionNeeded as e_s:
+                        e_s.data['battle_id'] = battle_id
+                        if not is_human_defender:
+                            # Use pre-computed AI choice
+                            _, _, lines_s = engine.resolve_reaction(e_s.data, ai_choice)
+                        else:
+                            def_base_s = e_s.data.get('def_uid', '').split('__act')[0] if '__act' in str(e_s.data.get('def_uid', '')) else e_s.data.get('def_uid', '')
+                            auto_react = getattr(engine, '_auto_react', {}).get(def_base_s)
+                            if auto_react and auto_react.get('remaining', 0) > 0:
+                                choice_auto = auto_react['type']
+                                # Validate applicability
+                                can_dodge_s = e_s.data.get('can_dodge', True)
+                                can_counter_s = e_s.data.get('can_counter', True)
+                                can_block_s = e_s.data.get('can_block', False)
+                                is_valid_s = ((choice_auto == 'dodge' and can_dodge_s) or
+                                              (choice_auto == 'counter' and can_counter_s) or
+                                              (choice_auto == 'block' and can_block_s))
+                                if not is_valid_s:
+                                    choice_auto = 'dodge' if can_dodge_s else 'counter' if can_counter_s else 'block' if can_block_s else 'dodge'
+                                    lines_s = [f"（自动反应不适用，已自动切换为{choice_auto}）"]
+                                else:
+                                    lines_s = []
+                                auto_react['remaining'] -= 1
+                                if auto_react['remaining'] <= 0:
+                                    engine._auto_react.pop(def_base_s, None)
+                                _, _, react_lines_s = engine.resolve_reaction(e_s.data, choice_auto)
+                                lines_s.extend(react_lines_s)
+                                lines_s.append(f"（自动反应：{choice_auto}，剩余 {auto_react.get('remaining', 0)} 次）")
+                            else:
+                                e_s.data['restim_mode'] = restim_mode
+                                pending_attacks_list.append(e_s.data)
+                                lines_s = e_s.data.get('prefix_lines', [])
+                    # Consume action once per count iteration (not per summon)
+                    if i == len(batch_summons):
+                        my_acts = engine._consume_action(effective_uid, '主动')
+                        actual_s0_count += 1
+                    # Refresh HP after attack (counter-attack may have damaged summon)
+                    sum_hp_after = engine._get_combat_hp(sum_uid) or 0
+                    batch_entries.append({
+                        'name': sum_name,
+                        'display_name': f"{sum_name} {i}#",
+                        'hp': sum_hp_after, 'hp_max': sum_hp_max, 'alive': sum_hp_after > 0,
+                        'round_header': '', 'enemy_text': sum_enemy_text if i == 1 and act_num == 0 else '',
+                        'attack_header': header_s,
+                        'attack_details': lines_s,
+                    })
+            if pending_attacks_list:
+                first = pending_attacks_list[0]
+                pending_attack = {
+                    'attacker_name': first['atk_name'],
+                    'defender_name': first['def_name'],
+                    'defender_id': first['def_uid'],
+                    'defender_serial': '',
+                    'skill_name': first['skill_name'],
+                    'skill_value': first['skill_val'],
+                    'batch_count': len(pending_attacks_list),
+                }
+                _pending_reactions[battle_id] = pending_attacks_list
+                needs_reaction = True
+            if batch_entries:
+                output = _format_summon_attack_block(sum_name, batch_entries)
+                if pending_attacks_list:
+                    first = pending_attacks_list[0]
+                    output += _build_reaction_prompt(
+                        first['def_name'],
+                        can_dodge=True, can_counter=True,
+                        can_block=first.get('can_block', False))
+                    if actual_s0_count > 0:
+                        output += f'\n（已执行 {actual_s0_count} 次攻击，剩余 {len(pending_attacks_list)} 次待反应）'
+            # Skip the regular .s0 handler
+        else:
+            # ── Regular single-character .s0 ──
+            if my_acts.get('主动', 0) <= 0:
+                return jsonify({'error': True, 'message': '主动作次数已用尽！'}), 400
+            char = engine.get_char(effective_uid)
+            # For summons, skills are on the initiative entry, not character attrs
+            if active_entry.get('isSummon'):
+                sum_skills_reg = active_entry.get('skills', [])
+                if sum_skills_reg:
+                    bn = sum_skills_reg[0].get('name', '斗殴')
+                    bv = sum_skills_reg[0].get('val', 25)
+                else:
+                    bn, bv = char.get_best_melee()
+            else:
+                bn, bv = char.get_best_melee()
+            enemies = [e for e in engine._enemy_target_entries(effective_uid)
+                       if e.get('team') != active_entry.get('team', 'Y')]
+            if not enemies:
+                return jsonify({'error': True, 'message': '没有可攻击的敌人'}), 400
+
+            tid = None
+            if target and any(e['userId'] == target for e in enemies):
+                tid = target
+            if not tid:
+                tid = _resolve_target_by_serial(engine, effective_uid, args)
+            if not tid:
+                tgt_idx = _parse_target_index(args)
+                if tgt_idx is not None:
+                    tid = _resolve_enemy_index(engine, effective_uid, tgt_idx)
+                    if not tid:
+                        return jsonify({'error': True, 'message': f'无效的敌方编号: {tgt_idx}'}), 400
+            if not tid:
+                args_stripped_s0 = (args or '').strip().upper()
+                if args_stripped_s0 in ('R', 'RP'):
+                    import random as _rnd_s0
+                    candidates_s0 = [e['userId'] for e in enemies]
+                    if args_stripped_s0 == 'RP':
+                        candidates_s0 = [e['userId'] for e in enemies if not e.get('isSummon')]
+                    if candidates_s0:
+                        tid = _rnd_s0.choice(candidates_s0)
+                    else:
+                        return jsonify({'error': True, 'message': '没有符合条件的随机目标（RP=不含召唤物）'}), 400
+                elif args and args.strip():
+                    return jsonify({'error': True, 'message': '目标不可选中或无效，请重新选择'}), 400
+                else:
+                    tid = enemies[0]['userId']
+
+            # ── Override with .bta custom skill / dice / pen / leth if provided ──
+            _custom_sv = data.get('skill_value')
+            if _custom_sv is not None:
+                bv = int(_custom_sv)
+            _custom_sn = data.get('skill_name', '')
+            if _custom_sn:
+                bn = _custom_sn
+            dd = engine._get_damage_dice(effective_uid, bn)
+            p = char.get_attr('伤害贯穿', 1)
+            l = char.get_attr('致死骰', 1) or 0
+            _custom_dd = data.get('damage_dice', '')
+            if _custom_dd:
+                dd = _custom_dd
+            _custom_pen = data.get('penetration')
+            if _custom_pen is not None:
+                p = int(_custom_pen)
+            _custom_leth = data.get('lethality')
+            if _custom_leth is not None:
+                l = int(_custom_leth)
+            bp = data.get('bp_suffix', '') or ''
+
+            all_s0_lines = []
+            actual_s0_count = 0
+            for _c in range(count):
+                if my_acts.get('主动', 0) <= 0:
+                    break
+                # Check target still alive
+                tgt_hp = engine._get_combat_hp(tid) or 0
+                if tgt_hp <= 0:
+                    break
+                try:
+                    _, _, lines = engine._coc7_attack(effective_uid, tid, bn, bv, dd, p, l, bp_suffix=bp)
+                    all_s0_lines.extend(lines)
+                    my_acts = engine._consume_action(effective_uid, '主动')
+                    actual_s0_count += 1
+                except ReactionNeeded as e:
+                    e.data['battle_id'] = battle_id
+                    e.data['target_uid'] = tid
+                    def_uid = e.data.get('def_uid', '')
+                    if not _is_human_controlled(engine, def_uid):
+                        # AI defender → auto-resolve (with .setaiact react override)
+                        choice = _resolve_ai_reaction_choice(engine, def_uid, can_dodge=True, can_counter=True, attack_rank=e.data.get('atk_rank'))
+                        _, _, lines = engine.resolve_reaction(e.data, choice)
+                        all_s0_lines.extend(lines)
+                        my_acts = engine._consume_action(effective_uid, '主动')
+                        actual_s0_count += 1
+                    else:
+                        # ── Human defender → check auto-reaction first ──
+                        def_base_s0 = def_uid.split('__act')[0] if '__act' in str(def_uid) else def_uid
+                        auto_react_s0 = getattr(engine, '_auto_react', {}).get(def_base_s0)
+                        if auto_react_s0 and auto_react_s0.get('remaining', 0) > 0:
+                            choice_s0 = auto_react_s0['type']
+                            auto_react_s0['remaining'] -= 1
+                            if auto_react_s0['remaining'] <= 0:
+                                engine._auto_react.pop(def_base_s0, None)
+                            _, _, lines = engine.resolve_reaction(e.data, choice_s0)
+                            all_s0_lines.extend(lines)
+                            my_acts = engine._consume_action(effective_uid, '主动')
+                            actual_s0_count += 1
+                            auto_label_s0 = '闪避' if choice_s0 == 'dodge' else '格挡' if choice_s0 == 'block' else '反击'
+                            remaining_s0 = engine._auto_react.get(def_base_s0, {}).get('remaining', 0)
+                            all_s0_lines.append(f"（自动反应：{auto_label_s0}，剩余 {remaining_s0} 次）")
+                        else:
+                            # ── Collect into batch list (don't break) ──
+                            e.data['restim_mode'] = restim_mode
+                            pending_attacks_list.append(e.data)
+                            my_acts = engine._consume_action(effective_uid, '主动')
+                            actual_s0_count += 1
+                            if restim_mode == 1:
+                                all_s0_lines.append(f"{e.data['atk_name']} 对 {e.data['def_name']} 发起攻击！")
+                            else:
+                                all_s0_lines.extend(e.data['prefix_lines'])
+            # ── After loop: handle pending batch reactions ──
+            if pending_attacks_list:
+                # Build consolidated pending_attack info from first entry
+                first = pending_attacks_list[0]
+                def_char2 = engine.get_char(first.get('def_uid', ''))
+                pending_attack = {
+                    'attacker_name': first['atk_name'],
+                    'defender_name': first['def_name'],
+                    'defender_id': first['def_uid'],
+                    'defender_serial': getattr(def_char2, 'serial', '') if def_char2 else '',
+                    'skill_name': first['skill_name'],
+                    'skill_value': first['skill_val'],
+                    'atk_roll': first['atk_result'],
+                    'atk_rank': first['atk_rank'],
+                    'atk_rank_text': rank_text(first['atk_rank']),
+                    'dodge_val': first['dodge_val'],
+                    'counter_val': first['counter_val'],
+                    'damage_dice': first['dmg_dice'],
+                    'penetration': first['pen'],
+                    'batch_count': len(pending_attacks_list),
+                }
+                _pending_reactions[battle_id] = pending_attacks_list
+                needs_reaction = True
+                react_prompt = _build_reaction_prompt(
+                    first['def_name'],
+                    can_dodge=True, can_counter=True,
+                    can_block=first.get('can_block', False))
+                all_s0_lines.append(react_prompt)
+                if actual_s0_count > 0:
+                    all_s0_lines.append(f'（已执行 {actual_s0_count} 次攻击，剩余 {len(pending_attacks_list)} 次待反应）')
+            output = '\n'.join(all_s0_lines) if all_s0_lines else output
+
+    finally:
+        ctx.il = il
+        ctx.my_acts = my_acts
+        ctx.needs_reaction = needs_reaction
+        ctx.output = output
+        ctx.pending_attack = pending_attack
+        ctx.pending_attacks_list = pending_attacks_list
+        ctx.turn_advanced = turn_advanced
+
+
+def _command_skill(ctx):
+    """Execute the skill command after common eligibility checks."""
+    import re
+    action = ctx.action
+    args = ctx.args
+    battle_id = ctx.battle_id
+    count = ctx.count
+    data = ctx.data
+    effective_uid = ctx.effective_uid
+    engine = ctx.engine
+    il = ctx.il
+    my_acts = ctx.my_acts
+    needs_reaction = ctx.needs_reaction
+    output = ctx.output
+    pending_attack = ctx.pending_attack
+    pending_attacks_list = ctx.pending_attacks_list
+    restim_mode = ctx.restim_mode
+    turn_advanced = ctx.turn_advanced
+    try:
+        sn = int(action[2:])
+        char = engine.get_char(effective_uid)
+        spells = char.spells or engine.load_spells(effective_uid)
+        spell = next((s for s in spells if s['index'] == sn), None)
+        if not spell:
+            # Build helpful message listing available skills
+            available = sorted(s['index'] for s in spells)
+            avail_str = ', '.join(f".s{i}({next((s['name'] for s in spells if s['index']==i), '?')})" for i in available) if available else '无'
+            current_phase = getattr(char, 'phase', 1)
+            phase_hint = f' [当前阶段: {current_phase}]' if current_phase != 1 else ''
+            return jsonify({'error': True,
+                'message': f'未找到技能{sn}{phase_hint}。可用技能: {avail_str}'}), 404
+
+        timing = spell.get('时机', '2')
+        is_passive = has_timing(timing, '1')
+        can_main = has_timing(timing, '2')
+        can_extra = has_timing(timing, '3')
+
+        # Determine which action slot to use (附加优先)
+        use_extra = False
+        if can_extra and my_acts.get('附加', 0) > 0:
+            use_extra = True
+        elif can_main and my_acts.get('主动', 0) > 0:
+            use_extra = False
+        elif can_extra and not can_main:
+            return jsonify({'error': True, 'message': '附加动作次数已用尽！'}), 400
+        elif can_main:
+            return jsonify({'error': True, 'message': '主动作次数已用尽！'}), 400
+        elif is_passive:
+            use_extra = False  # passives don't consume actions
+        else:
+            return jsonify({'error': True, 'message': f'【{spell["name"]}】不能在主动作阶段使用'}), 400
+
+        action_type = '附加' if use_extra else '主动'
+
+        # Resolve target: graveyard (revive) > serial > numeric index > smart target
+        tgt = data.get('_ui_target') if getattr(engine, '_ui_deferred_ai', False) else None
+        args_stripped = (args or '').strip()
+        revive_arg_uid = None
+        if _revive_target_arg(engine, effective_uid, spell):
+            revive_arg_uid = tgt or _resolve_graveyard_target(engine, effective_uid, args)
+        if revive_arg_uid:
+            # Dead allies are not living-enemy targets: bind the revive
+            # to the exact graveyard UID resolved for this cast.
+            engine._revive_selected_uid = revive_arg_uid
+            tgt = revive_arg_uid
+        else:
+            if _revive_target_arg(engine, effective_uid, spell):
+                engine._revive_selected_uid = None
+            tgt = tgt or _resolve_target_by_serial(engine, effective_uid, args)
+        if not tgt:
+            tgt_idx = _parse_target_index(args)
+            if tgt_idx is not None:
+                tgt = _resolve_enemy_index(engine, effective_uid, tgt_idx)
+                if not tgt:
+                    return jsonify({'error': True, 'message': f'无效的敌方编号: {tgt_idx}'}), 400
+        if not tgt:
+            args_stripped_upper = args_stripped.upper()
+            if args_stripped_upper in ('R', 'RP'):
+                # Force random target selection (R=含召唤物, RP=不含)
+                tgt = engine._pick_random_target(effective_uid, include_summons=(args_stripped_upper == 'R'))
+                if not tgt:
+                    return jsonify({'error': True, 'message': '没有符合条件的随机目标'}), 400
+            elif args_stripped:
+                return jsonify({'error': True, 'message': '目标不可选中或无效，请重新选择'}), 400
+            else:
+                tgt = engine._smart_target(effective_uid, spell)
+        all_sp_out = []
+        actual_sp = 0
+        _is_revive_spell = _revive_target_arg(engine, effective_uid, spell)
+        for _sc in range(count):
+            if my_acts.get(action_type, 0) <= 0: break
+            tgt_hp_sp = engine._get_combat_hp(tgt) if tgt else None
+            # A revive target is dead by definition; only break when the
+            # revive actually brought it back and the next cast has no target.
+            if (not _is_revive_spell and tgt_hp_sp is not None
+                    and tgt_hp_sp <= 0 and actual_sp > 0): break
+            try:
+                out = engine._execute_spell(effective_uid, tgt, spell)
+                all_sp_out.append(out if isinstance(out, str) else str(out))
+                if not action_committed(out):
+                    break
+                if not is_passive:
+                    my_acts = engine._consume_action(effective_uid, action_type)
+                actual_sp += 1
+            except ReactionNeeded as e:
+                e.data['battle_id'] = battle_id
+                e.data['target_uid'] = e.data.get('def_uid', '')
+                def_uid_sp = e.data.get('def_uid', '')
+                if not _is_human_controlled(engine, def_uid_sp):
+                    # AI defender -> auto-resolve spell reaction (with .setaiact react override)
+                    can_dodge_sp_ai = e.data.get('can_dodge', True)
+                    can_counter_sp_ai = e.data.get('can_counter', True)
+                    can_block_sp_ai = e.data.get('can_block', False)
+                    choice_sp = _resolve_ai_reaction_choice(engine, def_uid_sp, can_dodge_sp_ai, can_counter_sp_ai, can_block_sp_ai, attack_rank=e.data.get('atk_rank'))
+                    dodged_sp, countered_sp, lines_sp = engine.resolve_spell_reaction(e.data, choice_sp)
+                    all_sp_out.extend(lines_sp)
+                    if not is_passive:
+                        my_acts = engine._consume_action(effective_uid, action_type)
+                    actual_sp += 1
+                else:
+                    # Human defender: check auto-reaction first
+                    def_base_sp2 = def_uid_sp.split('__act')[0] if '__act' in str(def_uid_sp) else def_uid_sp
+                    auto_react_sp2 = getattr(engine, '_auto_react', {}).get(def_base_sp2)
+                    if auto_react_sp2 and auto_react_sp2.get('remaining', 0) > 0:
+                        choice_sp2 = auto_react_sp2['type']
+                        can_dodge_sp2 = e.data.get('can_dodge', True)
+                        can_counter_sp2 = e.data.get('can_counter', True)
+                        can_block_sp2 = e.data.get('can_block', False)
+                        is_valid_sp2 = ((choice_sp2 == 'dodge' and can_dodge_sp2) or
+                                        (choice_sp2 == 'counter' and can_counter_sp2) or
+                                        (choice_sp2 == 'block' and can_block_sp2))
+                        if not is_valid_sp2:
+                            # Auto-reaction type doesn't apply to this attack
+                            auto_retry = getattr(engine, '_auto_react_retry', 0)
+                            if auto_retry:
+                                # Auto-switch to first available reaction type
+                                choice_sp2 = 'dodge' if can_dodge_sp2 else 'counter' if can_counter_sp2 else 'block' if can_block_sp2 else 'dodge'
+                                all_sp_out.append(f"（自动反应「{auto_react_sp2['type']}」不适用，已自动切换为{choice_sp2}，剩余 {auto_react_sp2['remaining']} 次）")
+                                # Execute the switched reaction (same as valid path below)
+                                auto_react_sp2['remaining'] -= 1
+                                if auto_react_sp2['remaining'] <= 0:
+                                    engine._auto_react.pop(def_base_sp2, None)
+                                dodged_sp2, countered_sp2, lines_sp2 = engine.resolve_spell_reaction(e.data, choice_sp2)
+                                all_sp_out.extend(lines_sp2)
+                                if not is_passive:
+                                    my_acts = engine._consume_action(effective_uid, action_type)
+                                actual_sp += 1
+                                auto_label_sp2 = '闪避' if choice_sp2 == 'dodge' else '格挡' if choice_sp2 == 'block' else '反击'
+                                remaining_sp2 = engine._auto_react.get(def_base_sp2, {}).get('remaining', 0)
+                                all_sp_out.append(f"（自动反应：{auto_label_sp2}，剩余 {remaining_sp2} 次）")
+                            else:
+                                # Preserve count, fall back to manual reaction
+                                all_sp_out.append(f"（自动反应「{auto_react_sp2['type']}」不适用于本次攻击，剩余 {auto_react_sp2['remaining']} 次未消耗，请手动选择反应）")
+                                # Fall through to pending/manual reaction path
+                        else:
+                            # Valid auto-reaction: decrement and execute
+                            auto_react_sp2['remaining'] -= 1
+                            if auto_react_sp2['remaining'] <= 0:
+                                engine._auto_react.pop(def_base_sp2, None)
+                            dodged_sp2, countered_sp2, lines_sp2 = engine.resolve_spell_reaction(e.data, choice_sp2)
+                            all_sp_out.extend(lines_sp2)
+                            if not is_passive:
+                                my_acts = engine._consume_action(effective_uid, action_type)
+                            actual_sp += 1
+                            auto_label_sp2 = '闪避' if choice_sp2 == 'dodge' else '格挡' if choice_sp2 == 'block' else '反击'
+                            remaining_sp2 = engine._auto_react.get(def_base_sp2, {}).get('remaining', 0)
+                            all_sp_out.append(f"（自动反应：{auto_label_sp2}，剩余 {remaining_sp2} 次）")
+                    else:
+                        # Human defender: check if any reaction options exist
+                        can_dodge_sp = e.data.get('can_dodge', True)
+                        can_counter_sp = e.data.get('can_counter', True)
+                        can_block_sp = e.data.get('can_block', False)
+                        if not can_dodge_sp and not can_counter_sp and not can_block_sp:
+                            # No reaction possible → spell connects without reaction
+                            all_sp_out.extend(e.data.get('prefix_lines', []))
+                            if not is_passive:
+                                my_acts = engine._consume_action(effective_uid, action_type)
+                            actual_sp += 1
+                        else:
+                            # Store pending reaction; only show available options
+                            # Consume action now — reaction only changes outcome, not the fact the action was spent
+                            if not is_passive:
+                                my_acts = engine._consume_action(effective_uid, action_type)
+                            actual_sp += 1
+                            def_char_sp = engine.get_char(def_uid_sp)
+                            defender_serial_sp = getattr(def_char_sp, 'serial', '') if def_char_sp else ''
+                            pending_attack = {
+                            'attacker_name': e.data['atk_name'],
+                            'defender_name': e.data['def_name'],
+                            'defender_id': e.data['def_uid'],
+                            'defender_serial': defender_serial_sp,
+                            'skill_name': e.data.get('spell_name', e.data.get('skill_name', '')),
+                            'skill_value': e.data.get('skill_val', 100),
+                            'atk_roll': e.data['atk_result'],
+                            'atk_rank': e.data['atk_rank'],
+                            'atk_rank_text': rank_text(e.data['atk_rank']),
+                            'dodge_val': e.data['dodge_val'],
+                            'counter_val': e.data.get('counter_val', 0),
+                            'damage_dice': e.data['dmg_dice'],
+                            'penetration': e.data['pen'],
+                            'reaction_type': 'spell',
+                            'can_dodge': can_dodge_sp,
+                            'can_counter': can_counter_sp,
+                            'can_block': can_block_sp,
+                        }
+                        e.data['restim_mode'] = restim_mode
+                        pending_attacks_list.append(e.data)
+                        # Build single pending_attack for display
+                        pending_attack = {
+                            'attacker_name': e.data['atk_name'],
+                            'defender_name': e.data['def_name'],
+                            'defender_id': e.data['def_uid'],
+                            'defender_serial': defender_serial_sp,
+                            'skill_name': e.data.get('spell_name', e.data.get('skill_name', '')),
+                            'skill_value': e.data.get('skill_val', 100),
+                            'atk_roll': e.data['atk_result'],
+                            'atk_rank': e.data['atk_rank'],
+                            'atk_rank_text': rank_text(e.data['atk_rank']),
+                            'dodge_val': e.data['dodge_val'],
+                            'counter_val': e.data.get('counter_val', 0),
+                            'damage_dice': e.data['dmg_dice'],
+                            'penetration': e.data['pen'],
+                            'reaction_type': 'spell',
+                            'can_dodge': can_dodge_sp,
+                            'can_counter': can_counter_sp,
+                            'can_block': can_block_sp,
+                            'batch_count': 1,
+                        }
+                        if restim_mode == 1:
+                            spell_name_sp = e.data.get('skill_name', '技能')
+                            all_sp_out.append(f"{e.data['atk_name']} 释放【{spell_name_sp}】→ {e.data['def_name']}！")
+                        else:
+                            all_sp_out.extend(e.data.get('prefix_lines', []))
+        # ── After loop: handle pending batch reactions ──
+        if pending_attacks_list:
+            _pending_reactions[battle_id] = pending_attacks_list
+            needs_reaction = True
+            first_sp = pending_attacks_list[0]
+            react_prompt = _build_reaction_prompt(
+                first_sp['def_name'],
+                can_dodge=first_sp.get('can_dodge', True),
+                can_counter=first_sp.get('can_counter', True),
+                can_block=first_sp.get('can_block', False))
+            all_sp_out.append(react_prompt)
+            if actual_sp > 0:
+                all_sp_out.append(f'（已执行 {actual_sp} 次技能，剩余 {len(pending_attacks_list)} 次待反应）')
+        output = '\n'.join(all_sp_out) if all_sp_out else ''
+        if _is_revive_spell:
+            engine._revive_selected_uid = None
+
+    finally:
+        ctx.il = il
+        ctx.my_acts = my_acts
+        ctx.needs_reaction = needs_reaction
+        ctx.output = output
+        ctx.pending_attack = pending_attack
+        ctx.pending_attacks_list = pending_attacks_list
+        ctx.turn_advanced = turn_advanced
+
+
+def _command_additional(ctx):
+    """Execute the additional command after common eligibility checks."""
+    import re
+    action = ctx.action
+    args = ctx.args
+    battle_id = ctx.battle_id
+    data = ctx.data
+    effective_uid = ctx.effective_uid
+    engine = ctx.engine
+    il = ctx.il
+    my_acts = ctx.my_acts
+    needs_reaction = ctx.needs_reaction
+    output = ctx.output
+    pending_attack = ctx.pending_attack
+    pending_attacks_list = ctx.pending_attacks_list
+    restim_mode = ctx.restim_mode
+    turn_advanced = ctx.turn_advanced
+    try:
+        if my_acts.get('附加', 0) <= 0:
+            return jsonify({'error': True, 'message': '附加动作次数已用尽！'}), 400
+
+        sub = action[3:]
+        if sub.startswith('m '):
+            out_move = engine._move_explicit(effective_uid, sub[2:])
+            output = str(out_move)
+            if action_committed(out_move):
+                engine._consume_action(effective_uid, '附加')
+        elif sub.startswith('s'):
+            sn = int(sub[1:])
+            char = engine.get_char(effective_uid)
+            spells = char.spells or engine.load_spells(effective_uid)
+            spell = next((s for s in spells if s['index'] == sn), None)
+            if not spell:
+                # Build helpful message listing available skills
+                available = sorted(s['index'] for s in spells)
+                avail_str = ', '.join(f".s{i}({next((s['name'] for s in spells if s['index']==i), '?')})" for i in available) if available else '无'
+                current_phase = getattr(char, 'phase', 1)
+                phase_hint = f' [当前阶段: {current_phase}]' if current_phase != 1 else ''
+                return jsonify({'error': True,
+                    'message': f'未找到技能{sn}{phase_hint}。可用技能: {avail_str}'}), 404
+            timing = spell.get('时机', '2')
+            if not has_timing(timing, '3'):
+                return jsonify({'error': True, 'message': f'【{spell["name"]}】不能在附加动作阶段使用'}), 400
+            # Resolve target: serial from args > numeric index from args > smart target
+            tgt = data.get('_ui_target') if getattr(engine, '_ui_deferred_ai', False) else None
+            args_stripped_extra = (args or '').strip()
+            tgt = tgt or _resolve_target_by_serial(engine, effective_uid, args)
+            if not tgt:
+                tgt_idx = _parse_target_index(args)
+                if tgt_idx is not None:
+                    tgt = _resolve_enemy_index(engine, effective_uid, tgt_idx)
+                    if not tgt:
+                        return jsonify({'error': True, 'message': f'无效的敌方编号: {tgt_idx}'}), 400
+            if not tgt:
+                if args_stripped_extra:
+                    return jsonify({'error': True, 'message': '目标不可选中或无效，请重新选择'}), 400
+                tgt = engine._smart_target(effective_uid, spell)
+            try:
+                out = engine._execute_spell(effective_uid, tgt, spell)
+                output = out if isinstance(out, str) else str(out)
+                if action_committed(out):
+                    engine._consume_action(effective_uid, '附加')
+            except ReactionNeeded as e:
+                e.data['battle_id'] = battle_id
+                def_uid_as = e.data.get('def_uid', '')
+                if not _is_human_controlled(engine, def_uid_as):
+                    # AI defender -> auto-resolve spell reaction (with .setaiact react override)
+                    can_dodge_as_ai = e.data.get('can_dodge', True)
+                    can_counter_as_ai = e.data.get('can_counter', True)
+                    can_block_as_ai = e.data.get('can_block', False)
+                    choice_as = _resolve_ai_reaction_choice(engine, def_uid_as, can_dodge_as_ai, can_counter_as_ai, can_block_as_ai, attack_rank=e.data.get('atk_rank'))
+                    dodged_as, countered_as, lines_as = engine.resolve_spell_reaction(e.data, choice_as)
+                    output = '\n'.join(lines_as)
+                    engine._consume_action(effective_uid, '附加')
+                else:
+                    # Human defender → check auto-reaction first
+                    def_base_as2 = def_uid_as.split('__act')[0] if '__act' in str(def_uid_as) else def_uid_as
+                    auto_react_as2 = getattr(engine, '_auto_react', {}).get(def_base_as2)
+                    if auto_react_as2 and auto_react_as2.get('remaining', 0) > 0:
+                        choice_as2 = auto_react_as2['type']
+                        can_dodge_as2 = e.data.get('can_dodge', True)
+                        can_counter_as2 = e.data.get('can_counter', True)
+                        can_block_as2 = e.data.get('can_block', False)
+                        is_valid_as2 = ((choice_as2 == 'dodge' and can_dodge_as2) or
+                                        (choice_as2 == 'counter' and can_counter_as2) or
+                                        (choice_as2 == 'block' and can_block_as2))
+                        if not is_valid_as2:
+                            choice_as2 = 'dodge' if can_dodge_as2 else 'counter' if can_counter_as2 else 'dodge'
+                        auto_react_as2['remaining'] -= 1
+                        if auto_react_as2['remaining'] <= 0:
+                            engine._auto_react.pop(def_base_as2, None)
+                        dodged_as2, countered_as2, lines_as2 = engine.resolve_spell_reaction(e.data, choice_as2)
+                        output = '\n'.join(lines_as2)
+                        engine._consume_action(effective_uid, '附加')
+                        auto_label_as2 = '闪避' if choice_as2 == 'dodge' else '格挡' if choice_as2 == 'block' else '反击'
+                        remaining_as2 = engine._auto_react.get(def_base_as2, {}).get('remaining', 0)
+                        output += f"\n（自动反应：{auto_label_as2}，剩余 {remaining_as2} 次）"
+                    else:
+                        # Human defender -> store pending reaction
+                        # Consume action now — reaction only affects outcome, not the fact the action was spent
+                        engine._consume_action(effective_uid, '附加')
+                        def_char_as = engine.get_char(def_uid_as)
+                        defender_serial_as = getattr(def_char_as, 'serial', '') if def_char_as else ''
+                        pending_attack = {
+                            'attacker_name': e.data['atk_name'],
+                            'defender_name': e.data['def_name'],
+                            'defender_id': e.data['def_uid'],
+                            'defender_serial': defender_serial_as,
+                            'skill_name': e.data.get('spell_name', e.data.get('skill_name', '')),
+                            'skill_value': e.data.get('skill_val', 100),
+                            'atk_roll': e.data['atk_result'],
+                            'atk_rank': e.data['atk_rank'],
+                            'atk_rank_text': rank_text(e.data['atk_rank']),
+                            'dodge_val': e.data['dodge_val'],
+                            'counter_val': e.data.get('counter_val', 0),
+                            'damage_dice': e.data['dmg_dice'],
+                            'penetration': e.data['pen'],
+                            'reaction_type': 'spell',
+                            'can_dodge': e.data.get('can_dodge', True),
+                            'can_counter': e.data.get('can_counter', True),
+                        }
+                        e.data['restim_mode'] = restim_mode
+                        _pending_reactions[battle_id] = e.data
+                        needs_reaction = True
+                        opts_prompt_as = []
+                        if e.data.get('can_dodge', True):
+                            opts_prompt_as.append('.e 闪避 / .e d')
+                        if e.data.get('can_counter', True):
+                            opts_prompt_as.append('.e 反击 / .e c')
+                        if e.data.get('can_block', False):
+                            opts_prompt_as.append('.e 格挡 / .e b')
+                        react_prompt_as = '\n' + '  '.join(opts_prompt_as)
+                        if restim_mode == 1:
+                            spell_name_as = e.data.get('skill_name', '技能')
+                            output = f"{e.data['atk_name']} 释放【{spell_name_as}】→ {e.data['def_name']}！"
+                        else:
+                            output = '\n'.join(e.data.get('prefix_lines', []))
+                        output += f"\n@{e.data['def_name']} 请做出反应：\n{react_prompt_as}"
+                        # needs_reaction is set; action NOT decremented; falls through
+                        # to save actions & return pending_attack to caller
+        elif sub.startswith('eat'):
+            # .a eat [目标名] — 使用物品（给自己）或给出物品（给目标）
+            target_name = sub[3:].strip()
+            target_id = None
+            if target_name:
+                il = engine._get_initiative()
+                target_entry = next((e for e in il if e.get('name', '') == target_name), None)
+                if target_entry:
+                    target_id = target_entry['userId']
+                else:
+                    return jsonify({'error': True, 'message': f'未找到目标: {target_name}'}), 404
+            item = data.get('_ui_cake_item') if getattr(engine, '_ui_deferred_ai', False) else None
+            if item is not None:
+                out, success = engine._eat_cake(effective_uid, target_id, item_name=item,
+                                                source=data.get('_ui_cake_source'))
+                if not success:
+                    return jsonify({'error': True, 'message': out}), 400
+            else:
+                out, success = engine._eat_cake(effective_uid, target_id)
+            output = out if isinstance(out, str) else str(out)
+            if success:
+                engine._consume_action(effective_uid, '附加')
+        elif sub.startswith('give '):
+            # .a give <目标名> — 给出物品给队友
+            target_name = sub[5:].strip()
+            if not target_name:
+                return jsonify({'error': True, 'message': '用法: .a give <目标名>'}), 400
+            il = engine._get_initiative()
+            ui_target = data.get('_ui_target') if getattr(engine, '_ui_deferred_ai', False) else None
+            target_entry = (engine._unit_il_entry(ui_target, il) if ui_target else
+                            next((e for e in il if e.get('name', '') == target_name), None))
+            if not target_entry:
+                return jsonify({'error': True, 'message': f'未找到目标: {target_name}'}), 404
+            out, success = engine._eat_cake(effective_uid, target_entry['userId'])
+            output = out if isinstance(out, str) else str(out)
+            if success:
+                engine._consume_action(effective_uid, '附加')
+        else:
+            return jsonify({'error': True, 'message': f'不支持的附加动作: {sub}'}), 400
+
+    finally:
+        ctx.il = il
+        ctx.my_acts = my_acts
+        ctx.needs_reaction = needs_reaction
+        ctx.output = output
+        ctx.pending_attack = pending_attack
+        ctx.pending_attacks_list = pending_attacks_list
+        ctx.turn_advanced = turn_advanced
+
+
+def _command_item(ctx):
+    """Execute the item command after common eligibility checks."""
+    import re
+    action = ctx.action
+    effective_uid = ctx.effective_uid
+    engine = ctx.engine
+    il = ctx.il
+    my_acts = ctx.my_acts
+    needs_reaction = ctx.needs_reaction
+    output = ctx.output
+    pending_attack = ctx.pending_attack
+    pending_attacks_list = ctx.pending_attacks_list
+    turn_advanced = ctx.turn_advanced
+    try:
+        item_name = action[3:].strip()
+        out, success = engine._eat_cake(effective_uid)
+        output = out if isinstance(out, str) else str(out)
+
+    finally:
+        ctx.il = il
+        ctx.my_acts = my_acts
+        ctx.needs_reaction = needs_reaction
+        ctx.output = output
+        ctx.pending_attack = pending_attack
+        ctx.pending_attacks_list = pending_attacks_list
+        ctx.turn_advanced = turn_advanced
+
+
 @app.route('/api/pvp/<battle_id>/action', methods=['POST'])
+@_guard_card_settlement
 def submit_action(battle_id):
     """Submit a player action to an active battle."""
     data = request.get_json(force=True)
@@ -3699,722 +4680,110 @@ def submit_action(battle_id):
         mp_changes = {}
         turn_advanced = False
 
+        command = CommandContext(action=action, active_entry=active_entry, args=args, batch_summons=batch_summons, battle_id=battle_id, count=count, data=data, effective_uid=effective_uid, engine=engine, entry_uid=entry_uid, il=il, my_acts=my_acts, restim_mode=restim_mode, target=target)
+
         try:
             # ── Preparation phase: only allow movement ──
             if is_prep:
-                if action.startswith('.a m '):
-                    coord = action[5:].strip().upper()
-                    mp = engine._get_map()
-                    if mp:
-                        for c, occ in list(mp.get('occupants', {}).items()):
-                            if occ == effective_uid:
-                                del mp['occupants'][c]
-                        mp['occupants'][coord] = effective_uid
-                        engine._set_map(mp)
-                    output = f"{engine.get_char(effective_uid).name} 移动至 {coord}（准备阶段，不消耗行动数）"
-                elif action in ('.s0', '.i end') or (action.startswith('.s') and len(action) > 2):
-                    return jsonify({'error': True, 'message': '战斗尚未正式开始，请使用 .pr 开始战斗。准备阶段可用 .a m 移动位置。'}), 400
-                else:
-                    output = ''  # no-op for unknown prep actions
+                try:
+                    command_response = _command_preparation(command)
+                finally:
+                    il = command.il
+                    my_acts = command.my_acts
+                    needs_reaction = command.needs_reaction
+                    output = command.output
+                    pending_attack = command.pending_attack
+                    pending_attacks_list = command.pending_attacks_list
+                    turn_advanced = command.turn_advanced
+                if command_response is not None:
+                    return command_response
             elif re.fullmatch(r'\.s\d+ end', action):
-                output = engine.end_skill_effects(effective_uid, int(action[2:].split()[0]))
+                try:
+                    command_response = _command_end_effect(command)
+                finally:
+                    il = command.il
+                    my_acts = command.my_acts
+                    needs_reaction = command.needs_reaction
+                    output = command.output
+                    pending_attack = command.pending_attack
+                    pending_attacks_list = command.pending_attacks_list
+                    turn_advanced = command.turn_advanced
+                if command_response is not None:
+                    return command_response
             elif action == '.i end':
                 # ── End turn ──
-                remaining_main = my_acts.get('主动', 0)
-                remaining_extra = my_acts.get('附加', 0)
-                char_name = engine.get_char(effective_uid).name
-                # Action pool lives under the stable summon-group key, never the
-                # (possibly promoted) representative uid.
-                group_key = engine._summon_group_key(entry_uid)
-                actions_dict = engine._get_actions()
-                actions_dict[group_key] = {'主动': 0, '附加': 0}
-                engine._set_actions(actions_dict)
-                output = engine._end_turn(entry_uid)
-                if isinstance(output, str):
-                    pass
-                else:
-                    output = f"{char_name} 结束回合（剩余主动×{remaining_main} 附加×{remaining_extra}）"
-                turn_advanced = True
+                try:
+                    command_response = _command_end_turn(command)
+                finally:
+                    il = command.il
+                    my_acts = command.my_acts
+                    needs_reaction = command.needs_reaction
+                    output = command.output
+                    pending_attack = command.pending_attack
+                    pending_attacks_list = command.pending_attacks_list
+                    turn_advanced = command.turn_advanced
+                if command_response is not None:
+                    return command_response
 
             elif action == '.s0':
                 # ── Basic melee attack (supports count for multi-attack) ──
                 # ── Batch summon mode: process all controlled summons ──
-                if batch_summons:
-                    sum_enemy_text = _enemy_list_text(engine, batch_summons[0]['userId'])
-                    sum_name = active_entry.get('name', '召唤物')
-
-                    # Determine common enemy and reaction choice (used for all summons)
-                    enemies_s = engine._enemy_target_entries(batch_summons[0]['userId'])
-                    if not enemies_s:
-                        return jsonify({'error': True, 'message': '没有可攻击的敌人'}), 400
-                    requested = data.get('_ui_target') or target
-                    common_tid = requested if any(e['userId'] == requested for e in enemies_s) else enemies_s[0]['userId']
-                    tgt_entry_common = engine._unit_il_entry(common_tid, il)
-                    tgt_name = (tgt_entry_common or {}).get('name', common_tid)
-
-                    # Determine if defender is human and pre-compute AI reaction choice
-                    is_human_defender = _is_human_controlled(engine, common_tid)
-                    ai_choice = None
-                    if not is_human_defender:
-                        ai_choice = _resolve_ai_reaction_choice(engine, common_tid, can_dodge=True, can_counter=True)
-                    # Now process all summons for count iterations
-                    batch_entries = []
-                    actual_s0_count = 0
-                    for act_num in range(count):
-                        if my_acts.get('主动', 0) <= 0:
-                            break
-                        for i, sum_entry in enumerate(batch_summons, 1):
-                            sum_uid = sum_entry['userId']
-                            sum_char = engine.get_char(sum_uid)
-                            sum_hp = engine._get_combat_hp(sum_uid) or 0
-                            sum_hp_max = sum_char.get_attr('体力上限', sum_hp) if sum_char else sum_hp
-                            sum_skills = sum_entry.get('skills', [])
-                            if sum_skills:
-                                sum_sk = sum_skills[0]
-                                sum_bn = sum_sk.get('name', '斗殴')
-                                sum_bv = sum_sk.get('val', 25)
-                            # ── Override with .bta custom skill / dice / pen / leth if provided ──
-                            _custom_sv2 = data.get('skill_value')
-                            if _custom_sv2 is not None:
-                                sum_bv = int(_custom_sv2)
-                            dd_s = engine._get_damage_dice(sum_uid, sum_bn)
-                            p_s = sum_char.get_attr('伤害贯穿', 1)
-                            l_s = sum_char.get_attr('致死骰', 1) or 0
-                            _custom_dd = data.get('damage_dice', '')
-                            if _custom_dd:
-                                dd_s = _custom_dd
-                            _custom_pen = data.get('penetration')
-                            if _custom_pen is not None:
-                                p_s = int(_custom_pen)
-                            _custom_leth = data.get('lethality')
-                            if _custom_leth is not None:
-                                l_s = int(_custom_leth)
-                            header_s = f"斗殴→{tgt_name}"
-                            lines_s = []
-                            try:
-                                _, _, lines_s = engine._coc7_attack(sum_uid, common_tid, sum_bn, sum_bv, dd_s, p_s, l_s, bp_suffix=data.get('bp_suffix', ''))
-                            except ReactionNeeded as e_s:
-                                e_s.data['battle_id'] = battle_id
-                                if not is_human_defender:
-                                    # Use pre-computed AI choice
-                                    _, _, lines_s = engine.resolve_reaction(e_s.data, ai_choice)
-                                else:
-                                    def_base_s = e_s.data.get('def_uid', '').split('__act')[0] if '__act' in str(e_s.data.get('def_uid', '')) else e_s.data.get('def_uid', '')
-                                    auto_react = getattr(engine, '_auto_react', {}).get(def_base_s)
-                                    if auto_react and auto_react.get('remaining', 0) > 0:
-                                        choice_auto = auto_react['type']
-                                        # Validate applicability
-                                        can_dodge_s = e_s.data.get('can_dodge', True)
-                                        can_counter_s = e_s.data.get('can_counter', True)
-                                        can_block_s = e_s.data.get('can_block', False)
-                                        is_valid_s = ((choice_auto == 'dodge' and can_dodge_s) or
-                                                      (choice_auto == 'counter' and can_counter_s) or
-                                                      (choice_auto == 'block' and can_block_s))
-                                        if not is_valid_s:
-                                            choice_auto = 'dodge' if can_dodge_s else 'counter' if can_counter_s else 'block' if can_block_s else 'dodge'
-                                            lines_s = [f"（自动反应不适用，已自动切换为{choice_auto}）"]
-                                        else:
-                                            lines_s = []
-                                        auto_react['remaining'] -= 1
-                                        if auto_react['remaining'] <= 0:
-                                            engine._auto_react.pop(def_base_s, None)
-                                        _, _, react_lines_s = engine.resolve_reaction(e_s.data, choice_auto)
-                                        lines_s.extend(react_lines_s)
-                                        lines_s.append(f"（自动反应：{choice_auto}，剩余 {auto_react.get('remaining', 0)} 次）")
-                                    else:
-                                        e_s.data['restim_mode'] = restim_mode
-                                        pending_attacks_list.append(e_s.data)
-                                        lines_s = e_s.data.get('prefix_lines', [])
-                            # Consume action once per count iteration (not per summon)
-                            if i == len(batch_summons):
-                                my_acts = engine._consume_action(effective_uid, '主动')
-                                actual_s0_count += 1
-                            # Refresh HP after attack (counter-attack may have damaged summon)
-                            sum_hp_after = engine._get_combat_hp(sum_uid) or 0
-                            batch_entries.append({
-                                'name': sum_name,
-                                'display_name': f"{sum_name} {i}#",
-                                'hp': sum_hp_after, 'hp_max': sum_hp_max, 'alive': sum_hp_after > 0,
-                                'round_header': '', 'enemy_text': sum_enemy_text if i == 1 and act_num == 0 else '',
-                                'attack_header': header_s,
-                                'attack_details': lines_s,
-                            })
-                    if pending_attacks_list:
-                        first = pending_attacks_list[0]
-                        pending_attack = {
-                            'attacker_name': first['atk_name'],
-                            'defender_name': first['def_name'],
-                            'defender_id': first['def_uid'],
-                            'defender_serial': '',
-                            'skill_name': first['skill_name'],
-                            'skill_value': first['skill_val'],
-                            'batch_count': len(pending_attacks_list),
-                        }
-                        _pending_reactions[battle_id] = pending_attacks_list
-                        needs_reaction = True
-                    if batch_entries:
-                        output = _format_summon_attack_block(sum_name, batch_entries)
-                        if pending_attacks_list:
-                            first = pending_attacks_list[0]
-                            output += _build_reaction_prompt(
-                                first['def_name'],
-                                can_dodge=True, can_counter=True,
-                                can_block=first.get('can_block', False))
-                            if actual_s0_count > 0:
-                                output += f'\n（已执行 {actual_s0_count} 次攻击，剩余 {len(pending_attacks_list)} 次待反应）'
-                    # Skip the regular .s0 handler
-                else:
-                    # ── Regular single-character .s0 ──
-                    if my_acts.get('主动', 0) <= 0:
-                        return jsonify({'error': True, 'message': '主动作次数已用尽！'}), 400
-                    char = engine.get_char(effective_uid)
-                    # For summons, skills are on the initiative entry, not character attrs
-                    if active_entry.get('isSummon'):
-                        sum_skills_reg = active_entry.get('skills', [])
-                        if sum_skills_reg:
-                            bn = sum_skills_reg[0].get('name', '斗殴')
-                            bv = sum_skills_reg[0].get('val', 25)
-                        else:
-                            bn, bv = char.get_best_melee()
-                    else:
-                        bn, bv = char.get_best_melee()
-                    enemies = [e for e in engine._enemy_target_entries(effective_uid)
-                               if e.get('team') != active_entry.get('team', 'Y')]
-                    if not enemies:
-                        return jsonify({'error': True, 'message': '没有可攻击的敌人'}), 400
-
-                    tid = None
-                    if target and any(e['userId'] == target for e in enemies):
-                        tid = target
-                    if not tid:
-                        tid = _resolve_target_by_serial(engine, effective_uid, args)
-                    if not tid:
-                        tgt_idx = _parse_target_index(args)
-                        if tgt_idx is not None:
-                            tid = _resolve_enemy_index(engine, effective_uid, tgt_idx)
-                            if not tid:
-                                return jsonify({'error': True, 'message': f'无效的敌方编号: {tgt_idx}'}), 400
-                    if not tid:
-                        args_stripped_s0 = (args or '').strip().upper()
-                        if args_stripped_s0 in ('R', 'RP'):
-                            import random as _rnd_s0
-                            candidates_s0 = [e['userId'] for e in enemies]
-                            if args_stripped_s0 == 'RP':
-                                candidates_s0 = [e['userId'] for e in enemies if not e.get('isSummon')]
-                            if candidates_s0:
-                                tid = _rnd_s0.choice(candidates_s0)
-                            else:
-                                return jsonify({'error': True, 'message': '没有符合条件的随机目标（RP=不含召唤物）'}), 400
-                        elif args and args.strip():
-                            return jsonify({'error': True, 'message': '目标不可选中或无效，请重新选择'}), 400
-                        else:
-                            tid = enemies[0]['userId']
-
-                    # ── Override with .bta custom skill / dice / pen / leth if provided ──
-                    _custom_sv = data.get('skill_value')
-                    if _custom_sv is not None:
-                        bv = int(_custom_sv)
-                    _custom_sn = data.get('skill_name', '')
-                    if _custom_sn:
-                        bn = _custom_sn
-                    dd = engine._get_damage_dice(effective_uid, bn)
-                    p = char.get_attr('伤害贯穿', 1)
-                    l = char.get_attr('致死骰', 1) or 0
-                    _custom_dd = data.get('damage_dice', '')
-                    if _custom_dd:
-                        dd = _custom_dd
-                    _custom_pen = data.get('penetration')
-                    if _custom_pen is not None:
-                        p = int(_custom_pen)
-                    _custom_leth = data.get('lethality')
-                    if _custom_leth is not None:
-                        l = int(_custom_leth)
-                    bp = data.get('bp_suffix', '') or ''
-
-                    all_s0_lines = []
-                    actual_s0_count = 0
-                    for _c in range(count):
-                        if my_acts.get('主动', 0) <= 0:
-                            break
-                        # Check target still alive
-                        tgt_hp = engine._get_combat_hp(tid) or 0
-                        if tgt_hp <= 0:
-                            break
-                        try:
-                            _, _, lines = engine._coc7_attack(effective_uid, tid, bn, bv, dd, p, l, bp_suffix=bp)
-                            all_s0_lines.extend(lines)
-                            my_acts = engine._consume_action(effective_uid, '主动')
-                            actual_s0_count += 1
-                        except ReactionNeeded as e:
-                            e.data['battle_id'] = battle_id
-                            e.data['target_uid'] = tid
-                            def_uid = e.data.get('def_uid', '')
-                            if not _is_human_controlled(engine, def_uid):
-                                # AI defender → auto-resolve (with .setaiact react override)
-                                choice = _resolve_ai_reaction_choice(engine, def_uid, can_dodge=True, can_counter=True, attack_rank=e.data.get('atk_rank'))
-                                _, _, lines = engine.resolve_reaction(e.data, choice)
-                                all_s0_lines.extend(lines)
-                                my_acts = engine._consume_action(effective_uid, '主动')
-                                actual_s0_count += 1
-                            else:
-                                # ── Human defender → check auto-reaction first ──
-                                def_base_s0 = def_uid.split('__act')[0] if '__act' in str(def_uid) else def_uid
-                                auto_react_s0 = getattr(engine, '_auto_react', {}).get(def_base_s0)
-                                if auto_react_s0 and auto_react_s0.get('remaining', 0) > 0:
-                                    choice_s0 = auto_react_s0['type']
-                                    auto_react_s0['remaining'] -= 1
-                                    if auto_react_s0['remaining'] <= 0:
-                                        engine._auto_react.pop(def_base_s0, None)
-                                    _, _, lines = engine.resolve_reaction(e.data, choice_s0)
-                                    all_s0_lines.extend(lines)
-                                    my_acts = engine._consume_action(effective_uid, '主动')
-                                    actual_s0_count += 1
-                                    auto_label_s0 = '闪避' if choice_s0 == 'dodge' else '格挡' if choice_s0 == 'block' else '反击'
-                                    remaining_s0 = engine._auto_react.get(def_base_s0, {}).get('remaining', 0)
-                                    all_s0_lines.append(f"（自动反应：{auto_label_s0}，剩余 {remaining_s0} 次）")
-                                else:
-                                    # ── Collect into batch list (don't break) ──
-                                    e.data['restim_mode'] = restim_mode
-                                    pending_attacks_list.append(e.data)
-                                    my_acts = engine._consume_action(effective_uid, '主动')
-                                    actual_s0_count += 1
-                                    if restim_mode == 1:
-                                        all_s0_lines.append(f"{e.data['atk_name']} 对 {e.data['def_name']} 发起攻击！")
-                                    else:
-                                        all_s0_lines.extend(e.data['prefix_lines'])
-                    # ── After loop: handle pending batch reactions ──
-                    if pending_attacks_list:
-                        # Build consolidated pending_attack info from first entry
-                        first = pending_attacks_list[0]
-                        def_char2 = engine.get_char(first.get('def_uid', ''))
-                        pending_attack = {
-                            'attacker_name': first['atk_name'],
-                            'defender_name': first['def_name'],
-                            'defender_id': first['def_uid'],
-                            'defender_serial': getattr(def_char2, 'serial', '') if def_char2 else '',
-                            'skill_name': first['skill_name'],
-                            'skill_value': first['skill_val'],
-                            'atk_roll': first['atk_result'],
-                            'atk_rank': first['atk_rank'],
-                            'atk_rank_text': rank_text(first['atk_rank']),
-                            'dodge_val': first['dodge_val'],
-                            'counter_val': first['counter_val'],
-                            'damage_dice': first['dmg_dice'],
-                            'penetration': first['pen'],
-                            'batch_count': len(pending_attacks_list),
-                        }
-                        _pending_reactions[battle_id] = pending_attacks_list
-                        needs_reaction = True
-                        react_prompt = _build_reaction_prompt(
-                            first['def_name'],
-                            can_dodge=True, can_counter=True,
-                            can_block=first.get('can_block', False))
-                        all_s0_lines.append(react_prompt)
-                        if actual_s0_count > 0:
-                            all_s0_lines.append(f'（已执行 {actual_s0_count} 次攻击，剩余 {len(pending_attacks_list)} 次待反应）')
-                    output = '\n'.join(all_s0_lines) if all_s0_lines else output
+                try:
+                    command_response = _command_basic_attack(command)
+                finally:
+                    il = command.il
+                    my_acts = command.my_acts
+                    needs_reaction = command.needs_reaction
+                    output = command.output
+                    pending_attack = command.pending_attack
+                    pending_attacks_list = command.pending_attacks_list
+                    turn_advanced = command.turn_advanced
+                if command_response is not None:
+                    return command_response
 
             elif action.startswith('.s') and len(action) > 2:
                 # ── Use skill ──
-                sn = int(action[2:])
-                char = engine.get_char(effective_uid)
-                spells = char.spells or engine.load_spells(effective_uid)
-                spell = next((s for s in spells if s['index'] == sn), None)
-                if not spell:
-                    # Build helpful message listing available skills
-                    available = sorted(s['index'] for s in spells)
-                    avail_str = ', '.join(f".s{i}({next((s['name'] for s in spells if s['index']==i), '?')})" for i in available) if available else '无'
-                    current_phase = getattr(char, 'phase', 1)
-                    phase_hint = f' [当前阶段: {current_phase}]' if current_phase != 1 else ''
-                    return jsonify({'error': True,
-                        'message': f'未找到技能{sn}{phase_hint}。可用技能: {avail_str}'}), 404
-
-                timing = spell.get('时机', '2')
-                is_passive = has_timing(timing, '1')
-                can_main = has_timing(timing, '2')
-                can_extra = has_timing(timing, '3')
-
-                # Determine which action slot to use (附加优先)
-                use_extra = False
-                if can_extra and my_acts.get('附加', 0) > 0:
-                    use_extra = True
-                elif can_main and my_acts.get('主动', 0) > 0:
-                    use_extra = False
-                elif can_extra and not can_main:
-                    return jsonify({'error': True, 'message': '附加动作次数已用尽！'}), 400
-                elif can_main:
-                    return jsonify({'error': True, 'message': '主动作次数已用尽！'}), 400
-                elif is_passive:
-                    use_extra = False  # passives don't consume actions
-                else:
-                    return jsonify({'error': True, 'message': f'【{spell["name"]}】不能在主动作阶段使用'}), 400
-
-                action_type = '附加' if use_extra else '主动'
-
-                # Resolve target: graveyard (revive) > serial > numeric index > smart target
-                tgt = data.get('_ui_target') if getattr(engine, '_ui_deferred_ai', False) else None
-                args_stripped = (args or '').strip()
-                revive_arg_uid = None
-                if _revive_target_arg(engine, effective_uid, spell):
-                    revive_arg_uid = tgt or _resolve_graveyard_target(engine, effective_uid, args)
-                if revive_arg_uid:
-                    # Dead allies are not living-enemy targets: bind the revive
-                    # to the exact graveyard UID resolved for this cast.
-                    engine._revive_selected_uid = revive_arg_uid
-                    tgt = revive_arg_uid
-                else:
-                    if _revive_target_arg(engine, effective_uid, spell):
-                        engine._revive_selected_uid = None
-                    tgt = tgt or _resolve_target_by_serial(engine, effective_uid, args)
-                if not tgt:
-                    tgt_idx = _parse_target_index(args)
-                    if tgt_idx is not None:
-                        tgt = _resolve_enemy_index(engine, effective_uid, tgt_idx)
-                        if not tgt:
-                            return jsonify({'error': True, 'message': f'无效的敌方编号: {tgt_idx}'}), 400
-                if not tgt:
-                    args_stripped_upper = args_stripped.upper()
-                    if args_stripped_upper in ('R', 'RP'):
-                        # Force random target selection (R=含召唤物, RP=不含)
-                        tgt = engine._pick_random_target(effective_uid, include_summons=(args_stripped_upper == 'R'))
-                        if not tgt:
-                            return jsonify({'error': True, 'message': '没有符合条件的随机目标'}), 400
-                    elif args_stripped:
-                        return jsonify({'error': True, 'message': '目标不可选中或无效，请重新选择'}), 400
-                    else:
-                        tgt = engine._smart_target(effective_uid, spell)
-                all_sp_out = []
-                actual_sp = 0
-                _is_revive_spell = _revive_target_arg(engine, effective_uid, spell)
-                for _sc in range(count):
-                    if my_acts.get(action_type, 0) <= 0: break
-                    tgt_hp_sp = engine._get_combat_hp(tgt) if tgt else None
-                    # A revive target is dead by definition; only break when the
-                    # revive actually brought it back and the next cast has no target.
-                    if (not _is_revive_spell and tgt_hp_sp is not None
-                            and tgt_hp_sp <= 0 and actual_sp > 0): break
-                    try:
-                        out = engine._execute_spell(effective_uid, tgt, spell)
-                        all_sp_out.append(out if isinstance(out, str) else str(out))
-                        if not action_committed(out):
-                            break
-                        if not is_passive:
-                            my_acts = engine._consume_action(effective_uid, action_type)
-                        actual_sp += 1
-                    except ReactionNeeded as e:
-                        e.data['battle_id'] = battle_id
-                        e.data['target_uid'] = e.data.get('def_uid', '')
-                        def_uid_sp = e.data.get('def_uid', '')
-                        if not _is_human_controlled(engine, def_uid_sp):
-                            # AI defender -> auto-resolve spell reaction (with .setaiact react override)
-                            can_dodge_sp_ai = e.data.get('can_dodge', True)
-                            can_counter_sp_ai = e.data.get('can_counter', True)
-                            can_block_sp_ai = e.data.get('can_block', False)
-                            choice_sp = _resolve_ai_reaction_choice(engine, def_uid_sp, can_dodge_sp_ai, can_counter_sp_ai, can_block_sp_ai, attack_rank=e.data.get('atk_rank'))
-                            dodged_sp, countered_sp, lines_sp = engine.resolve_spell_reaction(e.data, choice_sp)
-                            all_sp_out.extend(lines_sp)
-                            if not is_passive:
-                                my_acts = engine._consume_action(effective_uid, action_type)
-                            actual_sp += 1
-                        else:
-                            # Human defender: check auto-reaction first
-                            def_base_sp2 = def_uid_sp.split('__act')[0] if '__act' in str(def_uid_sp) else def_uid_sp
-                            auto_react_sp2 = getattr(engine, '_auto_react', {}).get(def_base_sp2)
-                            if auto_react_sp2 and auto_react_sp2.get('remaining', 0) > 0:
-                                choice_sp2 = auto_react_sp2['type']
-                                can_dodge_sp2 = e.data.get('can_dodge', True)
-                                can_counter_sp2 = e.data.get('can_counter', True)
-                                can_block_sp2 = e.data.get('can_block', False)
-                                is_valid_sp2 = ((choice_sp2 == 'dodge' and can_dodge_sp2) or
-                                                (choice_sp2 == 'counter' and can_counter_sp2) or
-                                                (choice_sp2 == 'block' and can_block_sp2))
-                                if not is_valid_sp2:
-                                    # Auto-reaction type doesn't apply to this attack
-                                    auto_retry = getattr(engine, '_auto_react_retry', 0)
-                                    if auto_retry:
-                                        # Auto-switch to first available reaction type
-                                        choice_sp2 = 'dodge' if can_dodge_sp2 else 'counter' if can_counter_sp2 else 'block' if can_block_sp2 else 'dodge'
-                                        all_sp_out.append(f"（自动反应「{auto_react_sp2['type']}」不适用，已自动切换为{choice_sp2}，剩余 {auto_react_sp2['remaining']} 次）")
-                                        # Execute the switched reaction (same as valid path below)
-                                        auto_react_sp2['remaining'] -= 1
-                                        if auto_react_sp2['remaining'] <= 0:
-                                            engine._auto_react.pop(def_base_sp2, None)
-                                        dodged_sp2, countered_sp2, lines_sp2 = engine.resolve_spell_reaction(e.data, choice_sp2)
-                                        all_sp_out.extend(lines_sp2)
-                                        if not is_passive:
-                                            my_acts = engine._consume_action(effective_uid, action_type)
-                                        actual_sp += 1
-                                        auto_label_sp2 = '闪避' if choice_sp2 == 'dodge' else '格挡' if choice_sp2 == 'block' else '反击'
-                                        remaining_sp2 = engine._auto_react.get(def_base_sp2, {}).get('remaining', 0)
-                                        all_sp_out.append(f"（自动反应：{auto_label_sp2}，剩余 {remaining_sp2} 次）")
-                                    else:
-                                        # Preserve count, fall back to manual reaction
-                                        all_sp_out.append(f"（自动反应「{auto_react_sp2['type']}」不适用于本次攻击，剩余 {auto_react_sp2['remaining']} 次未消耗，请手动选择反应）")
-                                        # Fall through to pending/manual reaction path
-                                else:
-                                    # Valid auto-reaction: decrement and execute
-                                    auto_react_sp2['remaining'] -= 1
-                                    if auto_react_sp2['remaining'] <= 0:
-                                        engine._auto_react.pop(def_base_sp2, None)
-                                    dodged_sp2, countered_sp2, lines_sp2 = engine.resolve_spell_reaction(e.data, choice_sp2)
-                                    all_sp_out.extend(lines_sp2)
-                                    if not is_passive:
-                                        my_acts = engine._consume_action(effective_uid, action_type)
-                                    actual_sp += 1
-                                    auto_label_sp2 = '闪避' if choice_sp2 == 'dodge' else '格挡' if choice_sp2 == 'block' else '反击'
-                                    remaining_sp2 = engine._auto_react.get(def_base_sp2, {}).get('remaining', 0)
-                                    all_sp_out.append(f"（自动反应：{auto_label_sp2}，剩余 {remaining_sp2} 次）")
-                            else:
-                                # Human defender: check if any reaction options exist
-                                can_dodge_sp = e.data.get('can_dodge', True)
-                                can_counter_sp = e.data.get('can_counter', True)
-                                can_block_sp = e.data.get('can_block', False)
-                                if not can_dodge_sp and not can_counter_sp and not can_block_sp:
-                                    # No reaction possible → spell connects without reaction
-                                    all_sp_out.extend(e.data.get('prefix_lines', []))
-                                    if not is_passive:
-                                        my_acts = engine._consume_action(effective_uid, action_type)
-                                    actual_sp += 1
-                                else:
-                                    # Store pending reaction; only show available options
-                                    # Consume action now — reaction only changes outcome, not the fact the action was spent
-                                    if not is_passive:
-                                        my_acts = engine._consume_action(effective_uid, action_type)
-                                    actual_sp += 1
-                                    def_char_sp = engine.get_char(def_uid_sp)
-                                    defender_serial_sp = getattr(def_char_sp, 'serial', '') if def_char_sp else ''
-                                    pending_attack = {
-                                    'attacker_name': e.data['atk_name'],
-                                    'defender_name': e.data['def_name'],
-                                    'defender_id': e.data['def_uid'],
-                                    'defender_serial': defender_serial_sp,
-                                    'skill_name': e.data.get('spell_name', e.data.get('skill_name', '')),
-                                    'skill_value': e.data.get('skill_val', 100),
-                                    'atk_roll': e.data['atk_result'],
-                                    'atk_rank': e.data['atk_rank'],
-                                    'atk_rank_text': rank_text(e.data['atk_rank']),
-                                    'dodge_val': e.data['dodge_val'],
-                                    'counter_val': e.data.get('counter_val', 0),
-                                    'damage_dice': e.data['dmg_dice'],
-                                    'penetration': e.data['pen'],
-                                    'reaction_type': 'spell',
-                                    'can_dodge': can_dodge_sp,
-                                    'can_counter': can_counter_sp,
-                                    'can_block': can_block_sp,
-                                }
-                                e.data['restim_mode'] = restim_mode
-                                pending_attacks_list.append(e.data)
-                                # Build single pending_attack for display
-                                pending_attack = {
-                                    'attacker_name': e.data['atk_name'],
-                                    'defender_name': e.data['def_name'],
-                                    'defender_id': e.data['def_uid'],
-                                    'defender_serial': defender_serial_sp,
-                                    'skill_name': e.data.get('spell_name', e.data.get('skill_name', '')),
-                                    'skill_value': e.data.get('skill_val', 100),
-                                    'atk_roll': e.data['atk_result'],
-                                    'atk_rank': e.data['atk_rank'],
-                                    'atk_rank_text': rank_text(e.data['atk_rank']),
-                                    'dodge_val': e.data['dodge_val'],
-                                    'counter_val': e.data.get('counter_val', 0),
-                                    'damage_dice': e.data['dmg_dice'],
-                                    'penetration': e.data['pen'],
-                                    'reaction_type': 'spell',
-                                    'can_dodge': can_dodge_sp,
-                                    'can_counter': can_counter_sp,
-                                    'can_block': can_block_sp,
-                                    'batch_count': 1,
-                                }
-                                if restim_mode == 1:
-                                    spell_name_sp = e.data.get('skill_name', '技能')
-                                    all_sp_out.append(f"{e.data['atk_name']} 释放【{spell_name_sp}】→ {e.data['def_name']}！")
-                                else:
-                                    all_sp_out.extend(e.data.get('prefix_lines', []))
-                # ── After loop: handle pending batch reactions ──
-                if pending_attacks_list:
-                    _pending_reactions[battle_id] = pending_attacks_list
-                    needs_reaction = True
-                    first_sp = pending_attacks_list[0]
-                    react_prompt = _build_reaction_prompt(
-                        first_sp['def_name'],
-                        can_dodge=first_sp.get('can_dodge', True),
-                        can_counter=first_sp.get('can_counter', True),
-                        can_block=first_sp.get('can_block', False))
-                    all_sp_out.append(react_prompt)
-                    if actual_sp > 0:
-                        all_sp_out.append(f'（已执行 {actual_sp} 次技能，剩余 {len(pending_attacks_list)} 次待反应）')
-                output = '\n'.join(all_sp_out) if all_sp_out else ''
-                if _is_revive_spell:
-                    engine._revive_selected_uid = None
+                try:
+                    command_response = _command_skill(command)
+                finally:
+                    il = command.il
+                    my_acts = command.my_acts
+                    needs_reaction = command.needs_reaction
+                    output = command.output
+                    pending_attack = command.pending_attack
+                    pending_attacks_list = command.pending_attacks_list
+                    turn_advanced = command.turn_advanced
+                if command_response is not None:
+                    return command_response
             elif action.startswith('.a '):
                 # ── Additional action ──
-                if my_acts.get('附加', 0) <= 0:
-                    return jsonify({'error': True, 'message': '附加动作次数已用尽！'}), 400
-
-                sub = action[3:]
-                if sub.startswith('m '):
-                    out_move = engine._move_explicit(effective_uid, sub[2:])
-                    output = str(out_move)
-                    if action_committed(out_move):
-                        engine._consume_action(effective_uid, '附加')
-                elif sub.startswith('s'):
-                    sn = int(sub[1:])
-                    char = engine.get_char(effective_uid)
-                    spells = char.spells or engine.load_spells(effective_uid)
-                    spell = next((s for s in spells if s['index'] == sn), None)
-                    if not spell:
-                        # Build helpful message listing available skills
-                        available = sorted(s['index'] for s in spells)
-                        avail_str = ', '.join(f".s{i}({next((s['name'] for s in spells if s['index']==i), '?')})" for i in available) if available else '无'
-                        current_phase = getattr(char, 'phase', 1)
-                        phase_hint = f' [当前阶段: {current_phase}]' if current_phase != 1 else ''
-                        return jsonify({'error': True,
-                            'message': f'未找到技能{sn}{phase_hint}。可用技能: {avail_str}'}), 404
-                    timing = spell.get('时机', '2')
-                    if not has_timing(timing, '3'):
-                        return jsonify({'error': True, 'message': f'【{spell["name"]}】不能在附加动作阶段使用'}), 400
-                    # Resolve target: serial from args > numeric index from args > smart target
-                    tgt = data.get('_ui_target') if getattr(engine, '_ui_deferred_ai', False) else None
-                    args_stripped_extra = (args or '').strip()
-                    tgt = tgt or _resolve_target_by_serial(engine, effective_uid, args)
-                    if not tgt:
-                        tgt_idx = _parse_target_index(args)
-                        if tgt_idx is not None:
-                            tgt = _resolve_enemy_index(engine, effective_uid, tgt_idx)
-                            if not tgt:
-                                return jsonify({'error': True, 'message': f'无效的敌方编号: {tgt_idx}'}), 400
-                    if not tgt:
-                        if args_stripped_extra:
-                            return jsonify({'error': True, 'message': '目标不可选中或无效，请重新选择'}), 400
-                        tgt = engine._smart_target(effective_uid, spell)
-                    try:
-                        out = engine._execute_spell(effective_uid, tgt, spell)
-                        output = out if isinstance(out, str) else str(out)
-                        if action_committed(out):
-                            engine._consume_action(effective_uid, '附加')
-                    except ReactionNeeded as e:
-                        e.data['battle_id'] = battle_id
-                        def_uid_as = e.data.get('def_uid', '')
-                        if not _is_human_controlled(engine, def_uid_as):
-                            # AI defender -> auto-resolve spell reaction (with .setaiact react override)
-                            can_dodge_as_ai = e.data.get('can_dodge', True)
-                            can_counter_as_ai = e.data.get('can_counter', True)
-                            can_block_as_ai = e.data.get('can_block', False)
-                            choice_as = _resolve_ai_reaction_choice(engine, def_uid_as, can_dodge_as_ai, can_counter_as_ai, can_block_as_ai, attack_rank=e.data.get('atk_rank'))
-                            dodged_as, countered_as, lines_as = engine.resolve_spell_reaction(e.data, choice_as)
-                            output = '\n'.join(lines_as)
-                            engine._consume_action(effective_uid, '附加')
-                        else:
-                            # Human defender → check auto-reaction first
-                            def_base_as2 = def_uid_as.split('__act')[0] if '__act' in str(def_uid_as) else def_uid_as
-                            auto_react_as2 = getattr(engine, '_auto_react', {}).get(def_base_as2)
-                            if auto_react_as2 and auto_react_as2.get('remaining', 0) > 0:
-                                choice_as2 = auto_react_as2['type']
-                                can_dodge_as2 = e.data.get('can_dodge', True)
-                                can_counter_as2 = e.data.get('can_counter', True)
-                                can_block_as2 = e.data.get('can_block', False)
-                                is_valid_as2 = ((choice_as2 == 'dodge' and can_dodge_as2) or
-                                                (choice_as2 == 'counter' and can_counter_as2) or
-                                                (choice_as2 == 'block' and can_block_as2))
-                                if not is_valid_as2:
-                                    choice_as2 = 'dodge' if can_dodge_as2 else 'counter' if can_counter_as2 else 'dodge'
-                                auto_react_as2['remaining'] -= 1
-                                if auto_react_as2['remaining'] <= 0:
-                                    engine._auto_react.pop(def_base_as2, None)
-                                dodged_as2, countered_as2, lines_as2 = engine.resolve_spell_reaction(e.data, choice_as2)
-                                output = '\n'.join(lines_as2)
-                                engine._consume_action(effective_uid, '附加')
-                                auto_label_as2 = '闪避' if choice_as2 == 'dodge' else '格挡' if choice_as2 == 'block' else '反击'
-                                remaining_as2 = engine._auto_react.get(def_base_as2, {}).get('remaining', 0)
-                                output += f"\n（自动反应：{auto_label_as2}，剩余 {remaining_as2} 次）"
-                            else:
-                                # Human defender -> store pending reaction
-                                # Consume action now — reaction only affects outcome, not the fact the action was spent
-                                engine._consume_action(effective_uid, '附加')
-                                def_char_as = engine.get_char(def_uid_as)
-                                defender_serial_as = getattr(def_char_as, 'serial', '') if def_char_as else ''
-                                pending_attack = {
-                                    'attacker_name': e.data['atk_name'],
-                                    'defender_name': e.data['def_name'],
-                                    'defender_id': e.data['def_uid'],
-                                    'defender_serial': defender_serial_as,
-                                    'skill_name': e.data.get('spell_name', e.data.get('skill_name', '')),
-                                    'skill_value': e.data.get('skill_val', 100),
-                                    'atk_roll': e.data['atk_result'],
-                                    'atk_rank': e.data['atk_rank'],
-                                    'atk_rank_text': rank_text(e.data['atk_rank']),
-                                    'dodge_val': e.data['dodge_val'],
-                                    'counter_val': e.data.get('counter_val', 0),
-                                    'damage_dice': e.data['dmg_dice'],
-                                    'penetration': e.data['pen'],
-                                    'reaction_type': 'spell',
-                                    'can_dodge': e.data.get('can_dodge', True),
-                                    'can_counter': e.data.get('can_counter', True),
-                                }
-                                e.data['restim_mode'] = restim_mode
-                                _pending_reactions[battle_id] = e.data
-                                needs_reaction = True
-                                opts_prompt_as = []
-                                if e.data.get('can_dodge', True):
-                                    opts_prompt_as.append('.e 闪避 / .e d')
-                                if e.data.get('can_counter', True):
-                                    opts_prompt_as.append('.e 反击 / .e c')
-                                if e.data.get('can_block', False):
-                                    opts_prompt_as.append('.e 格挡 / .e b')
-                                react_prompt_as = '\n' + '  '.join(opts_prompt_as)
-                                if restim_mode == 1:
-                                    spell_name_as = e.data.get('skill_name', '技能')
-                                    output = f"{e.data['atk_name']} 释放【{spell_name_as}】→ {e.data['def_name']}！"
-                                else:
-                                    output = '\n'.join(e.data.get('prefix_lines', []))
-                                output += f"\n@{e.data['def_name']} 请做出反应：\n{react_prompt_as}"
-                                # needs_reaction is set; action NOT decremented; falls through
-                                # to save actions & return pending_attack to caller
-                elif sub.startswith('eat'):
-                    # .a eat [目标名] — 使用物品（给自己）或给出物品（给目标）
-                    target_name = sub[3:].strip()
-                    target_id = None
-                    if target_name:
-                        il = engine._get_initiative()
-                        target_entry = next((e for e in il if e.get('name', '') == target_name), None)
-                        if target_entry:
-                            target_id = target_entry['userId']
-                        else:
-                            return jsonify({'error': True, 'message': f'未找到目标: {target_name}'}), 404
-                    item = data.get('_ui_cake_item') if getattr(engine, '_ui_deferred_ai', False) else None
-                    if item is not None:
-                        out, success = engine._eat_cake(effective_uid, target_id, item_name=item,
-                                                        source=data.get('_ui_cake_source'))
-                        if not success:
-                            return jsonify({'error': True, 'message': out}), 400
-                    else:
-                        out, success = engine._eat_cake(effective_uid, target_id)
-                    output = out if isinstance(out, str) else str(out)
-                    if success:
-                        engine._consume_action(effective_uid, '附加')
-                elif sub.startswith('give '):
-                    # .a give <目标名> — 给出物品给队友
-                    target_name = sub[5:].strip()
-                    if not target_name:
-                        return jsonify({'error': True, 'message': '用法: .a give <目标名>'}), 400
-                    il = engine._get_initiative()
-                    ui_target = data.get('_ui_target') if getattr(engine, '_ui_deferred_ai', False) else None
-                    target_entry = (engine._unit_il_entry(ui_target, il) if ui_target else
-                                    next((e for e in il if e.get('name', '') == target_name), None))
-                    if not target_entry:
-                        return jsonify({'error': True, 'message': f'未找到目标: {target_name}'}), 404
-                    out, success = engine._eat_cake(effective_uid, target_entry['userId'])
-                    output = out if isinstance(out, str) else str(out)
-                    if success:
-                        engine._consume_action(effective_uid, '附加')
-                else:
-                    return jsonify({'error': True, 'message': f'不支持的附加动作: {sub}'}), 400
+                try:
+                    command_response = _command_additional(command)
+                finally:
+                    il = command.il
+                    my_acts = command.my_acts
+                    needs_reaction = command.needs_reaction
+                    output = command.output
+                    pending_attack = command.pending_attack
+                    pending_attacks_list = command.pending_attacks_list
+                    turn_advanced = command.turn_advanced
+                if command_response is not None:
+                    return command_response
 
             elif action.startswith('.g '):
                 # ── Transfer craft item ──
-                item_name = action[3:].strip()
-                out, success = engine._eat_cake(effective_uid)
-                output = out if isinstance(out, str) else str(out)
+                try:
+                    command_response = _command_item(command)
+                finally:
+                    il = command.il
+                    my_acts = command.my_acts
+                    needs_reaction = command.needs_reaction
+                    output = command.output
+                    pending_attack = command.pending_attack
+                    pending_attacks_list = command.pending_attacks_list
+                    turn_advanced = command.turn_advanced
+                if command_response is not None:
+                    return command_response
 
             else:
                 return jsonify({'error': True, 'message': f'不支持的动作: {action}'}), 400
@@ -4548,6 +4917,7 @@ def submit_action(battle_id):
 
 
 @app.route('/api/pvp/<battle_id>/react', methods=['POST'])
+@_guard_card_settlement
 def submit_reaction(battle_id):
     """Submit a reaction choice (dodge/counter/block) or set auto-reaction preference."""
     data = request.get_json(force=True)
@@ -5033,6 +5403,7 @@ def submit_reaction(battle_id):
 
 
 @app.route('/api/pvp/<battle_id>/hs', methods=['POST'])
+@_guard_card_settlement
 def do_henshin(battle_id):
     """Execute henshin (变身) for a character."""
     data = request.get_json(force=True) or {}
@@ -5055,6 +5426,7 @@ def do_henshin(battle_id):
 
 
 @app.route('/api/pvp/<battle_id>/unh', methods=['POST'])
+@_guard_card_settlement
 def do_unhenshin(battle_id):
     """Execute un-henshin (解除变身) for a character."""
     data = request.get_json(force=True) or {}
@@ -5312,6 +5684,7 @@ def get_initiative(battle_id):
 
 
 @app.route('/api/pvp/<battle_id>/sync', methods=['POST'])
+@_guard_card_settlement
 def sync_state(battle_id):
     """Push HP/MP/SAN changes from JS to Python."""
     data = request.get_json(force=True) or {}
@@ -5336,6 +5709,7 @@ def sync_state(battle_id):
 
 
 @app.route('/api/pvp/<battle_id>/bind', methods=['POST'])
+@_guard_card_settlement
 def pvp_bind(battle_id):
     """Bind a player to a character during battle — immediately grants control.
     Supports binding by serial (Y1-Y12) or global initiative index."""
@@ -5457,6 +5831,7 @@ def pvp_bind(battle_id):
 
 
 @app.route('/api/pvp/<battle_id>/app', methods=['POST'])
+@_guard_card_settlement
 def add_character(battle_id):
     """Add a character from chData to the battle. Works in both preparation and active phases."""
     data = request.get_json(force=True)
@@ -5482,7 +5857,7 @@ def add_character(battle_id):
 
         from characters_data_pvp import load_character_to_engine
 
-        uid = f"app_{serial.upper()}_{random.randint(1000, 9999)}"
+        uid = f"app_{serial.upper()}_{engine._rng.randint(1000, 9999)}"
         load_character_to_engine(engine, cdata, uid)
         char = engine.get_char(uid)
         char.name = cdata.get('name', serial)
@@ -5525,7 +5900,7 @@ def add_character(battle_id):
         # ── Initiative & actions ──
         il = engine._get_initiative()
         dex_val = char.get_attr('敏捷', 50)
-        init_roll = random.randint(1, 100)
+        init_roll = engine._rng.randint(1, 100)
         init_entry = {
             'userId': uid, 'name': cdata.get('name', serial), 'team': team,
             'dex': dex_val,
@@ -5572,6 +5947,7 @@ def add_character(battle_id):
 
 
 @app.route('/api/pvp/<battle_id>/rem', methods=['POST'])
+@_guard_card_settlement
 def remove_character(battle_id):
     """Remove a character from the battle. Works in both preparation and active phases.
     In active phase, the character is treated as dead — summons are also removed."""
@@ -5638,6 +6014,7 @@ def remove_character(battle_id):
 
 
 @app.route('/api/pvp/<battle_id>/pr', methods=['POST'])
+@_guard_card_settlement
 def prepare_ready(battle_id):
     """Transition battle from preparation phase to active combat."""
     with _lock:
@@ -5670,7 +6047,7 @@ def prepare_ready(battle_id):
         # ── Init status ──
         for uid in base_uids:
             char = engine.get_char(uid)
-            char.set_attr('状态', random.randint(0, 100))
+            char.set_attr('状态', engine._rng.randint(0, 100))
 
         # ── Set active phase ──
         engine._set_state({'phase': 'active', 'round': 1, 'activeIndex': 0})
@@ -5768,6 +6145,7 @@ def prepare_ready(battle_id):
 
 
 @app.route('/api/pvp/<battle_id>/unbind', methods=['POST'])
+@_guard_card_settlement
 def pvp_unbind(battle_id):
     """Remove a player's control of a character (or all characters) during battle."""
     engine = _battles.get(battle_id)
@@ -5878,12 +6256,14 @@ def pvp_unbind(battle_id):
 
 
 @app.route('/api/pvp/<battle_id>/join', methods=['POST'])
+@_guard_card_settlement
 def pvp_join(battle_id):
     """Alias for /bind — join a battle by serial or initiative index."""
     return pvp_bind(battle_id)
 
 
 @app.route('/api/pvp/<battle_id>/setaiact', methods=['POST'])
+@_guard_card_settlement
 def pvp_setaiact(battle_id):
     """Set AI override strategy for a character or summon (from .setaiact command).
     Works during preparation phase and active phase.
@@ -6059,10 +6439,53 @@ def pvp_setaiact(battle_id):
     })
 
 
+@app.route('/api/pvp/<battle_id>/settlement', methods=['POST'])
+def prepare_card_settlement(battle_id):
+    """Separate endpoint so an old backend cannot mistake preparation for deletion."""
+    with _lock:
+        engine = _battles.get(battle_id)
+        if not engine:
+            return jsonify(error=True, message='战斗不存在，无法取得最终人物数值'), 404
+        prepared = getattr(engine, '_sealdice_settlement', None)
+        if not prepared:
+            try:
+                rows = _card_settlement_values(engine)
+            except ValueError as exc:
+                return jsonify(error=True, message=str(exc)), 409
+            prepared = {'token': str(uuid.uuid4()), 'characters': rows}
+            engine._sealdice_settlement = prepared
+        return jsonify(status='prepared', protocol=1, battle_id=battle_id, **prepared)
+
+
 @app.route('/api/pvp/<battle_id>/end', methods=['POST'])
 def end_battle(battle_id):
-    """Clean up a battle instance."""
+    """Prepare immutable card values, then delete only after writeback acknowledgement.
+
+    Legacy callers without a stage retain their cleanup contract, except that they
+    cannot discard a settlement already prepared by SealDice.
+    """
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict):
+        return jsonify(error=True, message='请求必须为JSON对象'), 400
+    stage = data.get('stage')
     with _lock:
+        if stage == 'commit' and _completed_card_settlements.get(data.get('token')) == battle_id:
+            return jsonify(status='ok', message='战斗已同步并清理')
+        engine = _battles.get(battle_id)
+        if stage not in (None, 'commit'):
+            return jsonify(error=True, message='未知的战后同步阶段'), 400
+        if stage and not engine:
+            return jsonify(error=True, message='战斗不存在，未清理人物卡同步记录'), 404
+        prepared = getattr(engine, '_sealdice_settlement', None)
+        if prepared:
+            if stage != 'commit' or data.get('token') != prepared['token']:
+                return jsonify(error=True, message='人物卡同步尚未确认，战斗已保留'), 409
+        elif stage == 'commit':
+            return jsonify(error=True, message='请先获取最终人物数值并完成写回'), 409
+        if prepared:
+            _completed_card_settlements[prepared['token']] = battle_id
+            if len(_completed_card_settlements) > 128:
+                _completed_card_settlements.pop(next(iter(_completed_card_settlements)))
         _battles.pop(battle_id, None)
         _pending_reactions.pop(battle_id, None)
     return jsonify({'status': 'ok', 'message': '战斗已清理'})
@@ -6453,68 +6876,22 @@ def api_jour_stop(job_id):
 
 @app.route('/api/sim', methods=['POST'])
 def api_sim():
-    """Run battle simulation. Accepts same parameters as sim.py CLI, via JSON body."""
-    from sim import mode_single, mode_table as sim_mode_table
-    import io as _io
-
-    data = request.get_json(silent=True) or {}
-    mode = data.get('mode', 'single')
-
-    old_stdout = sys.stdout
-    buf = _io.StringIO()
-    sys.stdout = buf
-
+    """Run a pinned CLI in a child process; never mutate process stdout."""
+    from pathlib import Path
+    from legacy_api import run_simulation
+    from ui_simulation_queue import SimulationQueue
+    queue = app.extensions.get('combat_ui', {}).get('simulation_queue')
+    if queue is None:
+        queue = app.extensions.setdefault('legacy_simulation_queue', SimulationQueue())
     try:
-        if mode == 'table':
-            fmt = data.get('format', '1v1')
-            teams_str = data.get('teams', '')
-            n = int(data.get('n', 50))
-            map_size = data.get('map_size', _battle_setting('DEFAULT_MAP_SIZE'))
-            seed = data.get('seed')
-            season = data.get('season')
+        payload, status = run_simulation(request.get_json(silent=True) or {}, queue, Path(__file__).parent)
+    except ValueError as exc:
+        return jsonify(error=True, message=str(exc)), 400
+    return jsonify(payload), status
 
-            argv = ['sim.py', '--mode', 'table']
-            argv += ['--format', fmt]
-            argv += ['-n', str(n)]
-            argv += ['-m', map_size]
-            if seed is not None: argv += ['-s', str(seed)]
-            if season is not None: argv += ['--season', str(season)]
-            if teams_str: argv += ['--teams', teams_str]
 
-            sim_mode_table(argv)
-        else:
-            team_a = data.get('team_a', [])
-            team_b = data.get('team_b', [])
-            n = int(data.get('n', 100))
-            map_size = data.get('map_size', _battle_setting('DEFAULT_MAP_SIZE'))
-            seed = data.get('seed')
-            season = data.get('season')
-            verbose = data.get('verbose', False)
-
-            if not team_a or not team_b:
-                return jsonify({'error': True, 'message': '需要 team_a 和 team_b 参数。格式: .sim Y5 vs Y1'}), 400
-
-            argv = ['sim.py'] + list(team_a) + ['vs'] + list(team_b)
-            if n != 100: argv += ['-n', str(n)]
-            if map_size != _battle_setting('DEFAULT_MAP_SIZE'): argv += ['-m', map_size]
-            if seed is not None: argv += ['-s', str(seed)]
-            if season is not None: argv += ['--season', str(season)]
-            if verbose: argv += ['--verbose']
-
-            mode_single(argv, verbose=verbose)
-
-        output = buf.getvalue()
-        return jsonify({'ok': True, 'output': output})
-    except SystemExit:
-        output = buf.getvalue()
-        return jsonify({'ok': True, 'output': output or '模拟完成（无输出）'})
-    except Exception as e:
-        import traceback
-        err_output = buf.getvalue()
-        _debug_log(f'[sim] Error: {e}\n{traceback.format_exc()[:500]}')
-        return jsonify({'error': True, 'message': str(e), 'output': err_output}), 500
-    finally:
-        sys.stdout = old_stdout
+from legacy_api import register_plugin_auth
+register_plugin_auth(app)
 
 
 # Browser UI is registered against this module's live engine namespace. The

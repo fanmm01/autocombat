@@ -1,0 +1,6 @@
+archive/
+.tmpwork/
+.ui-runtime/
+webgal-adv/
+**/node_modules/
+**/dist/

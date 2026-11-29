@@ -1,5 +1,7 @@
 import http.server
 import json
+import os
+from unittest.mock import patch
 import sys
 import tempfile
 import threading
@@ -11,14 +13,19 @@ from story_models import StoryError
 
 
 class StoryRulesTests(unittest.TestCase):
+    def execute_approved(self, rule, payload, execution_id):
+        commands = [rule['executor']['argv']] if rule['executor']['kind'] == 'exec' else []
+        with patch.dict(os.environ, {'AUTOCOMBAT_STORY_EXEC_ALLOWLIST': json.dumps(commands)}):
+            return execute_rule(rule, payload, execution_id)
+
     def test_process_contract_and_failure(self):
         rule=dict(schema=1,syntax='json-v1',returns=['w'],executor=dict(kind='exec',argv=[sys.executable,'-c','import sys,json;d=json.load(sys.stdin);print(json.dumps({"result":"w","data":d}))']))
-        response=execute_rule(rule,{'value':3},'execution')
+        response=self.execute_approved(rule,{'value':3},'execution')
         self.assertEqual(response['data']['execution_id'],'execution');self.assertEqual(response['data']['input']['value'],3)
         self.assertEqual(parse_game('rule OTHER\n{"x":1}',rules={'OTHER':rule})['payload'],{'x':1})
         for code in ['print("not json")','print(\'{"result":"bad"}\')','import sys;sys.exit(2)']:
             rule['executor']['argv']=[sys.executable,'-c',code]
-            with self.assertRaises(StoryError):execute_rule(rule,{},'x')
+            with self.assertRaises(StoryError):self.execute_approved(rule,{},'x')
     def test_http_contract(self):
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_POST(self):
@@ -29,7 +36,7 @@ class StoryRulesTests(unittest.TestCase):
         server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         try:
             rule=dict(syntax='json-v1',returns=['w'],executor=dict(kind='http',url='http://127.0.0.1:'+str(server.server_port)))
-            self.assertEqual(execute_rule(rule,{'a':1},'stable-id')['data']['id'],'stable-id')
+            self.assertEqual(self.execute_approved(rule,{'a':1},'stable-id')['data']['id'],'stable-id')
         finally:server.shutdown();server.server_close();thread.join()
     def test_validation(self):
         for rule in [[],{},{'syntax':'bad'},{'syntax':'json-v1','executor':[]},{'syntax':'json-v1','executor':{'kind':'builtin','target':'OTHER'}},{'syntax':'autocombat-v1','executor':{'kind':'http','url':'http://localhost'}},{'syntax':'json-v1','executor':{'kind':'http','url':'bad'}},{'syntax':'json-v1','executor':{'kind':'exec','argv':'bad'}},{'syntax':'json-v1','executor':{'kind':'exec','argv':['test']},'returns':[1]}]:
@@ -45,9 +52,9 @@ class StoryRulesTests(unittest.TestCase):
     def test_process_timeout_and_cancel(self):
         import time
         rule=dict(syntax='json-v1',returns=['w'],executor=dict(kind='exec',timeout=1,argv=[sys.executable,'-c','import time;time.sleep(10)']))
-        with self.assertRaises(StoryError):execute_rule(rule,{},'timeout')
+        with self.assertRaises(StoryError):self.execute_approved(rule,{},'timeout')
         errors=[]
         def run():
-            try:execute_rule(rule,{},'cancel')
+            try:self.execute_approved(rule,{},'cancel')
             except StoryError as e:errors.append(str(e))
         worker=threading.Thread(target=run);worker.start();time.sleep(.15);cancel_execution('cancel');worker.join(3);self.assertFalse(worker.is_alive());self.assertTrue(errors)

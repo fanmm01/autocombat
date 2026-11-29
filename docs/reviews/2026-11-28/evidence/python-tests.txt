@@ -1,0 +1,148 @@
+[2026-11-28 21:19:40.649] _run_ai_turns: BREAK human turn — 斯瑞提卡 team=X
+[2026-11-28 21:19:40.659] _run_ai_turns: BREAK human turn — 斯瑞提卡 team=X
+127.0.0.1 - - [28/Nov/2026 21:19:46] "POST /api/ui/sync/exchange HTTP/1.1" 200 -
+127.0.0.1 - - [28/Nov/2026 21:19:46] "POST /api/ui/sync/exchange HTTP/1.1" 200 -
+127.0.0.1 - - [28/Nov/2026 21:19:46] "POST /api/ui/sync/exchange HTTP/1.1" 200 -
+[2026-11-28 21:19:47.693] === /api/pvp/create ENTRY === group=ui_C56157 mode='multi_pvp'
+[2026-11-28 21:19:47.693]   request keys: ['group_id', 'map_size', 'mode', 'team_a', 'team_b']
+[2026-11-28 21:19:47.694]   team_a=['Y4'] team_b=['Y1']
+[2026-11-28 21:19:47.695]   player_bindings keys=[]
+[2026-11-28 21:19:47.698] multi_pvp CREATED: team_a=['Y4'] team_b=['Y1']
+[2026-11-28 21:19:47.699]   all_uids=['y_Y4_9134', 'x_Y1_2320']
+[2026-11-28 21:19:47.699]   initiative teams: [('星闪 (行动1)', 'Y', 'y_Y4_9134'), ('炎焱 (行动1)', 'X', 'x_Y1_2320')]
+[2026-11-28 21:19:47.699]   player_controllers: {}
+[2026-11-28 21:19:47.699]   char uid=y_Y4_9134 name=星闪 serial=Y4 hp=121
+[2026-11-28 21:19:47.699]   char uid=x_Y1_2320 name=炎焱 serial=Y1 hp=195
+[2026-11-28 21:19:47.700] _initiative_list_text: label_mode='neutral' teams=[('星闪', 'Y'), ('炎焱', 'X')]
+[2026-11-28 21:19:47.700] === create_battle RESPONSE === battle_id=ui_C56157 mode='multi_pvp' phase=preparation
+[2026-11-28 21:19:47.700]   final il teams: [('星闪 (行动1)', 'Y'), ('炎焱 (行动1)', 'X')]
+[2026-11-28 21:19:47.701]   player_controllers: {}
+[2026-11-28 21:19:47.701]   output length: 196 chars
+[2026-11-28 21:19:47.701]   output preview: === 战斗准备阶段 ===
+
+── 先攻顺序 ──
+  [1] [Y队] 【Y4】星闪  HP:121/121  先攻:22 ◀当前行动
+  [2] [X队] 【Y1】炎焱  HP:195/195  先攻:58
+
+准备阶段 — 可以 .as/.unbind 绑定解绑，.a m 移动位置，.app <序号> <Y|X> 添加角色，.rem <序号> 移除角色。
+输入 .pr 正式开始战斗。
+[2026-11-28 21:19:51.628] === /api/pvp/create ENTRY === group=card-sync-test mode='pvp'
+[2026-11-28 21:19:51.629]   request keys: ['group_id']
+错误: 不支持的赛制: 4v4。可用: 1v1, 2v2, 3v3 (或 all)
+错误: 不支持的赛制: foo。可用: 1v1, 2v2, 3v3 (或 all)
+错误: --format 需要至少一个赛制, 可用: 1v1, 2v2, 3v3, all
+错误: 轮数必须 > 0, 收到: 0
+错误: workers 必须 > 0, 收到: 0
+错误: season 必须在 0-100 之间, 收到: 101
+错误: season 必须在 0-100 之间, 收到: -1
+错误: 参数 -n 需要一个整数, 收到: abc
+预赛平均战绩: 1轮, 赛制=1v1,2v2,3v3, 8并行线程, seed=84066
+usage: python.exe -m unittest [-h] [--characters Y编号 [Y编号 ...] |
+                              --character Y编号]
+python.exe -m unittest: error: argument --characters: not allowed with argument --character
+Q-Learning AI Trainer
+Generations: 1, Battles/gen: 8
+Alpha=0.1, Gamma=0.9, Temperature=1.0
+
+Training characters: ['Y2', 'Y3']
+Participant pool: ['Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9', 'Y10', 'Y11', 'Y12', 'Y13', 'Y1', 'Y14', 'Y16', 'Y15', 'Y17', 'Y18', 'Y19']
+Training summons: ['使魔']
+Preserved character tables (not trained): ['Y1', 'Y10', 'Y11', 'Y12', 'Y13', 'Y14', 'Y15', 'Y16', 'Y17', 'Y18', 'Y19', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9']
+Preserved summon tables (not trained): ['unrelated', '仙境生灵', '小雪人', '影之克隆', '生灵', '藤蔓', '虚假之月', '蜂鸟', '锋叶魔物']
+  [12/12] char_battles=8 avg_reward~1.000
+Gen   1: 8 battles, 3 Q-entries, avg_reward=1.125
+       solo:1 team:1 summon:1
+Q-Learning AI Trainer
+Generations: 1, Battles/gen: 8
+Alpha=0.1, Gamma=0.9, Temperature=1.0
+
+Training characters: ['Y2', 'Y3']
+Participant pool: ['Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9', 'Y10', 'Y11', 'Y12', 'Y13', 'Y1', 'Y14', 'Y16', 'Y15', 'Y17', 'Y18', 'Y19']
+Training summons: ['使魔']
+Preserved character tables (not trained): ['Y1', 'Y10', 'Y11', 'Y12', 'Y13', 'Y14', 'Y15', 'Y16', 'Y17', 'Y18', 'Y19', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9']
+Preserved summon tables (not trained): ['unrelated', '仙境生灵', '小雪人', '影之克隆', '生灵', '藤蔓', '虚假之月', '蜂鸟', '锋叶魔物']
+  [12/12] char_battles=8 avg_reward~1.000
+Gen   1: 8 battles, 5 Q-entries, avg_reward=1.875
+       solo:2 team:2 summon:1
+Saved Q-tables to C:\Users\fanmm\AppData\Local\Temp\tmp7tdzsryd\weights.json
+Q-Learning AI Trainer
+Generations: 1, Battles/gen: 8
+Alpha=0.1, Gamma=0.9, Temperature=1.0
+
+Training characters: ['Y2', 'Y3']
+Participant pool: ['Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9', 'Y10', 'Y11', 'Y12', 'Y13', 'Y1', 'Y14', 'Y16', 'Y15', 'Y17', 'Y18', 'Y19']
+Training summons: ['使魔']
+Preserved character tables (not trained): ['Y1', 'Y10', 'Y11', 'Y12', 'Y13', 'Y14', 'Y15', 'Y16', 'Y17', 'Y18', 'Y19', 'Y4', 'Y5', 'Y6', 'Y60', 'Y7', 'Y8', 'Y9']
+Preserved summon tables (not trained): ['unrelated', '仙境生灵', '小雪人', '影之克隆', '生灵', '藤蔓', '虚假之月', '蜂鸟', '锋叶魔物']
+  [12/12] char_battles=8 avg_reward~1.000
+Gen   1: 8 battles, 5 Q-entries, avg_reward=1.875
+       solo:2 team:2 summon:1
+Saved Q-tables to C:\Users\fanmm\AppData\Local\Temp\tmpvps0gih0\weights.json
+[2026-11-28 21:27:06.055] _run_ai_turns: BREAK human turn — 炎焱 team=Y
+======================================================================
+FAIL: test_static_costs_targets_and_attack_values_match_live_rules (tests.test_character_encyclopedia.Y5Y6StaticEncyclopediaTests.test_static_costs_targets_and_attack_values_match_live_rules)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Datastruct\logai\autocombat\dev\tests\test_character_encyclopedia.py", line 865, in test_static_costs_targets_and_attack_values_match_live_rules
+    self.assertIn(f"射程：基础 {blood['射程']} 格；当前全局射程覆盖启用时为 99 格", article['facts'])
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '射程：基础 2 格；当前全局射程覆盖启用时为 99 格' not found in ['目标：敌方单体', '防御反应：反击、格挡', '护盾后仍有伤害时，按护盾吸收前的修正伤害吸血。']
+
+======================================================================
+FAIL: test_attributes_and_unselected_characters_unchanged (tests.test_five_balance.FiveBalanceTests.test_attributes_and_unselected_characters_unchanged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Datastruct\logai\autocombat\dev\tests\test_five_balance.py", line 141, in test_attributes_and_unselected_characters_unchanged
+    self.assertEqual(c, old, c['serial'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'att[361 chars] '1d8+2', '可反击性': 0, '可闪避性': 0, '客体': 4, '射程':[677 chars]': 4} != {'att[361 chars] '1d8', '可反击性': 0, '可闪避性': 0, '客体': 4, '射程': 9[529 chars]d4'}}
+Diff is 2482 characters long. Set self.maxDiff to None to see it. : Y2
+
+======================================================================
+FAIL: test_summon_skill_payment_and_ai_filtering (tests.test_skill_mp_minimum.SkillMpTests.test_summon_skill_payment_and_ai_filtering)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Datastruct\logai\autocombat\dev\tests\test_skill_mp_minimum.py", line 106, in test_summon_skill_payment_and_ai_filtering
+    self.assertEqual(tr.get_summon_actions(engine, sid), [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [('SUMMON_SKILL_0__T0', '爪击→最低HP玩家'), ('SU[239 chars]唤物')] != []
+
+First list contains 8 additional elements.
+First extra element 0:
+('SUMMON_SKILL_0__T0', '爪击→最低HP玩家')
+
++ []
+- [('SUMMON_SKILL_0__T0', '爪击→最低HP玩家'),
+-  ('SUMMON_SKILL_0__T1', '爪击→最近'),
+-  ('SUMMON_SKILL_0__T2', '爪击→最高威胁'),
+-  ('SUMMON_SKILL_0__T3', '爪击→最低HP召唤物'),
+-  ('SUMMON_SKILL_1__T0', '俯冲→最低HP玩家'),
+-  ('SUMMON_SKILL_1__T1', '俯冲→最近'),
+-  ('SUMMON_SKILL_1__T2', '俯冲→最高威胁'),
+-  ('SUMMON_SKILL_1__T3', '俯冲→最低HP召唤物')]
+
+======================================================================
+FAIL: test_battle_checkpoint_and_resume (tests.test_ui_story.StoryUITests.test_battle_checkpoint_and_resume)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Datastruct\logai\autocombat\dev\tests\test_ui_story.py", line 187, in test_battle_checkpoint_and_resume
+    self.assertEqual(restored._get_initiative()[0]['userId'],eng._get_initiative()[0]['userId'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 'x_Y9_3194' != 'Y9_sum_1'
+- x_Y9_3194
++ Y9_sum_1
+
+
+======================================================================
+FAIL: test_y12_02_turtle_hp_and_block_pool_are_independent (tests.test_y12_summons.SummonRulesTests.test_y12_02_turtle_hp_and_block_pool_are_independent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Datastruct\logai\autocombat\dev\tests\test_y12_summons.py", line 47, in test_y12_02_turtle_hp_and_block_pool_are_independent
+    self.assertEqual(en._get_combat_hp(uid), 120)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 101 != 120
+
+----------------------------------------------------------------------
+Ran 610 tests in 518.704s
+
+FAILED (failures=5)

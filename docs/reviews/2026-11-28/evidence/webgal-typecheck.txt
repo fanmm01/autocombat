@@ -1,0 +1,6 @@
+webgal-adv/engine/packages/webgal/src/Core/controller/customUI/scss2cssinjsParser.ts(1,33): error TS2307: Cannot find module 'webgal-parser/build/types/styleParser' or its corresponding type declarations.
+webgal-adv/engine/packages/webgal/src/Core/parser/sceneParser.ts(3,25): error TS2307: Cannot find module 'webgal-parser' or its corresponding type declarations.
+webgal-adv/engine/packages/webgal/src/Core/util/coreInitialFunction/infoFetcher.ts(24,38): error TS7006: Parameter 'e' implicitly has an 'any' type.
+webgal-adv/engine/packages/webgal/src/Core/util/coreInitialFunction/infoFetcher.ts(33,25): error TS7006: Parameter 'e' implicitly has an 'any' type.
+webgal-adv/engine/packages/webgal/src/Core/webgalCore.ts(10,33): error TS2307: Cannot find module 'webgal-parser/build/types/styleParser' or its corresponding type declarations.
+webgal-adv/engine/packages/webgal/src/hooks/useApplyStyle.ts(7,33): error TS2307: Cannot find module 'webgal-parser/build/types/styleParser' or its corresponding type declarations.

@@ -1,0 +1,79 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "python": "3.14.4 (tags/v3.14.4:23116f9, Apr  7 2026, 14:10:54) [MSC v.1944 64 bit (AMD64)]",
+  "logical_cpus": 20,
+  "storage": [
+    {
+      "records": 100,
+      "hit_count": 1,
+      "median_ms": 2.399749937467277,
+      "p95_ms": 5.70420001167804,
+      "query_plan": [
+        [
+          5,
+          0,
+          61,
+          "SEARCH record_summaries USING INDEX idx_summary_owner (kind=? AND owner=?)"
+        ]
+      ]
+    },
+    {
+      "records": 1000,
+      "hit_count": 1,
+      "median_ms": 2.2225500433705747,
+      "p95_ms": 10.164700099267066,
+      "query_plan": [
+        [
+          5,
+          0,
+          61,
+          "SEARCH record_summaries USING INDEX idx_summary_owner (kind=? AND owner=?)"
+        ]
+      ]
+    },
+    {
+      "records": 5000,
+      "hit_count": 1,
+      "median_ms": 1.8126500071957707,
+      "p95_ms": 5.5674000177532434,
+      "query_plan": [
+        [
+          5,
+          0,
+          61,
+          "SEARCH record_summaries USING INDEX idx_summary_owner (kind=? AND owner=?)"
+        ]
+      ]
+    }
+  ],
+  "concurrency": [
+    {
+      "matches": 1,
+      "requests": 12,
+      "p50_ms": 37.649250007234514,
+      "p95_ms": 98.71920000296086,
+      "elapsed_seconds": 0.6913954999763519,
+      "cpu_seconds": 0.4375,
+      "python_peak_bytes": 1307839
+    },
+    {
+      "matches": 4,
+      "requests": 48,
+      "p50_ms": 433.00085002556443,
+      "p95_ms": 851.2678999686614,
+      "elapsed_seconds": 5.688083800021559,
+      "cpu_seconds": 4.859375,
+      "python_peak_bytes": 1141208
+    },
+    {
+      "matches": 8,
+      "requests": 96,
+      "p50_ms": 810.617099981755,
+      "p95_ms": 8809.424699982628,
+      "elapsed_seconds": 20.183490900089964,
+      "cpu_seconds": 7.875,
+      "python_peak_bytes": 2052359
+    }
+  ],
+  "note": "Synthetic archive; real one-turn PvE actions; tracemalloc enabled. Not a production capacity claim; other verification may run concurrently."
+}

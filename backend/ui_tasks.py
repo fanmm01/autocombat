@@ -1,3 +1,4 @@
+from team_validation import valid_team
 """Isolated background tasks with pinned source/weights and private exports."""
 import csv
 import errno
@@ -126,7 +127,7 @@ class Tasks:
                 if not isinstance(teams, list) or len(teams) < 2:
                     raise BadRequest('至少需要两个有效小队')
                 for team in teams:
-                    if not isinstance(team, list) or not team or len(set(team)) != len(team) or any(s not in valid for s in team):
+                    if not valid_team(team, fmt, valid):
                         raise BadRequest('小队含重复、已禁用或已删除角色，请检查预设')
                 params['teams'] = teams
             else:
@@ -136,7 +137,7 @@ class Tasks:
                 from team_tables import TEAM_TABLES_2V2, TEAM_TABLES_3V3
                 pools = {'1v1': [[s] for s in valid], '2v2': TEAM_TABLES_2V2, '3v3': TEAM_TABLES_3V3}
                 for requested in formats:
-                    if sum(all(s in valid for s in team) for team in pools[requested]) < 2:
+                    if sum(valid_team(team, requested, valid) for team in pools[requested]) < 2:
                         raise BadRequest(f'{requested} 预赛至少需要两支由启用角色组成的有效小队')
                 workers = data.get('workers', setting('PRELIM_WORKERS'))
                 if type(workers) is not int or not 1 <= workers <= 32:

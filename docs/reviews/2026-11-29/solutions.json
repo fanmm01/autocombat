@@ -1,0 +1,170 @@
+[
+  {
+    "id": "EVAL-01",
+    "problem": "首次导入消耗评测随机流",
+    "solution": "工作进程预加载战斗模块；随后逐场设种子；辅助复核固定哈希种子",
+    "status": "已实现待裁决",
+    "validation": "合成冷/热启动契约；冻结前后版本跨进程数与顺序严格重放",
+    "files": "scripts/analysis/rating_v2.py;scripts/analysis/verify_rating_replay.py"
+  },
+  {
+    "id": "PERF-01",
+    "problem": "不同对局共用大锁",
+    "solution": "实体锁与独立条件变量；快速结算分批释放锁",
+    "status": "已实现待裁决",
+    "validation": "独立实体可并行进入；房间和同步回归",
+    "files": "backend/ui_autochess.py;backend/ui_entity_cache.py"
+  },
+  {
+    "id": "PERF-02",
+    "problem": "并发模拟串写 stdout",
+    "solution": "私有子进程和目录；队列限流；超时回收进程树",
+    "status": "已实现待裁决",
+    "validation": "真实双请求 200；输出隔离及超时回归",
+    "files": "backend/legacy_api.py"
+  },
+  {
+    "id": "PERF-03",
+    "problem": "列表解析全库存档",
+    "solution": "事务内维护摘要和成员索引；SQL 筛选与游标分页",
+    "status": "已实现待裁决",
+    "validation": "相同夹具 5000 份解码降为 1 份",
+    "files": "backend/ui_store.py;frontend/src/autochess/api.ts;minigame/src/net/autochessApi.ts"
+  },
+  {
+    "id": "PERF-04",
+    "problem": "缓存没有回收",
+    "solution": "TTL 和 LRU；容量 128；执行及订阅期间固定对象",
+    "status": "已实现待裁决",
+    "validation": "闲置驱逐、订阅保护、战斗保护与容量拒绝",
+    "files": "backend/ui_entity_cache.py"
+  },
+  {
+    "id": "BAL-01",
+    "problem": "多人原始动作绕过准备",
+    "solution": "引擎白名单拒绝原始推进；协调器统一处理意愿和超时",
+    "status": "已实现待裁决",
+    "validation": "未准备直接开战由允许变为拒绝且无副作用",
+    "files": "backend/autochess_match.py;backend/ui_autochess.py"
+  },
+  {
+    "id": "BAL-02",
+    "problem": "三条 3v3 预设人数错误",
+    "solution": "移除异常默认队；统一人数、有效角色和重复检查",
+    "status": "已实现待裁决",
+    "validation": "异常默认行由 3 降为 0；设置及赛事契约",
+    "files": "backend/team_validation.py;backend/combat_defaults.py;backend/combat_settings.py"
+  },
+  {
+    "id": "BAL-03",
+    "problem": "存档丢失随机状态",
+    "solution": "自走棋 v2 JSON RNG；开战前快照；旧档显式迁移",
+    "status": "已实现待裁决",
+    "validation": "20 个种子恢复后商店完全一致",
+    "files": "backend/rng_state.py;backend/autochess_match.py;backend/story_state_codec.py"
+  },
+  {
+    "id": "BAL-04",
+    "problem": "战斗受全局随机状态影响",
+    "solution": "骰子、AI、先攻和召唤使用所属引擎 RNG；运营流独立",
+    "status": "已实现待裁决",
+    "validation": "外部 RNG 隔离 20/20；运营流不被重置 40/40",
+    "files": "backend/battle_engine.py;backend/ai_battle.py;backend/story_battle.py"
+  },
+  {
+    "id": "BAL-05",
+    "problem": "评分偶然性与复合权重",
+    "solution": "配对替换、镜像、多种子、分层、独立块和区间；费用单列",
+    "status": "已实现待裁决",
+    "validation": "两次五小时运行及同赛程前后对比；统计契约",
+    "files": "scripts/analysis/rating_v2.py;scripts/analysis/compare_rating_v2.py"
+  },
+  {
+    "id": "STYLE-01",
+    "problem": "战斗请求大函数难维护",
+    "solution": "第一阶段提取七类命令处理器和显式命令上下文",
+    "status": "阶段性实现",
+    "validation": "动作、资源提交、反应、结算及生成物契约",
+    "files": "backend/battle_http_server.py;backend/command_context.py"
+  },
+  {
+    "id": "STYLE-02",
+    "problem": "剧情和脚本压缩式排版",
+    "solution": "整理已采用模块；Ruff 和 Prettier 分离检查与改写",
+    "status": "已实现待裁决",
+    "validation": "质量门禁和正式构建通过",
+    "files": "backend/ui_story.py;backend/story_rules.py;frontend/src/story/StoryProvider.tsx;scripts/check_quality.py"
+  },
+  {
+    "id": "STYLE-03",
+    "problem": "插件大量退役注释代码",
+    "solution": "删除 2373 行退役实现，保留兼容迁移和辅助函数",
+    "status": "已实现待裁决",
+    "validation": "16 项插件后端测试和 48 项辅助测试",
+    "files": "plugins/autocombat.js"
+  },
+  {
+    "id": "STYLE-04",
+    "problem": "测试冻结易变数值和旧产物",
+    "solution": "使用合成机制夹具；测试源码；单独验证生成后端",
+    "status": "已实现待裁决",
+    "validation": "完整回归与局部明确规则断言",
+    "files": "dev/tests/test_review_fixes.py;dev/tests/test_rating_v2.py;dev/tests/test_five_balance.py;scripts/run_tests.py"
+  },
+  {
+    "id": "STYLE-05",
+    "problem": "镜像没有完整 WebUI",
+    "solution": "Node 多阶段正式构建，复制 WebGAL、公共素材和示例",
+    "status": "实现待容器验证",
+    "validation": "正式组合构建通过；本机无 Docker",
+    "files": "Dockerfile;.dockerignore;scripts/build_frontends.cjs"
+  },
+  {
+    "id": "SEC-01",
+    "problem": "内置主管理员与默认口令",
+    "solution": "部署端创建独立主管理员；原账号保留数据并降为普通用户",
+    "status": "已实现待裁决",
+    "validation": "初始化、降权、令牌撤销、同步及改密回归",
+    "files": "backend/autochess_auth.py;backend/account_policy.py;backend/ui_management.py"
+  },
+  {
+    "id": "SEC-02",
+    "problem": "微信身份头来源未校验",
+    "solution": "按用户要求保留现有信任设置；后续补网关来源校验",
+    "status": "明确暂缓",
+    "validation": "不宣称伪造身份头问题已修复",
+    "files": "Dockerfile;backend/autochess_auth.py"
+  },
+  {
+    "id": "SEC-03",
+    "problem": "插件接口无共享认证",
+    "solution": "插件与后端 Bearer 密钥；活动同群重建返回 409",
+    "status": "已实现待裁决",
+    "validation": "未配置 503、错误 401、合法请求与结算测试",
+    "files": "backend/legacy_api.py;plugins/autocombat.js;backend/battle_http_server.py"
+  },
+  {
+    "id": "SEC-04",
+    "problem": "剧情工作区可访问源码和数据",
+    "solution": "真实根目录与写入白名单；事务拒绝链接；规则执行须主机批准",
+    "status": "已实现待裁决",
+    "validation": "越界、旧登记、事务和执行测试；已知 Cookie 已清理",
+    "files": "backend/story_workspace.py;backend/story_rules.py;scripts/cleanup_runtime_credentials.py"
+  },
+  {
+    "id": "SEC-05",
+    "problem": "非 owner 可控制赛事",
+    "solution": "所有改变赛事状态的入口校验 owner；保留只读观战",
+    "status": "已实现待裁决",
+    "validation": "越权被拒，持久化修订号不变",
+    "files": "backend/ui_tournaments.py"
+  },
+  {
+    "id": "PUB-01",
+    "problem": "发布暂存重命名失败及同版本竞态",
+    "solution": "同版本幂等发布；短暂占用有界重试；预览叠加层检查写入类型",
+    "status": "已实现待裁决",
+    "validation": "两服务并发发布 2/2；占用重试成功；程序文本预览被拒绝",
+    "files": "backend/story_workspace.py;dev/tests/test_story_workspace.py"
+  }
+]

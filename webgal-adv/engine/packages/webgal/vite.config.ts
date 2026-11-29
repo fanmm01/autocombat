@@ -22,6 +22,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': resolve('src'),
+      'webgal-parser': resolve('../parser/build/es/index.js'),
     },
   },
   // angular-expressions accesses Node's `global` during expression compilation.

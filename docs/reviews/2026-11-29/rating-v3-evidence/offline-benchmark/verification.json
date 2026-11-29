@@ -1,0 +1,98 @@
+{
+  "passed": true,
+  "uniform_role_rows": 134,
+  "complete_blocks": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "max_score_error": 7.105427357601002e-15,
+  "checkpoints": [
+    2,
+    4,
+    7
+  ],
+  "old_seconds": [
+    2.4907343999984732,
+    2.6405149000001984,
+    2.460108699999182
+  ],
+  "new_seconds": [
+    0.6428490999987844,
+    0.6307240999994974,
+    0.6953847999993741
+  ],
+  "old_median_seconds": 2.4907343999984732,
+  "new_median_seconds": 0.6428490999987844,
+  "calibration": [
+    {
+      "strata": 2,
+      "rings_per_stratum": 7,
+      "trials": 500,
+      "old_mean_interval_width_score": 100.0,
+      "new_mean_interval_width_score": 99.6826917946177,
+      "new_misses": 0,
+      "rmse_score": 6.162344504806459,
+      "scope": "Known-truth bounded independent synthetic cells; not observed game balance"
+    },
+    {
+      "strata": 2,
+      "rings_per_stratum": 32,
+      "trials": 500,
+      "old_mean_interval_width_score": 100.0,
+      "new_mean_interval_width_score": 60.93684261201607,
+      "new_misses": 0,
+      "rmse_score": 2.9350471807323646,
+      "scope": "Known-truth bounded independent synthetic cells; not observed game balance"
+    },
+    {
+      "strata": 2,
+      "rings_per_stratum": 128,
+      "trials": 500,
+      "old_mean_interval_width_score": 95.53214223261425,
+      "new_mean_interval_width_score": 30.468421306008036,
+      "new_misses": 0,
+      "rmse_score": 1.4357315463700682,
+      "scope": "Known-truth bounded independent synthetic cells; not observed game balance"
+    },
+    {
+      "strata": 12,
+      "rings_per_stratum": 7,
+      "trials": 500,
+      "old_mean_interval_width_score": 100.0,
+      "new_mean_interval_width_score": 53.190036929747464,
+      "new_misses": 0,
+      "rmse_score": 2.498922670366503,
+      "scope": "Known-truth bounded independent synthetic cells; not observed game balance"
+    },
+    {
+      "strata": 12,
+      "rings_per_stratum": 32,
+      "trials": 500,
+      "old_mean_interval_width_score": 100.0,
+      "new_mean_interval_width_score": 24.87736182262104,
+      "new_misses": 0,
+      "rmse_score": 1.187802638701794,
+      "scope": "Known-truth bounded independent synthetic cells; not observed game balance"
+    },
+    {
+      "strata": 12,
+      "rings_per_stratum": 128,
+      "trials": 500,
+      "old_mean_interval_width_score": 95.46640180265561,
+      "new_mean_interval_width_score": 12.43868091131052,
+      "new_misses": 0,
+      "rmse_score": 0.5913436939431412,
+      "scope": "Known-truth bounded independent synthetic cells; not observed game balance"
+    }
+  ],
+  "limitations": [
+    "Aggregation timings exclude disk load and combat, repeated three times on a shared development machine",
+    "Calibration does not prove coverage assumptions or promise game-level confidence precision",
+    "New ledger reserves three views/two versions/change/three checkpoints; old uses 1408 stratum claims plus time spending"
+  ]
+}

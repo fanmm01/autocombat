@@ -24,7 +24,14 @@ import tempfile
 from unittest.mock import patch
 
 with patch.object(logging.handlers, 'RotatingFileHandler', return_value=logging.NullHandler()):
-    srv = importlib.import_module(BACKEND)
+    if BACKEND == 'autocombat_backend':
+        import types, sys, merge_backend
+        srv = types.ModuleType(BACKEND)
+        srv.__file__ = str(Path(merge_backend.BASE) / 'autocombat_backend.py')
+        sys.modules[BACKEND] = srv
+        exec(compile(merge_backend.render_backend(), srv.__file__, 'exec'), srv.__dict__)
+    else:
+        srv = importlib.import_module(BACKEND)
 from ui_store import Store
 from combat_settings import snapshot
 
@@ -58,6 +65,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 json={'op': 'fast', 'fast': True, 'revision': t['revision'], 'request_id': 'old-page'})
             assert response.status_code == 400
             assert not service.store.get('tournament', t['id']).get('fast')
+            t['owner'] = service.store.get('tournament', t['id'])['owner']
             t['fast'] = True
             service.store.put('tournament', t)
         # Previously saved tournaments must not retain the retired setting.

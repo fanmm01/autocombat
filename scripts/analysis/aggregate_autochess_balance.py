@@ -562,6 +562,13 @@ def render_report(standard, half_hs):
 
 
 def main(argv=None):
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if '--v3-dir' in arguments:
+        from aggregate_rating_v3 import main as aggregate_v3
+        return aggregate_v3(arguments)
+    if '--v2-dir' in arguments:
+        from rating_v2 import aggregate_main
+        return aggregate_main(arguments)
     try:
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     except Exception:

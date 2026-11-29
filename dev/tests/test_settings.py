@@ -167,8 +167,10 @@ class SettingsTests(unittest.TestCase):
         with settings_scope(persisted['settings']):
             self.assertEqual(team_tables.TEAM_TABLES_2V2, presets)
 
-    def test_special_team_sizes_and_snapshot_context_are_preserved(self):
+    def test_format_sizes_and_snapshot_context_are_preserved(self):
         teams = [['Y5','Y6','Y7','Y8'], ['Y9','Y12']]
+        self.assertEqual(self.save({'TEAM_TABLES_3V3': teams}).status_code, 400)
+        teams = [['Y5','Y7','Y8'], ['Y9','Y12','Y3']]
         self.assertEqual(self.save({'TEAM_TABLES_3V3': teams}).status_code, 200)
         captured = snapshot()
         self.assertEqual(self.save({'BO_N_FINAL': 3}).status_code, 200)
@@ -181,7 +183,7 @@ class SettingsTests(unittest.TestCase):
 
     def test_live_event_wait_uses_current_setting_and_multiplier(self):
         self.save({'TOURNAMENT_EVENT_DELAY': 0.4})
-        t = dict(id='pacing', settings=snapshot(), teams=[['Y1'],['Y2']], format='1v1', phase='regular',
+        t = dict(id='pacing', owner='owner', settings=snapshot(), teams=[['Y1'],['Y2']], format='1v1', phase='regular',
                  status='running', speed=2, current={'replay': []}, logs=[], revision=0, char_season={'Y1': 50, 'Y2': 50})
         self.store.put('tournament', t)
         waits = []

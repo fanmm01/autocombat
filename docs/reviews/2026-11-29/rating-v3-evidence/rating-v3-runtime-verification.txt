@@ -1,0 +1,1 @@
+{"passed": true, "runs": [{"workers": 1, "tasks": 42, "bouts": 280, "mismatches": []}, {"workers": 4, "tasks": 42, "bouts": 280, "mismatches": []}, {"workers": 8, "tasks": 42, "bouts": 280, "mismatches": []}], "seconds": 64.58675969999967, "scope": "Frozen backend; 3 panels, all 7 mode/star families, legacy and event-v1. Sample replay, not a full balance evaluation."}

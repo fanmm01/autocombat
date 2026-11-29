@@ -187,7 +187,7 @@ class StoryBattles:
                 if (engine._get_combat_hp(uid) or 0)<=0 and not engine._is_dying(uid): continue
                 e.update(team=side,coord=c['ns']['format_coord'](1 if side=='Y' else engine._get_map()['width']-2,min(engine._get_map()['height']-1,1+i)))
                 e.pop('_move_used',None);e.pop('actions',None)
-                ch=engine.get_char(uid);dex=ch.get_attr('敏捷',50);roll=random.randint(1,100)
+                ch=engine.get_char(uid);dex=ch.get_attr('敏捷',50);roll=engine._rng.randint(1,100)
                 e.update(dex=dex,initRoll=roll,initRank=c['ns']['success_rank'](roll,dex));new_il.append(e)
         active_ids={engine._resolve_uid(e['userId']) for e in new_il}
         # Keep source tombstones in characters so carried DOTs can still resolve their caster.

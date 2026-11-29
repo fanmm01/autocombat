@@ -40,6 +40,7 @@ if _BACKEND not in sys.path:
     sys.path.insert(0, _BACKEND)
 
 from characters_data import ALL_CHARACTERS  # noqa: E402
+from team_validation import validate_team
 from combat_defaults import DEFAULTS  # noqa: E402
 
 # 预赛原版回合上限（combat_defaults.DEFAULTS['MAX_ROUNDS_PRELIM_BY_FORMAT']）
@@ -72,6 +73,7 @@ def default_teams():
         validated = []
         for team in DEFAULTS[f'TEAM_TABLES_{fmt.upper()}']:
             team = list(team)
+            validate_team(team, fmt, available)
             if team and all(s in available for s in team):
                 validated.append(team)
         teams[fmt] = validated
@@ -601,6 +603,19 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if '--legacy' not in arguments:
+        if '--v2' in arguments:
+            arguments.remove('--v2')
+            from rating_v2 import main as paired_main
+        else:
+            from rating_v3 import main as paired_main
+        return paired_main(arguments, suites=['classic'])
+    arguments.remove('--legacy')
+    return legacy_main(arguments)
+
+
+def legacy_main(argv=None):
     try:
         sys.stdout.reconfigure(encoding='utf-8', errors='replace')
     except Exception:
@@ -668,4 +683,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

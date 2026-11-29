@@ -313,6 +313,10 @@ class AIController:
         """Use Q-table if available, fall back to rule-based."""
         if engine._get_my_actions(user_id).get('主动', 0) <= 0:
             return '.i end'
+        config = getattr(engine, '_ai_config', {})
+        if not engine.autochess_mode and config.get('combat_policy', 'legacy') != 'legacy':
+            from ai_combat import choose_combat_action
+            return choose_combat_action(engine, user_id, config).action.command
         if getattr(engine, 'autochess_mode', False) or self.char_data.get('serial') in ('Y18', 'Y19'):
             cmd, _reason = decide_tactical_action(engine, user_id)
             return cmd
@@ -395,9 +399,9 @@ class AIController:
         char = engine.get_char(user_id)
         zt = char.get_attr('状态', battle_setting('AI_DEFAULT_STATUS')) if char else battle_setting('AI_DEFAULT_STATUS')
         deform_prob = (100 - zt) / 100.0 * battle_setting('AI_STATE_NOISE')
-        if random.random() < deform_prob:
+        if engine._rng.random() < deform_prob:
             scale = max(max(abs(q) for q in q_vals), 1.0)
-            q_vals = [q + random.uniform(-deform_prob, deform_prob) * scale for q in q_vals]
+            q_vals = [q + engine._rng.uniform(-deform_prob, deform_prob) * scale for q in q_vals]
 
         max_q = max(q_vals) if q_vals else 0
         exp_vals = [math.exp((q - max_q) / TEMPERATURE) for q in q_vals]
@@ -406,13 +410,18 @@ class AIController:
             probs = [e / total for e in exp_vals]
         else:
             probs = None  # uniform
-        idx = random.choices(range(len(actions_pool)), weights=probs, k=1)[0]
+        idx = engine._rng.choices(range(len(actions_pool)), weights=probs, k=1)[0]
         ak, an = actions_pool[idx]
 
         return self._command_for_action(engine, user_id, ak)
 
     @pinned
     def _command_for_action(self, engine, user_id, ak):
+        if '__' in ak and (ak.startswith('BASIC_ATTACK') or ak.startswith('SKILL_')):
+            from ai_policy import action_from_key
+            action = action_from_key(engine, user_id, ak)
+            engine._set_autochess_pending_target(user_id, action.target_id)
+            return action.command
         my_acts = engine._get_my_actions(user_id)
         # Parse action: may have __T suffix for target strategy
         base_ak = ak.split('__')[0] if '__' in ak else ak
@@ -553,11 +562,10 @@ class AIController:
             # 状态 deformation check
             zt = char.get_attr('状态', battle_setting('AI_DEFAULT_STATUS')) if char else battle_setting('AI_DEFAULT_STATUS')
             deform_prob = (100 - zt) / 100.0 * battle_setting('AI_STATE_NOISE')
-            if random.random() < deform_prob:
-                from ai_trainer import get_available_actions
+            if engine._rng.random() < deform_prob:
                 avail = affordable_actions(engine, user_id, get_available_actions(engine, user_id))
                 if avail:
-                    ak_deform, _ = random.choice(avail)
+                    ak_deform, _ = engine._rng.choice(avail)
                     base_deform = ak_deform.split('__')[0] if '__' in ak_deform else ak_deform
                     if base_deform == 'BASIC_ATTACK': return '.s0'
                     if base_deform == 'MOVE_TOWARD': return self._move_cmd(engine, user_id) or '.s0'
@@ -789,7 +797,7 @@ class BattleEngine(FullBattleEngine):
             winner = 'X'
         else:
             # Equal ratios (including 0.00 vs 0.00) → random winner
-            winner = random.choice(['Y', 'X'])
+            winner = self._rng.choice(['Y', 'X'])
         # Use original team roster (all participants) rather than surviving initiative
         roster = getattr(self, '_team_roster', None)
         y_names_list = []; x_names_list = []
@@ -992,18 +1000,18 @@ class BattleEngine(FullBattleEngine):
                                 av = get_summon_actions(self, m_uid)
                                 sdict = AIController.Q_SUMMON[m_name]
                                 q_vals = [sdict.get((st, ak), 0.0) for ak, an in av]
-                                zt = random.randint(battle_setting('AI_SUMMON_STATUS_MIN'), battle_setting('AI_SUMMON_STATUS_MAX'))
+                                zt = self._rng.randint(battle_setting('AI_SUMMON_STATUS_MIN'), battle_setting('AI_SUMMON_STATUS_MAX'))
                                 deform_prob = (100 - zt) / 100.0 * battle_setting('AI_STATE_NOISE')
-                                if q_vals and random.random() < deform_prob:
+                                if q_vals and self._rng.random() < deform_prob:
                                     scale = max(max(abs(q) for q in q_vals), 1.0)
-                                    q_vals = [q + random.uniform(-deform_prob, deform_prob) * scale
+                                    q_vals = [q + self._rng.uniform(-deform_prob, deform_prob) * scale
                                               for q in q_vals]
                                 if q_vals:
                                     max_q = max(q_vals)
                                     exp_vals = [math.exp((q - max_q) / 1.0) for q in q_vals]
                                     total = sum(exp_vals)
                                     probs = [e / total for e in exp_vals] if total > 0 else None
-                                    idx = random.choices(range(len(av)), weights=probs, k=1)[0]
+                                    idx = self._rng.choices(range(len(av)), weights=probs, k=1)[0]
                                     ak, an = av[idx]
                                     return (execute_summon_action(self, m_uid, ak), False, None)
                         return (self._summon_attack(m_uid), False, None)
@@ -1058,8 +1066,9 @@ class BattleEngine(FullBattleEngine):
 # ============================================================
 
 class Tournament:
-    def __init__(self, tournament_type=None, run_times=None, enabled_modes=None, settings=None, extra_characters=None):
+    def __init__(self, tournament_type=None, run_times=None, enabled_modes=None, settings=None, extra_characters=None, rng=None):
         self._settings = settings if settings is not None else settings_snapshot()
+        self._rng = rng if rng is not None else random.Random(random.getrandbits(128))
         self._extra_characters = [copy.deepcopy(c) for c in (extra_characters or [])]
         self.char_map = {}
         self.ai_map = {}
@@ -1183,8 +1192,19 @@ class Tournament:
         uid_season = {}
         for serial, uid in zip(team_a + team_b, a_uids + b_uids):
             uid_season[uid] = self.char_season_status.get(serial, battle_setting('SEASON_FALLBACK_STATUS'))
-        engine.setup_battle(a_uids, b_uids, map_size, season_status=uid_season)
+        engine.setup_battle(a_uids, b_uids, map_size, season_status=uid_season,
+                            track_stats=bool(getattr(self, '_rating_telemetry', False)))
         result = engine.run_battle(self.ai_map)
+        if getattr(self, '_rating_telemetry', False):
+            telemetry = []
+            for side, uids, serials in [('Y', a_uids, team_a), ('X', b_uids, team_b)]:
+                for uid, serial in zip(uids, serials):
+                    stats = (getattr(engine, '_battle_stats', {}) or {}).get(engine._resolve_uid(uid), {})
+                    telemetry.append(dict(serial=serial, team=side,
+                                          dmg_dealt=stats.get('damage_dealt', 0), dmg_taken=stats.get('damage_taken', 0),
+                                          heal_done=stats.get('healing_done', 0), shield_absorbed=stats.get('shield_absorbed', 0),
+                                          kills=stats.get('kills', 0), alive=(engine._get_combat_hp(uid) or 0) > 0))
+            result['telemetry'] = telemetry
         # Update reaction weights: winners get +1 to their reaction type (skip in parallel prelim)
         if not self._parallel_prelim:
             for uid in a_uids + b_uids:
@@ -1286,7 +1306,7 @@ class Tournament:
                     qf_pairs = []
                     for ci, chal in enumerate(challengers):
                         weights = [battle_setting('KNOCKOUT_DRAW_WEIGHTS')[ci][s] for s in remaining_seeds]
-                        chosen = random.choices(remaining_seeds, weights=weights, k=1)[0]
+                        chosen = self._rng.choices(remaining_seeds, weights=weights, k=1)[0]
                         remaining_seeds.remove(chosen)
                         qf_pairs.append((seeds[chosen], chal))
                         cn = self._team_display(chal); sn = self._team_display(seeds[chosen])
@@ -1574,7 +1594,7 @@ class Tournament:
 
         # Generate per-character season average status for this run
         if battle_setting('SEASON_AVG_STATUS') is None:
-            self.char_season_status = {s: random.randint(0, 100) for s in self.char_map}
+            self.char_season_status = {s: self._rng.randint(0, 100) for s in self.char_map}
         elif isinstance(battle_setting('SEASON_AVG_STATUS'), dict):
             self.char_season_status = dict(battle_setting('SEASON_AVG_STATUS'))  # copy
         else:
@@ -1618,6 +1638,9 @@ class Tournament:
         p2_pool = []
         if '2v2' in self.enabled_modes:
             teams_2v2 = [list(team) for team in battle_setting('TEAM_TABLES_2V2') if all(s in self.char_map for s in team)]
+            from team_validation import validate_team
+            for team in teams_2v2:
+                validate_team(team, '2v2', set(self.char_map))
             maps_2v2 = battle_setting('MAP_SIZES_2V2')
             target_teams = battle_setting('TARGET_TEAM_MATCHES')
             rr_2v2 = min(battle_setting('RR_ROUNDS_2V2'), target_teams // (max(1, len(teams_2v2) - 1) * len(maps_2v2)))
@@ -1634,6 +1657,9 @@ class Tournament:
         p3_pool = []
         if '3v3' in self.enabled_modes:
             teams_3v3 = [list(team) for team in battle_setting('TEAM_TABLES_3V3') if all(s in self.char_map for s in team)]
+            from team_validation import validate_team
+            for team in teams_3v3:
+                validate_team(team, '3v3', set(self.char_map))
             maps_3v3 = battle_setting('MAP_SIZES_3V3')
             target_teams = battle_setting('TARGET_TEAM_MATCHES')
             rr_3v3 = min(battle_setting('RR_ROUNDS_3V3'), target_teams // (max(1, len(teams_3v3) - 1) * len(maps_3v3)))
@@ -1655,7 +1681,7 @@ class Tournament:
         for label, ms, ta, tb, i, j in p3_pool:
             full_pool.append(('3v3', label, ms, ta, tb, i, j))
 
-        random.shuffle(full_pool)
+        self._rng.shuffle(full_pool)
         total_matches = len(full_pool)
         if progress is not None:
             progress(0, total_matches)
@@ -1674,7 +1700,7 @@ class Tournament:
             if worker_limit is not None:
                 workers = min(workers, worker_limit)
             battle_log('info', f'预赛并行模式: {workers} workers')
-            seeds = [random.getrandbits(63) for _ in full_pool]
+            seeds = [self._rng.getrandbits(63) for _ in full_pool]
             with Battles(workers, {key: battle_setting(key) for key in _SETTING_DEFAULTS}, self.char_season_status, extra_characters=self._extra_characters) as executor:
                 def submit_matches():
                     max_rounds = battle_setting('MAX_ROUNDS_PRELIM')
@@ -1825,7 +1851,7 @@ class Tournament:
                 for seed_idx in range(4):
                     for _ in range(2):
                         weights = [battle_setting('KNOCKOUT_DRAW_WEIGHTS')[ri][seed_idx] for ri in remaining]
-                        chosen_pos = random.choices(range(len(remaining)), weights=weights, k=1)[0]
+                        chosen_pos = self._rng.choices(range(len(remaining)), weights=weights, k=1)[0]
                         ri = remaining.pop(chosen_pos)
                         seed_assignments[seed_idx].append(ri)
 
@@ -2491,7 +2517,8 @@ AI模式: {q_status}
                     uid_season = {}
                     for serial, uid in zip(team_a + team_b, a_uids + b_uids):
                         uid_season[uid] = tournament.char_season_status.get(serial, battle_setting('SEASON_FALLBACK_STATUS'))
-                    engine.setup_battle(a_uids, b_uids, map_size, season_status=uid_season)
+                    engine.setup_battle(a_uids, b_uids, map_size, season_status=uid_season,
+                            track_stats=bool(getattr(self, '_rating_telemetry', False)))
                     return a_uids, b_uids
 
                 # Phase 0: Silent preview — estimate win rates

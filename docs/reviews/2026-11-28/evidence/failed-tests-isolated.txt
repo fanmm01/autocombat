@@ -1,0 +1,40 @@
+test_summon_skill_payment_and_ai_filtering (tests.test_skill_mp_minimum.SkillMpTests.test_summon_skill_payment_and_ai_filtering) ... FAIL
+test_y12_02_turtle_hp_and_block_pool_are_independent (tests.test_y12_summons.SummonRulesTests.test_y12_02_turtle_hp_and_block_pool_are_independent) ... FAIL
+test_battle_checkpoint_and_resume (tests.test_ui_story.StoryUITests.test_battle_checkpoint_and_resume) ... ok
+
+======================================================================
+FAIL: test_summon_skill_payment_and_ai_filtering (tests.test_skill_mp_minimum.SkillMpTests.test_summon_skill_payment_and_ai_filtering)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Datastruct\logai\autocombat\dev\tests\test_skill_mp_minimum.py", line 106, in test_summon_skill_payment_and_ai_filtering
+    self.assertEqual(tr.get_summon_actions(engine, sid), [])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: Lists differ: [('SUMMON_SKILL_0__T0', '爪击→最低HP玩家'), ('SU[239 chars]唤物')] != []
+
+First list contains 8 additional elements.
+First extra element 0:
+('SUMMON_SKILL_0__T0', '爪击→最低HP玩家')
+
++ []
+- [('SUMMON_SKILL_0__T0', '爪击→最低HP玩家'),
+-  ('SUMMON_SKILL_0__T1', '爪击→最近'),
+-  ('SUMMON_SKILL_0__T2', '爪击→最高威胁'),
+-  ('SUMMON_SKILL_0__T3', '爪击→最低HP召唤物'),
+-  ('SUMMON_SKILL_1__T0', '俯冲→最低HP玩家'),
+-  ('SUMMON_SKILL_1__T1', '俯冲→最近'),
+-  ('SUMMON_SKILL_1__T2', '俯冲→最高威胁'),
+-  ('SUMMON_SKILL_1__T3', '俯冲→最低HP召唤物')]
+
+======================================================================
+FAIL: test_y12_02_turtle_hp_and_block_pool_are_independent (tests.test_y12_summons.SummonRulesTests.test_y12_02_turtle_hp_and_block_pool_are_independent)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Datastruct\logai\autocombat\dev\tests\test_y12_summons.py", line 47, in test_y12_02_turtle_hp_and_block_pool_are_independent
+    self.assertEqual(en._get_combat_hp(uid), 120)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 101 != 120
+
+----------------------------------------------------------------------
+Ran 3 tests in 8.230s
+
+FAILED (failures=2)

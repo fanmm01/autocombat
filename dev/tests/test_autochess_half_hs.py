@@ -35,7 +35,7 @@ class AutoChessHalfHsTests(unittest.TestCase):
                 metadata = {'sourceUserId': 'baker', 'sourceTeam': 'Y'}
                 eng.add_item_to_inventory('ally', '蛋糕HP', 1, metadata=metadata)
                 eng.add_item_to_inventory('ally', '蛋糕MP', 1, metadata=metadata)
-                with patch('battle_engine.roll_dice', side_effect=lambda value: 0 if str(value) == '0' else 10):
+                with patch('battle_engine.roll_dice', side_effect=lambda value, **_rng_context: 0 if str(value) == '0' else 10):
                     for item in ('蛋糕HP', '蛋糕MP'):
                         self.assertTrue(eng._eat_cake('ally', 'ally', item_name=item, source='personal')[1])
                 self.assertEqual(eng._get_combat_hp('ally'), 10 + int(10 * mult))

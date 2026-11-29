@@ -44,53 +44,26 @@ def _sample_matchups(num_matches, seed):
 
 
 def _run_mirror_pair(task):
+    from autochess_match import AutoChessMatch
     cand_weights, base_weights, a_ids, b_ids, preset, seed = task
-    score = 0.0
-    rng_state = random.getstate()
-    try:
-        random.seed(seed)
-        md = build_arena_map(preset)
-        for swap in (False, True):
-            team_a = list(a_ids) if not swap else list(b_ids)
-            team_b = list(b_ids) if not swap else list(a_ids)
-            cand_side = 'Y' if not swap else 'X'
-            base_side = 'X' if not swap else 'Y'
-
-            eng = BattleEngine(display_level=DisplayLevel.WINLOSS, delay=0, quiet=True, max_rounds=22)
-            ai_map = {}
-            y_uids, x_uids = [], []
-            for i, cid in enumerate(team_a):
-                uid = f'Y{i}_{cid}'
-                cdata = copy.deepcopy(_CHAR_BY_SERIAL[cid])
-                load_character_to_engine(eng, cdata, uid)
-                y_uids.append(uid)
-                ai_map[uid] = AIController(uid, cdata, 'Y')
-            for i, cid in enumerate(team_b):
-                uid = f'X{i}_{cid}'
-                cdata = copy.deepcopy(_CHAR_BY_SERIAL[cid])
-                load_character_to_engine(eng, cdata, uid)
-                x_uids.append(uid)
-                ai_map[uid] = AIController(uid, cdata, 'X')
-
-            coords = {}
-            coords.update(plan_formation('Y', [{'uid': u, 'char': eng.characters[u]} for u in y_uids], md))
-            coords.update(plan_formation('X', [{'uid': u, 'char': eng.characters[u]} for u in x_uids], md))
-            eng.setup_battle(
-                y_uids, x_uids,
-                arena_preset=preset, autochess_mode=True,
-                overtime_start_round=15, initial_coords=coords,
-            )
-            eng._autochess_team_weights = {cand_side: cand_weights, base_side: base_weights}
-            res = eng.run_battle(ai_map)
-            winner = res.get('winner')
-            rounds = int(res.get('rounds', 22) or 22)
-            if winner == cand_side:
-                score += 1.0 + max(0.0, (16 - rounds) * 0.015)
-            elif winner == base_side:
-                score -= max(0.0, (16 - rounds) * 0.005)
-    finally:
-        random.setstate(rng_state)
-    return score / 2.0
+    match = AutoChessMatch(seed=seed, ai_config={'commander_policy': 'legacy'})
+    scores = []
+    for swap in (False, True):
+        left, right = (b_ids, a_ids) if swap else (a_ids, b_ids)
+        cand_side = 'X' if swap else 'Y'
+        left_cfg = {'units': [{'serial': s, 'star': 1, 'stance': 'balanced'} for s in left], 'augments': []}
+        right_cfg = {'units': [{'serial': s, 'star': 1, 'stance': 'balanced'} for s in right], 'augments': []}
+        eng = match._build_battle_engine(left_cfg, right_cfg, preset, seed)
+        eng._autochess_team_weights = {cand_side: cand_weights, 'Y' if swap else 'X': base_weights}
+        for _ in range(260):
+            state = eng._get_state() or {}
+            if state.get('phase') != 'active' or state.get('round', 1) > 22:
+                break
+            match._advance_one_engine_turn(eng, capture_frame=False)
+        outcome = match._extract_bout_outcome(eng)
+        winner = outcome.get('winner')
+        scores.append(1.0 if winner == cand_side else 0.0 if winner else 0.5)
+    return sum(scores) / len(scores)
 
 
 def evaluate_weights(cand_weights, base_weights, matchups, executor=None):
@@ -113,6 +86,8 @@ def train_weights(generations=4, pop_size=8, matches_per_cand=6, workers=1, seed
     sigma = {k: max(1.0, abs(DEFAULT_TACTICS_WEIGHTS[k]) * 0.25) for k in keys}
     best_weights = dict(mu)
     best_score = 0.5
+    anchor = dict(DEFAULT_TACTICS_WEIGHTS)
+    selection_matches = _sample_matchups(max(12, matches_per_cand), seed + 700000001)
     elite_k = max(2, pop_size // 3)
 
     executor = ProcessPoolExecutor(max_workers=workers) if workers > 1 else None
@@ -129,7 +104,7 @@ def train_weights(generations=4, pop_size=8, matches_per_cand=6, workers=1, seed
 
             scored = []
             for cand in candidates:
-                sc = evaluate_weights(cand, best_weights, matchups, executor=executor)
+                sc = evaluate_weights(cand, anchor, matchups, executor=executor)
                 scored.append((sc, cand))
             scored.sort(key=lambda it: -it[0])
 
@@ -139,9 +114,12 @@ def train_weights(generations=4, pop_size=8, matches_per_cand=6, workers=1, seed
                 mu[k] = round(statistics.mean(vals), 3)
                 std = statistics.pstdev(vals) if len(vals) > 1 else sigma[k] * 0.8
                 sigma[k] = max(0.5, std * 0.85)
-            if scored[0][0] >= best_score or gen == 0:
-                best_weights = dict(scored[0][1])
-                best_score = scored[0][0]
+            candidate = scored[0][1]
+            incumbent_score = evaluate_weights(best_weights, anchor, selection_matches, executor=executor)
+            candidate_score = evaluate_weights(candidate, anchor, selection_matches, executor=executor)
+            if candidate_score >= incumbent_score:
+                best_weights = dict(candidate)
+                best_score = candidate_score
             print(f'[gen {gen + 1}/{generations}] best={scored[0][0]:.3f} mean_top={statistics.mean(s for s, _ in scored[:elite_k]):.3f}')
     finally:
         if executor is not None:
@@ -149,7 +127,10 @@ def train_weights(generations=4, pop_size=8, matches_per_cand=6, workers=1, seed
 
     if out_path:
         payload = {
-            'version': 1,
+            'version': 2,
+            'objective': 'paired_win_score',
+            'validation_status': 'unvalidated',
+            'seed': seed,
             'best_score': round(best_score, 4),
             'weights': best_weights,
         }

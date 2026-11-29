@@ -1,0 +1,22 @@
+{
+  "backend": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v2-20261129-5h\\backend-snapshot",
+  "source_sha256": "c3766354b0161c560172dcd428bd60c8a07bb3738d2c191253dc0248dec43e3a",
+  "concurrent": [
+    {
+      "ok": true,
+      "version": "c30892c97b5f172b44c3135a"
+    },
+    {
+      "ok": false,
+      "error": "FileExistsError"
+    }
+  ],
+  "concurrent_successes": 1,
+  "transient_retry": {
+    "ok": false,
+    "error": "PermissionError",
+    "rename_attempts": 1
+  },
+  "executable_preview_overlay_rejected": false,
+  "note": "Private files and database only; no live service or production data."
+}

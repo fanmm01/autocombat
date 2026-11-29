@@ -1,4 +1,5 @@
 """Shared, validated settings and context-local snapshots for concurrent battles."""
+from team_validation import validate_team
 import copy
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -26,6 +27,7 @@ _snapshot = ContextVar('combat_settings_snapshot', default=None)
 _default_store = None
 
 LABELS = {
+    'AI_COMBAT_POLICY': '角色行动策略', 'AI_SEARCH_MS': '角色搜索预算（毫秒）', 'AI_MODEL_PATH': '角色策略模型路径',
     'PLAYOFF_CONFIG': '季后赛赛制与赛图',
     'DELAY_PRELIM_TURN': '预赛行动间隔（秒）', 'DELAY_KNOCKOUT_TURN': '淘汰赛行动间隔（秒）',
     'DELAY_CUSTOM_TURN': '自定义战斗行动间隔（秒）', 'DELAY_PRELIM_BETWEEN_BATTLES': '预赛场间等待（秒）',
@@ -84,6 +86,7 @@ def metadata():
     choices = {'SIM_DEFAULT_MODE': ['single', 'verbose', 'table', 'prelim'], 'SIM_DEFAULT_FORMAT': ['1v1', '2v2', '3v3'],
                'AUTO_REACTION_CHOICE': ['dodge', 'counter', 'block'], 'ROOM_DEFAULT_SPEED': [1, 2, 4],
                'DEFAULT_RESTIM_MODE': [0, 1], 'DEFAULT_TOURNAMENT_TYPE': [0, 1]}
+    choices['AI_COMBAT_POLICY'] = ['legacy', 'heuristic-v2', 'search-v2', 'network-v2']
     result = {}
     for key, default in DEFAULTS.items():
         options = choices.get(key)
@@ -98,7 +101,7 @@ def metadata():
     return result
 
 
-def validate(values, serials=None):
+def validate(values, serials=None, allow_legacy_teams=False):
     if not isinstance(values, dict) or set(values) != set(DEFAULTS):
         raise ValueError('配置字段不完整或包含未知字段')
     specs = metadata()
@@ -115,9 +118,10 @@ def validate(values, serials=None):
             if not isinstance(v, list) or len(v) > 256: raise ValueError(error)
             seen = set()
             for team in v:
-                if not isinstance(team, list) or not 1 <= len(team) <= 6 or any(not isinstance(s, str) for s in team) or len(team) != len(set(team)):
-                    raise ValueError(error + '，每队需 1–6 名不同角色')
-                if serials is not None and any(s not in serials for s in team): raise ValueError(error + '，角色不存在')
+                if not allow_legacy_teams:
+                    validate_team(team, key.removeprefix('TEAM_TABLES_').lower(), serials)
+                elif not isinstance(team, list) or any(not isinstance(item, str) for item in team):
+                    raise ValueError(error)
                 identity = tuple(sorted(team))
                 if identity in seen: raise ValueError(error + '，存在重复队伍')
                 seen.add(identity)
@@ -142,6 +146,7 @@ def validate(values, serials=None):
             duration = key.startswith('DELAY_') or key in ('LOG_STREAM_INTERVAL', 'AUTO_START_DELAY', 'TOURNAMENT_EVENT_DELAY', 'TOURNAMENT_PAUSE_POLL', 'DEFAULT_BATTLE_DELAY', 'ROOM_AI_DELAY', 'ROOM_IDLE_HOURS')
             if not number(v) or v < 0 or (type(d) is int and type(v) is not int and not duration): raise ValueError(error)
             if ('THRESHOLD' in key or key == 'AI_STATE_NOISE') and v > 1: raise ValueError(error)
+            if key == 'AI_SEARCH_MS' and v > 1000: raise ValueError(error + '，最大 1000ms')
             zero_ok = key.startswith(('DELAY_', 'RANDOM_', 'DISPLAY_')) or key.endswith('LOG_LEVEL') or key in {
                 'CUSTOM_PREVIEW_BATTLES', 'DEFAULT_DISPLAY_LEVEL', 'DEFAULT_RESTIM_MODE', 'DEFAULT_TOURNAMENT_TYPE',
                 'TOURNAMENT_EVENT_DELAY', 'DEFAULT_BATTLE_DELAY', 'ROOM_AI_DELAY', 'AUTO_START_DELAY', 'AI_STATE_NOISE',
@@ -188,11 +193,21 @@ class SettingsStore:
             if self._cached is None or self._stamp != stamp:
                 saved = json.loads(self.path.read_text(encoding='utf-8')) if stat else {}
                 if not isinstance(saved, dict): raise ValueError('设置文件必须是 JSON 对象')
+                old_table = saved.get('TEAM_TABLES_3V3')
+                old_prefix = [['Y5', 'Y60', 'Y7', 'Y8'], ['Y9', 'Y12'], ['Y9', 'Y3']]
+                if old_table == old_prefix + DEFAULTS['TEAM_TABLES_3V3']:
+                    backup = self.path.with_suffix(self.path.suffix + '.before-team-migration')
+                    if not backup.exists():
+                        backup.write_bytes(self.path.read_bytes())
+                    saved['TEAM_TABLES_3V3'] = copy.deepcopy(DEFAULTS['TEAM_TABLES_3V3'])
+                    temp = self.path.with_suffix(self.path.suffix + '.migration-tmp')
+                    temp.write_text(json.dumps(saved, ensure_ascii=False, indent=2), encoding='utf-8')
+                    os.replace(temp, self.path)
                 # Older instances saved the whole settings form, including untouched team tables.
                 for key, digest in LEGACY_TEAM_DIGESTS.items():
                     if key in saved and hashlib.sha256(json.dumps(saved[key]).encode()).hexdigest() == digest:
                         saved.pop(key)
-                self._cached = validate({**copy.deepcopy(DEFAULTS), **saved})
+                self._cached = validate({**copy.deepcopy(DEFAULTS), **saved}, allow_legacy_teams=True)
                 self._stamp = stamp
             return copy.deepcopy(self._cached) if copy_values else self._cached
 
@@ -259,10 +274,11 @@ def valid_season(chosen):
     return (not isinstance(chosen, dict) or all(isinstance(k, str) for k in chosen)) and all(type(v) is int and 0 <= v <= 100 for v in candidates)
 
 
-def season_statuses(serials, override=_UNSET):
+def season_statuses(serials, override=_UNSET, rng=None):
     import random
+    rng = rng if rng is not None else random
     chosen = value('SEASON_AVG_STATUS') if override is _UNSET else override
-    return {s: random.randint(0, 100) if chosen is None else chosen.get(s, value('SEASON_FALLBACK_STATUS')) if isinstance(chosen, dict) else chosen for s in serials}
+    return {s: rng.randint(0, 100) if chosen is None else chosen.get(s, value('SEASON_FALLBACK_STATUS')) if isinstance(chosen, dict) else chosen for s in serials}
 
 
 def file_path(key):

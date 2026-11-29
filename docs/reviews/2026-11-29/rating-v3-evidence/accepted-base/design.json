@@ -1,0 +1,168 @@
+{
+  "schema": 3,
+  "algorithm_hash": "1999fa5788dd16cde813ad6f9d0ef2cac9f3161d00ba50b263bf0265dca629eb",
+  "seed": 20261129,
+  "specs": {
+    "classic": {
+      "serials": [
+        "Y1",
+        "Y2",
+        "Y3",
+        "Y4",
+        "Y5",
+        "Y6"
+      ],
+      "stars": [
+        1
+      ],
+      "strata": [
+        [
+          "classic_open",
+          2
+        ]
+      ]
+    }
+  },
+  "roles": {
+    "Y1": "bruiser",
+    "Y2": "ranged",
+    "Y3": "bruiser",
+    "Y8": "support",
+    "Y10": "support",
+    "Y4": "ranged",
+    "Y5": "assassin",
+    "Y6": "ranged",
+    "Y11": "assassin",
+    "Y14": "ranged",
+    "Y7": "support",
+    "Y9": "summoner",
+    "Y13": "bruiser",
+    "Y15": "ranged",
+    "Y12": "tank",
+    "Y16": "summoner",
+    "Y18": "summoner",
+    "Y19": "assassin",
+    "Y17": "bruiser"
+  },
+  "anchor_hash": "31aff0de2b52c0990361dfd80affc01d350f233a5b197ab159826626b75e6c64",
+  "rng_protocol": "legacy",
+  "repeats": {
+    "c08e91e797fe366db0fb347db3185d66674dcdeb5a799930b74f527a13208480": 2,
+    "2579cc0ea266576260090357c61f055a8921ed89bfecec70bfdfa2e0baa8fa7b": 1,
+    "4b18ac880282f26b76f99c767008daffb723b8f66b8651f65e1766738b983224": 1
+  },
+  "allocation": {
+    "counts": {
+      "c08e91e797fe366db0fb347db3185d66674dcdeb5a799930b74f527a13208480": 2,
+      "2579cc0ea266576260090357c61f055a8921ed89bfecec70bfdfa2e0baa8fa7b": 2,
+      "4b18ac880282f26b76f99c767008daffb723b8f66b8651f65e1766738b983224": 2
+    },
+    "feasible": false,
+    "cpu_seconds_planned": 69.52229043999387
+  },
+  "checkpoints": [
+    {
+      "c08e91e797fe366db0fb347db3185d66674dcdeb5a799930b74f527a13208480": 2,
+      "2579cc0ea266576260090357c61f055a8921ed89bfecec70bfdfa2e0baa8fa7b": 2,
+      "4b18ac880282f26b76f99c767008daffb723b8f66b8651f65e1766738b983224": 2
+    },
+    {
+      "c08e91e797fe366db0fb347db3185d66674dcdeb5a799930b74f527a13208480": 2,
+      "2579cc0ea266576260090357c61f055a8921ed89bfecec70bfdfa2e0baa8fa7b": 2,
+      "4b18ac880282f26b76f99c767008daffb723b8f66b8651f65e1766738b983224": 2
+    },
+    {
+      "c08e91e797fe366db0fb347db3185d66674dcdeb5a799930b74f527a13208480": 2,
+      "2579cc0ea266576260090357c61f055a8921ed89bfecec70bfdfa2e0baa8fa7b": 2,
+      "4b18ac880282f26b76f99c767008daffb723b8f66b8651f65e1766738b983224": 2
+    }
+  ],
+  "alpha_ledger": {
+    "confidence": 0.95,
+    "checkpoints": 3,
+    "claims": [
+      "uniform:classic:1:Y1:baseline",
+      "uniform:classic:1:Y1:candidate",
+      "uniform:classic:1:Y1:change",
+      "uniform:classic:1:Y2:baseline",
+      "uniform:classic:1:Y2:candidate",
+      "uniform:classic:1:Y2:change",
+      "uniform:classic:1:Y3:baseline",
+      "uniform:classic:1:Y3:candidate",
+      "uniform:classic:1:Y3:change",
+      "uniform:classic:1:Y4:baseline",
+      "uniform:classic:1:Y4:candidate",
+      "uniform:classic:1:Y4:change",
+      "uniform:classic:1:Y5:baseline",
+      "uniform:classic:1:Y5:candidate",
+      "uniform:classic:1:Y5:change",
+      "uniform:classic:1:Y6:baseline",
+      "uniform:classic:1:Y6:candidate",
+      "uniform:classic:1:Y6:change",
+      "archetype:classic:1:Y1:baseline",
+      "archetype:classic:1:Y1:candidate",
+      "archetype:classic:1:Y1:change",
+      "archetype:classic:1:Y2:baseline",
+      "archetype:classic:1:Y2:candidate",
+      "archetype:classic:1:Y2:change",
+      "archetype:classic:1:Y3:baseline",
+      "archetype:classic:1:Y3:candidate",
+      "archetype:classic:1:Y3:change",
+      "archetype:classic:1:Y4:baseline",
+      "archetype:classic:1:Y4:candidate",
+      "archetype:classic:1:Y4:change",
+      "archetype:classic:1:Y5:baseline",
+      "archetype:classic:1:Y5:candidate",
+      "archetype:classic:1:Y5:change",
+      "archetype:classic:1:Y6:baseline",
+      "archetype:classic:1:Y6:candidate",
+      "archetype:classic:1:Y6:change",
+      "anchor:classic:1:Y1:baseline",
+      "anchor:classic:1:Y1:candidate",
+      "anchor:classic:1:Y1:change",
+      "anchor:classic:1:Y2:baseline",
+      "anchor:classic:1:Y2:candidate",
+      "anchor:classic:1:Y2:change",
+      "anchor:classic:1:Y3:baseline",
+      "anchor:classic:1:Y3:candidate",
+      "anchor:classic:1:Y3:change",
+      "anchor:classic:1:Y4:baseline",
+      "anchor:classic:1:Y4:candidate",
+      "anchor:classic:1:Y4:change",
+      "anchor:classic:1:Y5:baseline",
+      "anchor:classic:1:Y5:candidate",
+      "anchor:classic:1:Y5:change",
+      "anchor:classic:1:Y6:baseline",
+      "anchor:classic:1:Y6:candidate",
+      "anchor:classic:1:Y6:change"
+    ],
+    "alpha_per_claim_checkpoint": 0.00030864197530864224,
+    "total_alpha": 0.050000000000000044,
+    "method": "fixed-checkpoint-stratified-hoeffding-v1"
+  },
+  "scoring_weights": "equal strata within panel/ruleset/star",
+  "frozen_before_validation": 1795929688.4368277,
+  "pilot": {
+    "c08e91e797fe366db0fb347db3185d66674dcdeb5a799930b74f527a13208480": {
+      "variance": 0.25,
+      "seed_variance": 0.55,
+      "ring_worker_seconds": 8.933284799999456
+    },
+    "2579cc0ea266576260090357c61f055a8921ed89bfecec70bfdfa2e0baa8fa7b": {
+      "variance": 0.25,
+      "seed_variance": 0.1,
+      "ring_worker_seconds": 0.0
+    },
+    "4b18ac880282f26b76f99c767008daffb723b8f66b8651f65e1766738b983224": {
+      "variance": 0.25,
+      "seed_variance": 0.1,
+      "ring_worker_seconds": 6.854456799997934
+    }
+  },
+  "economics": {
+    "weight": 0.7,
+    "penalty": 10,
+    "reference": 3
+  },
+  "epsilon": 3
+}

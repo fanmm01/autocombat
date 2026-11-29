@@ -1,0 +1,55 @@
+{
+  "created_at": "2026-11-28T18:54:38.736882+00:00",
+  "deadline": "2026-11-29T09:30:00+08:00",
+  "baseline": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v2-before-20261129-5h",
+  "candidate": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v2-20261129-5h",
+  "primary_blocks": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "primary_rule": "Use all tasks in the first four predeclared complete blocks; do not choose blocks or roles by observed outcome.",
+  "secondary_rule": "Report all completed post-fix results and all paired common role-stratum blocks separately.",
+  "normalization": "50 + 50 * equal-stratum mean paired replacement delta; same formula and roster before/after; no sample min-max scaling.",
+  "inference": "Existing simultaneous confidence sequences are the formal uncertainty; fixed-horizon stratified Hoeffding bounds and block bootstrap may be diagnostics, explicitly labeled.",
+  "changes_not_permitted": [
+    "character attributes",
+    "skill values",
+    "unit costs",
+    "AI weights"
+  ],
+  "source_commit": "d87b1999e033160d4231805388a60339a8c84add",
+  "method": "paired-replacement-v2",
+  "analysis_hash": "0c8ce45a1ca4b87dea1440202ee05efd9468c028b26ef6da0e4d9c598093d5d0",
+  "report_outputs": [
+    "detailed decision report PDF",
+    "editable report source",
+    "full role-star normalized comparison table",
+    "solution matrix",
+    "source and evidence hashes"
+  ],
+  "cutoff_policy": "Reserve time after 08:30 for rendering and full artifact checks; never extend simulations beyond the report deadline.",
+  "adjustment_constraints": {
+    "prefer_shared_rules": "尽量减少新增的模式独立数值；只有明显更好时采用例外，并说明理由。",
+    "systemic_mechanisms": "有模式系统性失衡证据时，可评估简单的新全局机制。",
+    "ai_parameters": "不得通过直接修改 AI 参数进行平衡调整。",
+    "numeric_scale": "不引入过大数值膨胀，检查数值范围和合理性。",
+    "candidate_isolation": "新增平衡候选使用独立源码和对照结果；不改动正在执行的前后基线。",
+    "deployment": "报告供用户裁决，未经裁决不部署候选数值或规则。"
+  },
+  "scope_of_frozen_constraints": "The no-value-change restrictions apply to both running source baselines; separate gameplay candidates require their own evidence and the latest adjustment constraints.",
+  "supplement": {
+    "amended_at": "2026-11-28T22:24:38.442375+00:00",
+    "suite": "classic",
+    "start_block": 16,
+    "blocks": 32,
+    "workers_per_version": 4,
+    "budget_minutes_per_version": 70,
+    "hard_stop": "2026-11-29T08:10:00+08:00",
+    "reason": "Two classic strata versus twelve autochess strata; uniformly add all classic roles, never select by role ranking. Keep primary blocks 0-3 unchanged.",
+    "before": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v2-before-classic-supplement",
+    "after": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v2-after-classic-supplement",
+    "interpretation": "Separate exploratory replication cohort; no AI, character, cost or gameplay parameter changes."
+  }
+}

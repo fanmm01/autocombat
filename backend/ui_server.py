@@ -52,7 +52,7 @@ def register_ui(app, ns):
     def session_id():
         token = _session_token()
         saved = store.get('identity', token) if token else None
-        return identities.get(token, saved['player'] if saved else '')
+        return saved['player'] if saved else ''
 
     @app.before_request
     def isolate_ui_battles():
@@ -102,13 +102,11 @@ def register_ui(app, ns):
 
     @contextmanager
     def room_random(room):
-        original = random.getstate()
-        random.setstate(room.get('rng', original))
+        eng = engine_for(room)
         try:
             yield
         finally:
-            room['rng'] = random.getstate()
-            random.setstate(original)
+            room['rng'] = eng._rng.getstate()
 
     def active(eng):
         il, st = eng._get_initiative(), eng._get_state() or {}
@@ -228,14 +226,14 @@ def register_ui(app, ns):
 
         # Check each cast from the same starting state, as a single confirmed
         # action would. Only return eligibility, and never advance battle dice.
-        rng = random.getstate()
+        rng = eng._rng.getstate()
         try:
             for spell in eng.load_spells(uid):
                 info = spell_info(eng, slot_uid, spell)
                 if not info['available']:
                     continue
                 for target in graves if info['revive_candidates'] else units:
-                    random.setstate(room.get('rng', rng))
+                    eng._rng.setstate(room.get('rng', rng))
                     if target not in spell_target_uids(eng, slot_uid, spell, info, target):
                         continue
                     clone = clone_engine(eng)
@@ -248,7 +246,7 @@ def register_ui(app, ns):
                     if valid:
                         options.append(dict(index=spell['index'], target=target))
         finally:
-            random.setstate(rng)
+            eng._rng.setstate(rng)
         return options
 
     def snapshot(room):
@@ -321,6 +319,7 @@ def register_ui(app, ns):
     def emit(room, kind, output=''):
         room['revision'] += 1
         eng = engine_for(room)
+        room['rng'] = eng._rng.getstate()
         sync_controls(room, eng)
         reactions.clean(room, eng)
         if 'tournaments' in app.extensions['combat_ui']:
@@ -448,8 +447,9 @@ def register_ui(app, ns):
     @bp.get('/api/ui/presets')
     def get_presets():
         from team_tables import TEAM_TABLES_2V2, TEAM_TABLES_3V3
+        from team_validation import valid_team
         valid = {c['serial'] for c in catalog()}
-        return jsonify(presets=[dict(format=f, index=i, team=t, valid=all(s in valid for s in t))
+        return jsonify(presets=[dict(format=f, index=i, team=t, valid=valid_team(t, f, valid))
             for f, teams in [('2v2', TEAM_TABLES_2V2), ('3v3', TEAM_TABLES_3V3)] for i, t in enumerate(teams)])
 
     @bp.post('/api/ui/session')
@@ -483,7 +483,7 @@ def register_ui(app, ns):
                 code = secrets.token_hex(3).upper()
             battle_id = 'ui_' + code
             invoke('create_battle', data=dict(group_id=battle_id, mode='multi_pvp', team_a=a,
-                                              team_b=b, map_size=data.get('map_size', setting('DEFAULT_MAP_SIZE'))))
+                                              team_b=b, seed=data.get('seed', secrets.randbits(31)), map_size=data.get('map_size', setting('DEFAULT_MAP_SIZE'))))
             eng = ns['_battles'][battle_id]
             eng._settings = settings_snapshot()
             eng._ui_deferred_ai = True
@@ -505,7 +505,7 @@ def register_ui(app, ns):
                         host=sid, local=local, controls=controls, revision=0,
                         members={sid: dict(id=sid, name=str(data.get('player_name', '指挥官'))[:20], ready=True, spectator=False)},
                         history=[], requests=OrderedDict(), running=False, speed=setting('ROOM_DEFAULT_SPEED'), settings=settings_snapshot(), updated=threading.Event(), touched=time.time())
-            room['rng'] = random.Random(data.get('seed', secrets.randbits(31))).getstate()
+            room['rng'] = eng._rng.getstate()
             rooms[code] = room
             emit(room, 'created', '战术室已就绪。调整角色控制权与站位后，开始本次演习。')
             threading.Thread(target=runner, args=(code,), daemon=True).start()
@@ -766,8 +766,8 @@ def register_ui(app, ns):
             clone = clone_engine(eng)
             temp = 'preview_' + secrets.token_hex(8)
             ns['_battles'][temp] = clone
-            rng = random.getstate()
-            random.setstate(room.get('rng', rng))
+            rng = clone._rng.getstate()
+            clone._rng.setstate(room.get('rng', rng))
             before = clean((clone._get_actions(), clone.storage, clone.characters))
             try:
                 result = execute(room, clone, data, temp)
@@ -778,7 +778,7 @@ def register_ui(app, ns):
                 return jsonify(valid=True, message='行动可执行；检定与随机费用将在确认后结算',
                                revision=room['revision'])
             finally:
-                random.setstate(rng)
+                clone._rng.setstate(rng)
                 ns['_battles'].pop(temp, None)
                 ns['_pending_reactions'].pop(temp, None)
 
@@ -819,11 +819,11 @@ def register_ui(app, ns):
                             valid = coord not in md['occupants'] and not md.get('obstacles', {}).get(coord)
                         else:
                             clone = clone_engine(eng)
-                            rng = random.getstate()
+                            rng = eng._rng.getstate()
                             try:
                                 valid = clone._get_my_actions(uid).get('附加', 0) > 0 and clone._get_my_actions(uid).get('主动', 0) > 0 and ns['action_committed'](clone._move_explicit(uid, coord))
                             finally:
-                                random.setstate(rng)
+                                eng._rng.setstate(rng)
                         if valid:
                             cells.append(coord)
                 return jsonify(cells=cells, targets=[], revision=room['revision'])
@@ -840,11 +840,11 @@ def register_ui(app, ns):
                 targets = [g['uid'] for e in effects if e.get('type') == 19 for g in eng._revive_candidates(uid, e)]
                 if not targets:
                     candidates = [e['userId'] for e in eng._battle_unit_entries()]
-                    rng = random.getstate()
+                    rng = eng._rng.getstate()
                     try:
                         targets = [t for t in candidates if any(t in eng._resolve_effect_targets(uid, t, e) for e in effects)]
                     finally:
-                        random.setstate(rng)
+                        eng._rng.setstate(rng)
             return jsonify(cells=[], targets=targets, revision=room['revision'])
 
     @bp.post('/api/ui/rooms/<code>/action')

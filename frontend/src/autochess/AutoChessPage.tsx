@@ -164,6 +164,7 @@ export function AutoChessPage({
   const [copiedUrl, setCopiedUrl] = useState('');
 
   const [busy, setBusy] = useState(false);
+  const [aiStrength, setAiStrength] = useState(60);
   const [notice, setNotice] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [autoPlay, setAutoPlay] = useState(true);
@@ -458,6 +459,7 @@ export function AutoChessPage({
         ruleset,
         arena_preset: arenaPreset,
         player_name: playerName || '指挥官',
+        ai_config: { strength: aiStrength },
       });
       enterSoloMatch(created);
       setRankedSettlement(null);
@@ -1245,6 +1247,13 @@ export function AutoChessPage({
                 ))}
               </div>
 
+              {(mode === 'lobby4' || halfHsLobby) && <label className="ac-pve-subhead" style={{ display: 'block', margin: '12px 0' }}>
+                对手运营水平：{aiStrength} / 100
+                <input aria-label="对手运营水平" type="range" min={0} max={100} step={5}
+                  value={aiStrength} onChange={event => setAiStrength(Number(event.target.value))}
+                  style={{ width: '100%' }} />
+                <small className="muted" style={{ display: 'block' }}>各档棋子使用相同的行动 AI，差异来自经济与阵容决策。对手水平仍在校准。</small>
+              </label>}
               <button className="button primary ac-pve-start-btn" disabled={busy} onClick={handleCreate}>
                 <Sparkles size={16} /> {halfHsLobby ? '开启半变身 4 人局' : '开启单人 / PvE 对局'}
               </button>

@@ -1,5 +1,6 @@
 """Small transactional document store for resumable browser jobs and tournaments."""
 import json
+import base64
 import math
 import secrets
 import sqlite3
@@ -7,6 +8,7 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
+from account_policy import normalize_record
 
 
 def _extract_legacy_timestamp(raw_body):
@@ -41,6 +43,90 @@ class Store:
             db.execute('CREATE INDEX IF NOT EXISTS idx_record_meta_updated ON record_meta(updated_at)')
             db.execute('CREATE INDEX IF NOT EXISTS idx_record_meta_rev ON record_meta(rev)')
         self._backfill_meta()
+        self._initialize_summaries()
+
+    def _initialize_summaries(self):
+        # Triggers cover all write paths, including peer merges and deletions.
+        with self.lock, self.connect() as db:
+            db.executescript('''
+                CREATE TABLE IF NOT EXISTS record_summaries (
+                    kind TEXT, id TEXT, owner TEXT, mode TEXT, ruleset TEXT,
+                    phase TEXT, status TEXT, updated_at REAL, body TEXT,
+                    PRIMARY KEY(kind,id));
+                CREATE INDEX IF NOT EXISTS idx_summary_owner
+                    ON record_summaries(kind,owner,updated_at DESC,id DESC);
+                CREATE INDEX IF NOT EXISTS idx_summary_ranked
+                    ON record_summaries(kind,owner,mode,ruleset,phase);
+                CREATE INDEX IF NOT EXISTS idx_summary_status
+                    ON record_summaries(kind,status,updated_at DESC,id DESC);
+                CREATE TABLE IF NOT EXISTS room_members (
+                    room_id TEXT, account_id TEXT, PRIMARY KEY(room_id,account_id));
+                CREATE INDEX IF NOT EXISTS idx_room_member ON room_members(account_id,room_id);
+                CREATE TRIGGER IF NOT EXISTS summary_insert AFTER INSERT ON records
+                WHEN NEW.kind IN ('autochess_match','autochess_room') BEGIN
+                    INSERT OR REPLACE INTO record_summaries VALUES (
+                        NEW.kind, NEW.id, json_extract(NEW.body,'$.owner'),
+                        json_extract(NEW.body,'$.mode'), COALESCE(json_extract(NEW.body,'$.ruleset'),'standard'),
+                        json_extract(NEW.body,'$.phase'), json_extract(NEW.body,'$.status'),
+                        COALESCE(json_extract(NEW.body,'$.updated_at'),0),
+                        json_remove(NEW.body,'$.state','$.match_state'));
+                    DELETE FROM room_members WHERE room_id=NEW.id AND NEW.kind='autochess_room';
+                    INSERT OR IGNORE INTO room_members
+                        SELECT NEW.id,json_extract(value,'$.account_id')
+                        FROM json_each(NEW.body,'$.members')
+                        WHERE NEW.kind='autochess_room' AND json_extract(value,'$.account_id') IS NOT NULL;
+                END;
+                CREATE TRIGGER IF NOT EXISTS summary_delete AFTER DELETE ON records BEGIN
+                    DELETE FROM record_summaries WHERE kind=OLD.kind AND id=OLD.id;
+                    DELETE FROM room_members WHERE room_id=OLD.id AND OLD.kind='autochess_room';
+                END;
+                CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY);
+            ''')
+            if not db.execute("SELECT 1 FROM schema_migrations WHERE name='summaries-v1'").fetchone():
+                # One-time backfill; future startups never deserialize the archive.
+                db.execute("INSERT OR REPLACE INTO records SELECT * FROM records WHERE kind IN ('autochess_match','autochess_room')")
+                db.execute("INSERT INTO schema_migrations VALUES ('summaries-v1')")
+
+    def revision(self, kind, identifier):
+        with self.connect() as db:
+            row = db.execute('SELECT rev FROM record_meta WHERE kind=? AND id=?', (kind, identifier)).fetchone()
+        return int(row[0]) if row else 0
+
+    def summaries(self, kind, *, owner=None, member=None, mode=None, ruleset=None,
+                  unfinished=False, limit=50, cursor=None):
+        limit = int(limit)
+        if not 1 <= limit <= 100:
+            raise ValueError('limit 必须为 1–100')
+        clauses, params = ['s.kind=?'], [kind]
+        for field, value in [('owner', owner), ('mode', mode), ('ruleset', ruleset)]:
+            if value is not None:
+                clauses.append(f's.{field}=?')
+                params.append(value)
+        if member is not None:
+            clauses.append("s.id IN (SELECT id FROM record_summaries WHERE kind=? AND status='waiting' "
+                           'UNION SELECT room_id FROM room_members WHERE account_id=?)')
+            params.extend([kind, member])
+        if unfinished:
+            clauses.append("s.phase!='finished'")
+        if cursor:
+            try:
+                stamp, identifier = json.loads(base64.urlsafe_b64decode(cursor.encode()).decode())
+                if not isinstance(stamp, (int, float)) or not math.isfinite(stamp) or not isinstance(identifier, str):
+                    raise ValueError()
+            except Exception as exc:
+                raise ValueError('无效的分页游标') from exc
+            clauses.append('(s.updated_at<? OR (s.updated_at=? AND s.id<?))')
+            params.extend([stamp, stamp, identifier])
+        sql = 'SELECT s.body,s.updated_at,s.id FROM record_summaries s WHERE ' + ' AND '.join(clauses)
+        sql += ' ORDER BY s.updated_at DESC,s.id DESC LIMIT ?'
+        with self.connect() as db:
+            rows = db.execute(sql, [*params, limit + 1]).fetchall()
+        visible = rows[:limit]
+        next_cursor = None
+        if len(rows) > limit:
+            last = visible[-1]
+            next_cursor = base64.urlsafe_b64encode(json.dumps([last[1], last[2]]).encode()).decode()
+        return [json.loads(row[0]) for row in visible], next_cursor
 
     @contextmanager
     def connect(self):
@@ -110,6 +196,7 @@ class Store:
         return now
 
     def put(self, kind, value, updated_at=None):
+        value = normalize_record(kind, value)
         payload = json.dumps(value, ensure_ascii=False)
         with self.lock, self.connect() as db:
             ts = self._next_timestamp(db, kind, value['id'], updated_at)
@@ -128,7 +215,7 @@ class Store:
 
     def put_many(self, records, updated_at=None):
         """Atomically commit a story, its profile and combat checkpoint."""
-        items = [(kind, value['id'], json.dumps(value, ensure_ascii=False)) for kind, value in records]
+        items = [(kind, value['id'], json.dumps(normalize_record(kind, value), ensure_ascii=False)) for kind, value in records]
         if not items:
             return
         with self.lock, self.connect() as db:
@@ -278,6 +365,7 @@ class Store:
                         continue
                     doc = dict(body)
                     doc['id'] = rid
+                    doc = normalize_record(kind, doc)
                     db.execute(
                         'INSERT OR REPLACE INTO records VALUES (?,?,?)',
                         (kind, rid, json.dumps(doc, ensure_ascii=False)),

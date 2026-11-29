@@ -48,7 +48,7 @@ class SupportMechanicsTests(unittest.TestCase):
         eng = setup(party, [('enemy', 'Y11')])
         spell = next(s for s in eng.load_spells('cake') if s['name'] == '最后的款待-进攻')
         eff = next(e for e in spell['effects'] if e.get('制造物模板') == '蛋糕轻盈')
-        random.seed(seed)
+        eng._rng.seed(seed)
         out = eng._execute_personal_feast('cake', eff, spell, 0)
         return eng, party, out
 
@@ -195,7 +195,7 @@ class LuckyCakeAllD100Tests(unittest.TestCase):
         eng = setup([('cake', 'Y8'), ('ally', 'Y1')], [('enemy', 'Y11')])
         seen = {}
 
-        def fake_roll(bp=''):
+        def fake_roll(bp='', **_rng_context):
             seen['bp'] = bp
             return (1, '')
 
@@ -256,7 +256,7 @@ class BattleSpiritGroupTests(unittest.TestCase):
         group_key = eng._summon_group_key(first)
         self.assertEqual(eng._summon_group_key(second), group_key)
         self._wire(eng)
-        with patch.object(be.random, 'randint', return_value=1):
+        with patch.object(eng._rng, 'randint', return_value=1):
             eng._process_battle_spirit()             # initialize
             eng._process_battle_spirit()             # 5 -> 4
         grp = eng._summon_groups[group_key]
@@ -274,7 +274,7 @@ class BattleSpiritGroupTests(unittest.TestCase):
         key = eng._summon_group_key(summon)
         self._wire(eng)
         eng._summon_groups[key]['battle_spirit'] = 1
-        with patch.object(be.random, 'randint', return_value=1):
+        with patch.object(eng._rng, 'randint', return_value=1):
             msgs = eng._process_battle_spirit()
         self.assertTrue(any('撤离' in m for m in msgs))
         self.assertNotIn(key, eng._summon_groups)
@@ -288,7 +288,7 @@ class BattleSpiritGroupTests(unittest.TestCase):
         self._wire(eng, 'healer')
         self._wire(eng, 'healer2')
         eng._summon_groups[key]['battle_spirit'] = 5
-        with patch.object(be.random, 'randint', return_value=1) as dice:
+        with patch.object(eng._rng, 'randint', return_value=1) as dice:
             eng._process_battle_spirit()
         self.assertEqual(dice.call_count, 1)
         self.assertEqual(eng._summon_groups[key]['battle_spirit'], 4)
@@ -301,7 +301,7 @@ class BattleSpiritGroupTests(unittest.TestCase):
         eng._summon_groups[key]['battle_spirit'] = 5
         with patch.object(eng, '_check_con_save', return_value=False):
             eng._set_combat_hp('healer', 0, source_dmg=eng._get_combat_hp('healer') + 1)
-        with patch.object(be.random, 'randint', return_value=1) as dice:
+        with patch.object(eng._rng, 'randint', return_value=1) as dice:
             msgs = eng._process_battle_spirit()
         self.assertEqual(msgs, [])
         self.assertEqual(dice.call_count, 0)

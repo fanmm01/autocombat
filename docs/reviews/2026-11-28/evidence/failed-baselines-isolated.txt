@@ -1,0 +1,26 @@
+test_static_costs_targets_and_attack_values_match_live_rules (tests.test_character_encyclopedia.Y5Y6StaticEncyclopediaTests.test_static_costs_targets_and_attack_values_match_live_rules) ... FAIL
+test_attributes_and_unselected_characters_unchanged (tests.test_five_balance.FiveBalanceTests.test_attributes_and_unselected_characters_unchanged) ... FAIL
+
+======================================================================
+FAIL: test_static_costs_targets_and_attack_values_match_live_rules (tests.test_character_encyclopedia.Y5Y6StaticEncyclopediaTests.test_static_costs_targets_and_attack_values_match_live_rules)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Datastruct\logai\autocombat\dev\tests\test_character_encyclopedia.py", line 865, in test_static_costs_targets_and_attack_values_match_live_rules
+    self.assertIn(f"射程：基础 {blood['射程']} 格；当前全局射程覆盖启用时为 99 格", article['facts'])
+    ~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '射程：基础 2 格；当前全局射程覆盖启用时为 99 格' not found in ['目标：敌方单体', '防御反应：反击、格挡', '护盾后仍有伤害时，按护盾吸收前的修正伤害吸血。']
+
+======================================================================
+FAIL: test_attributes_and_unselected_characters_unchanged (tests.test_five_balance.FiveBalanceTests.test_attributes_and_unselected_characters_unchanged)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "D:\Datastruct\logai\autocombat\dev\tests\test_five_balance.py", line 141, in test_attributes_and_unselected_characters_unchanged
+    self.assertEqual(c, old, c['serial'])
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'att[361 chars] '1d8+2', '可反击性': 0, '可闪避性': 0, '客体': 4, '射程':[677 chars]': 4} != {'att[361 chars] '1d8', '可反击性': 0, '可闪避性': 0, '客体': 4, '射程': 9[529 chars]d4'}}
+Diff is 2482 characters long. Set self.maxDiff to None to see it. : Y2
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.702s
+
+FAILED (failures=2)

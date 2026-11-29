@@ -271,6 +271,7 @@ class HttpExecutionTests(unittest.TestCase):
         self.registry.start()
         self.addCleanup(self.registry.stop)
         self.client = self.srv.app.test_client()
+        self.client.environ_base['HTTP_AUTHORIZATION'] = 'Bearer isolated-plugin-test-token'
 
     def post(self, action, player='actor'):
         return self.client.post(f'/api/pvp/{self.eng.group_id}/action',

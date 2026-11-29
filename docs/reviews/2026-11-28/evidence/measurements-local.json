@@ -1,0 +1,23 @@
+{
+  "benchmark": [
+    {
+      "stored_rows": 100,
+      "matching_rows": 1,
+      "payload_bytes_per_row": 2048,
+      "median_ms": 3.238
+    },
+    {
+      "stored_rows": 1000,
+      "matching_rows": 1,
+      "payload_bytes_per_row": 2048,
+      "median_ms": 54.539
+    },
+    {
+      "stored_rows": 5000,
+      "matching_rows": 1,
+      "payload_bytes_per_row": 2048,
+      "median_ms": 263.68
+    }
+  ],
+  "note": "Synthetic rows; five repetitions per size, median; concurrent review tasks were running."
+}

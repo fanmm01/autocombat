@@ -1,0 +1,22 @@
+{
+  "backend": "D:\\Datastruct\\logai\\autocombat\\backend",
+  "source_sha256": "cdfe0a826996b797fd3d0a5eb408b78ec859fd39a620e17fd2cf7af2f5b3e99b",
+  "concurrent": [
+    {
+      "ok": true,
+      "version": "c30892c97b5f172b44c3135a"
+    },
+    {
+      "ok": true,
+      "version": "c30892c97b5f172b44c3135a"
+    }
+  ],
+  "concurrent_successes": 2,
+  "transient_retry": {
+    "ok": true,
+    "version": "944a5cb547e7202451ac62c1",
+    "rename_attempts": 2
+  },
+  "executable_preview_overlay_rejected": true,
+  "note": "Private files and database only; no live service or production data."
+}

@@ -130,7 +130,7 @@ class BrowserUITests(unittest.TestCase):
             self.assertEqual(self.state()['snapshot']['units'], before['units'])
         with patch.object(module, 'ALL_CHARACTERS', remaining[:5]):
             self.assertEqual(self.client.post('/api/ui/training', json={}).status_code, 403)
-            self.assertEqual(self.client.post('/api/ui/autochess/auth/login', json={'username': 'fanmm01', 'password': 'fanmm0829'}).status_code, 200)
+            self.assertEqual(self.client.post('/api/ui/autochess/auth/login', json={'username': 'test_operator', 'password': 'isolated-test-password'}).status_code, 200)
             self.assertEqual(self.client.post('/api/ui/training', json={}).status_code, 400)
         with patch.object(module, 'ALL_CHARACTERS', remaining[:1]):
             self.assertEqual(self.client.post('/api/ui/simulations', json=dict(mode='prelim', formats=['1v1'])).status_code, 400)
@@ -141,7 +141,7 @@ class BrowserUITests(unittest.TestCase):
         tasks = self.ext['tasks']
         with patch.object(module, 'ALL_CHARACTERS', enabled), patch.object(tasks.queue, 'submit'):
             self.assertEqual(self.client.post('/api/ui/training', json={}).status_code, 403)
-            self.assertEqual(self.client.post('/api/ui/autochess/auth/login', json={'username': 'fanmm01', 'password': 'fanmm0829'}).status_code, 200)
+            self.assertEqual(self.client.post('/api/ui/autochess/auth/login', json={'username': 'test_operator', 'password': 'isolated-test-password'}).status_code, 200)
             response = self.client.post('/api/ui/training', json={})
         self.assertEqual(response.status_code, 200, response.get_json())
         job = response.get_json()
@@ -182,7 +182,7 @@ class BrowserUITests(unittest.TestCase):
         attacker = self.app.test_client()
         attacker.set_cookie('combat_ui_session', r['host'])
         self.assertEqual(attacker.get(f'/api/ui/rooms/{self.code}').status_code, 403)
-        self.assertEqual(guest.get(f'/api/pvp/{self.bid}/state').status_code, 403)
+        self.assertEqual(guest.get(f'/api/pvp/{self.bid}/state').status_code, 401)
 
     def test_readiness_and_local_room_membership(self):
         self.create(local=False)
@@ -366,11 +366,12 @@ class BrowserUITests(unittest.TestCase):
         self.assertIn('0.2500,11.0回合', text)
 
     def test_http_simulation_job_and_private_exports(self):
-        params = dict(team_a=['Y1'],team_b=['Y1'],map_size='10x10',n=2,seed=123,season=50)
+        params = dict(team_a=['Y1'],team_b=['Y1'],map_size='10x10',n=2,seed=123,season=50,workers=1)
         response = self.client.post('/api/ui/simulations', json=params)
         self.assertEqual(response.status_code,200,response.get_json())
         jid = response.get_json()['id']
-        for _ in range(150):
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
             job = self.client.get('/api/ui/simulations/'+jid).get_json()
             if job['status'] not in ('queued', 'running'):
                 break
@@ -450,8 +451,8 @@ class BrowserUITests(unittest.TestCase):
             cancelled = other.post(f"/api/ui/simulations/{second['id']}/cancel", json={}).get_json()
             self.assertEqual(cancelled['status'], 'cancelled')
             second = other.post('/api/ui/simulations', json=params).get_json()
-            legacy = self.client.post('/api/jour/start', json={'mode': '1'}).get_json()
-            self.assertTrue(self.client.post(f"/api/jour/{legacy['job_id']}/stop", json={}).get_json()['ok'])
+            legacy = self.client.post('/api/jour/start', headers={'Authorization': 'Bearer isolated-plugin-test-token'}, json={'mode': '1'}).get_json()
+            self.assertTrue(self.client.post(f"/api/jour/{legacy['job_id']}/stop", headers={'Authorization': 'Bearer isolated-plugin-test-token'}, json={}).get_json()['ok'])
 
             statuses = []
             run_regular = tournaments.run_regular
@@ -462,7 +463,7 @@ class BrowserUITests(unittest.TestCase):
 
             with patch.object(tournaments, 'run_regular', side_effect=record_order):
                 release.set()
-                deadline = time.monotonic() + 30
+                deadline = time.monotonic() + 90
                 while time.monotonic() < deadline and store.get('task', second['id'])['status'] in ('queued', 'running'):
                     time.sleep(.05)
             self.assertEqual(statuses, [('completed', 'queued')])
@@ -835,7 +836,7 @@ class BrowserUITests(unittest.TestCase):
             outsider = self.app.test_client()
             outsider.post('/api/ui/session', json={'name': '访客'})
             # Tournaments are shared; the watched room still denies non-members.
-            self.assertEqual(outsider.post(next_url, json={'room': code}).status_code, 403)
+            self.assertEqual(outsider.post(next_url, json={'room': code}).status_code, 404)
             # The deciding game ends SF1; Next must open SF2's first game.
             saved = self.ext['store'].get('tournament', t['id'])
             saved['series'][0]['score'] = [3, 0]

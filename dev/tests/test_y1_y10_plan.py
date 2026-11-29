@@ -34,7 +34,7 @@ class SpiritRecoveryTests(unittest.TestCase):
                 aura = next(f for f in effects if f.get('type') == 'battleSpirit')
                 aura['characterStacks'] = {'enemy': 1}
                 e._set_effects(effects)
-                with patch.object(be.random, 'randint', return_value=1):
+                with patch.object(e._rng, 'randint', return_value=1):
                     e._process_battle_spirit()
                 self.assertTrue(e._has_status('enemy', '沉默'))
                 self.assertAlmostEqual(e._get_buff_dmg_mult('enemy', 'source'), .7)

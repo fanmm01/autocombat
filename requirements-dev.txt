@@ -1,2 +1,4 @@
 -r requirements.txt
 coverage>=7.10,<8
+ruff==0.17.6
+psutil>=5.9,<8

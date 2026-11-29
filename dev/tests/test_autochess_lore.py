@@ -1,7 +1,7 @@
 import json
 import unittest
 
-import autocombat_backend as backend
+import battle_http_server as backend
 import autochess_lore as ac_lore
 
 

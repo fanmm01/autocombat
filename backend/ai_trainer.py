@@ -30,6 +30,23 @@ ALPHA = 0.1       # Learning rate
 GAMMA = 0.9       # Discount factor
 SUMMON_OWNER_CREDIT = 0.5
 OUTPUT_FILE = 'ai_weights.json'  # Can be overridden by wrapper
+_ROLLOUT_POLICY = {}
+_ROLLOUT_EPSILON = 1.0
+
+
+def _init_rollout_policy(policy, epsilon):
+    global _ROLLOUT_POLICY, _ROLLOUT_EPSILON
+    _ROLLOUT_POLICY = policy
+    _ROLLOUT_EPSILON = epsilon
+
+
+def _rollout_choice(engine, table, serial, state, available):
+    qdict = _ROLLOUT_POLICY.get(table, {}).get(serial, {})
+    if not qdict or engine._rng.random() < _ROLLOUT_EPSILON:
+        return engine._rng.choice(available)
+    values = [qdict.get((state, ak), 0.0) for ak, _ in available]
+    best = max(values)
+    return engine._rng.choice([item for item, value in zip(available, values) if value == best])
 
 # ============================================================
 #  State Encoding
@@ -420,8 +437,12 @@ def _mp_run_battle(args):
     Updates format: (table_type, ck, st, ak, reward, next_st)
     table_type: 'solo' | 'team' | 'summon'
     """
-    team_a, team_b, map_size, all_char_data, char_map_dict, summon_templates = args
+    team_a, team_b, map_size, all_char_data, char_map_dict, summon_templates = args[:6]
+    if len(args) > 6:
+        random.seed(args[6])
     engine = FastBattleEngine()
+    if len(args) > 6:
+        engine._rng = random.Random(args[6])
     engine._summon_templates_snapshot = summon_templates
     if summon_templates:
         import battle_engine as _be
@@ -537,7 +558,7 @@ def _mp_run_battle(args):
                 if st_m is None or not av_m:
                     engine._summon_attack(m_uid)
                     return ([], False, None)
-                ak_m, an_m = random.choice(av_m)
+                ak_m, an_m = _rollout_choice(engine, 'summon', summon_name, st_m, av_m)
                 prev_diff = engine.hp_diff(my_team) - engine.hp_diff('X' if my_team == 'Y' else 'Y')
                 execute_summon_action(engine, m_uid, ak_m)
                 curr_diff = engine.hp_diff(my_team) - engine.hp_diff('X' if my_team == 'Y' else 'Y')
@@ -582,8 +603,8 @@ def _mp_run_battle(args):
                          and (engine._get_combat_hp(e['userId']) or 0) > 0]
         table_type = 'solo' if not living_allies else 'team'
 
-        # Epsilon-greedy (no Q-table access in subprocess — random)
-        ak, an = random.choice(available)
+        ck = next((s for s, actor in char_map_dict.items() if actor == uid), uid)
+        ak, an = _rollout_choice(engine, table_type, ck, st, available)
 
         prev_diff = engine.hp_diff(my_team) - engine.hp_diff('X' if my_team == 'Y' else 'Y')
         result = execute_training_action(engine, uid, ak)
@@ -594,29 +615,12 @@ def _mp_run_battle(args):
         curr_diff = engine.hp_diff(my_team) - engine.hp_diff('X' if my_team == 'Y' else 'Y')
         max_hp = max(abs(prev_diff), abs(curr_diff), 1)
         reward = (curr_diff - prev_diff) / max_hp
-        if ak.startswith('SKILL_'):
-            # Tiered skill bonus based on skill_power (dim 8 of state)
-            sp = st[8] if st and len(st) > 8 else 0
-            reward += 0.01 * (sp + 1)
-            # Healing bonus: boost when team HP is low
-            skill_num = int(ak.split('_')[1])
-            char = engine.get_char(uid)
-            spells = char.spells or engine.load_spells(uid)
-            spell = next((s for s in spells if s['index'] == skill_num), None)
-            if spell and any(e.get('type') in (3, 8) and e.get('回复hp') for e in spell.get('effects', [])):
-                team_hp_b = st[1] if st and len(st) > 1 else 3
-                reward *= 1.0 + 0.3 * (3 - team_hp_b) / 3  # up to 1.3x when team badly hurt
-        # Cake reward modifier: target combat value + overheal penalty
-        if ak.startswith('EAT_CAKE') or ak.startswith('GIVE_CAKE'):
-            reward *= cake_reward_modifier(engine, uid, ak)
-        # Targeting strategy modifier: T0 bonus / T3 penalty
-        reward *= targeting_reward_modifier(engine, uid, ak)
         next_st = encode_state(engine, uid)
         # Use serial for char key
         ck = None
         for c in all_char_data:
             if char_map_dict[c['serial']] == uid: ck = c['serial']; break
-        if ck and next_st is not None: updates.append((table_type, ck, st, ak, reward, next_st))
+        if ck: updates.append((table_type, ck, st, ak, reward, next_st))
 
     # Terminal rewards
     if winner is None:
@@ -625,29 +629,15 @@ def _mp_run_battle(args):
         if _res and _res.get('winner'):
             winner = _res['winner']
     if winner:
-        for s in team_a + team_b:
-            uid = char_map_dict[s]
-            ck = s
-            st = encode_state(engine, uid)
-            if st is None: continue
-            mt2 = 'Y' if s in team_a else 'X'
-            term_r = 3.0 if winner == mt2 else -3.0
-            # Determine table type for terminal update
-            init_list_end = engine._get_initiative()
-            my_entry_end = engine._unit_il_entry(uid, init_list_end)
-            my_team_end = my_entry_end.get('team', mt2) if my_entry_end else mt2
-            living_allies_end = [e for e in engine._battle_unit_entries()
-                                 if e['team'] == my_team_end
-                                 and e['userId'] != uid
-                                 and not e.get('isSummon')
-                                 and (engine._get_combat_hp(e['userId']) or 0) > 0]
-            end_table = 'solo' if not living_allies_end else 'team'
-            for ak, _ in get_available_actions(engine, uid):
-                updates.append((end_table, ck, st, ak, term_r, None))
-            # Also update the other table for terminal state (solo↔team cross-pollination)
-            other_table = 'team' if end_table == 'solo' else 'solo'
-            for ak, _ in get_available_actions(engine, uid):
-                updates.append((other_table, ck, st, ak, term_r * 0.3, None))
+        # Credit actual last decisions, including actors removed by death.
+        seen = set()
+        for i in range(len(updates) - 1, -1, -1):
+            kind, ck, st, ak, reward, ns = updates[i]
+            if kind == 'summon' or ck in seen:
+                continue
+            seen.add(ck)
+            side = 'Y' if ck in team_a else 'X'
+            updates[i] = (kind, ck, st, ak, reward + (3.0 if winner == side else -3.0), None)
     return updates
 
 # ============================================================
@@ -751,7 +741,7 @@ def get_available_actions(engine, uid):
                        and not engine._random_summon_candidates(uid, engine._get_summon_template(e['召唤物模板']))
                        for e in sp.get('effects', [])):
                     continue
-                if engine._revive_preflight(uid, sp):
+                if engine._ai_spell_preflight(uid, sp):
                     continue
                 snow_zone = char.serial == 'Y6' and any(e.get('冰冻每轮层数') for e in sp.get('effects', []))
                 if snow_zone:
@@ -1206,81 +1196,8 @@ def execute_summon_action(engine, uid, action_key):
 
 def execute_action(engine, uid, action_key):
     """Execute action with target selection. Action key may have __T suffix."""
-    base, target_strat = parse_action(action_key)
-    # Get enemies for target selection
-    init_list = engine._get_initiative()
-    my_entry = engine._unit_il_entry(uid, init_list)
-    my_team = my_entry.get('team', 'Y') if my_entry else 'Y'
-    # 敌方候选统一走引擎 helper：包含隐藏组成员、与线上目标规则一致。
-    enemies = engine._enemy_target_entries(uid)
-    tid = select_target_by_strategy(engine, uid, target_strat, enemies)
-
-    if base == 'BASIC_ATTACK':
-        # Use full COC7 attack for training accuracy
-        char = engine.get_char(uid); bn, bv = engine._get_attack_skill(uid, char)
-        dd = engine._get_damage_dice(uid, bn); p = char.get_attr("伤害贯穿",1); l = char.get_attr("致死骰",1) or 0
-        if not tid: return ActionExecutionResult('没有攻击目标', False, 'no_target')
-        if hasattr(engine, '_fast_coc7_attack'):
-            engine._fast_coc7_attack(uid, tid, bn, bv, dd, p, l)
-        else:
-            engine._coc7_attack(uid, tid, bn, bv, dd, p, l)
-        return ""
-    elif base == 'MOVE_TOWARD':
-        return _fast_move(engine, uid)
-    elif base == 'END_TURN':
-        engine._end_turn(uid)
-        return ''
-    elif base.startswith('SKILL_'):
-        skill_num = int(base.split('_')[1])
-        spells = engine.load_spells(uid)
-        spell = next((s for s in spells if s['index'] == skill_num), None)
-        if spell:
-            if base.endswith('_THROW'):
-                return engine._execute_spell(uid, tid, dict(spell, _blood_options={'mode': 'throw'}))
-            if engine._is_y17(uid):
-                options = engine._y17_ai_options(uid, spell)
-                timing = spell.get('时机', '2')
-                acts = engine._get_my_actions(uid)
-                if has_timing(timing, '3') and (not has_timing(timing, '2') or acts.get('附加', 0) > 0):
-                    args = ' '.join(f'{key}={value}' for key, value in options.items())
-                    return engine._additional_action(uid, f's{skill_num} {args}'.strip())
-                return engine._execute_spell(uid, options.get('target', tid), dict(spell, _blood_options=options))
-            reason = engine._revive_preflight(uid, spell)
-            if reason:
-                return ActionExecutionResult(reason, False, 'no_revive_target')
-            timing = spell.get('时机', '2')
-            acts_now = engine._get_my_actions(uid) if hasattr(engine, '_get_my_actions') else {}
-            if has_timing(timing, '3') and (not has_timing(timing, '2')
-                                            or acts_now.get('附加', 0) > 0):
-                return engine._additional_action(uid, f's{skill_num}')
-            target = tid if tid is not None else engine._smart_target(uid, spell)
-            if any(e.get('type') == 18 for e in spell.get('effects', [])):
-                target = engine._smart_target(uid, spell)
-            if engine._is_y17(uid) and engine._y17_spell_kind(uid, spell) == 'store':
-                target = engine._y17_heal_target(uid, tid)
-                if not target:
-                    return ActionExecutionResult('没有可治疗的轻伤目标', False, 'no_heal_target')
-                spell = dict(spell, _blood_options={'target': target})
-            return engine._execute_spell(uid, target, spell)
-    elif base == 'EAT_CAKE':
-        if hasattr(engine, '_eat_cake') and engine._has_ready_cake(uid):
-            text, ok = engine._eat_cake(uid)
-            return ActionExecutionResult(text, ok, '' if ok else 'no_cake', '附加')
-        return ActionExecutionResult('无可用的蛋糕', False, 'no_cake', '附加')
-    elif base == 'GIVE_CAKE':
-        if hasattr(engine, '_eat_cake') and engine._has_ready_cake(uid):
-            teammates = [e for e in engine._battle_unit_entries()
-                         if e.get('team') == my_team and not e.get('isSummon')
-                         and engine._resolve_uid(e['userId']) != engine._resolve_uid(uid)
-                         and ((engine._get_combat_hp(e['userId']) or 0) > 0
-                              or engine._is_dying(e['userId']))]
-            if teammates:
-                tm_id = select_teammate_by_strategy(engine, uid, target_strat, teammates)
-                if tm_id:
-                    text, ok = engine._eat_cake(uid, tm_id)
-                    return ActionExecutionResult(text, ok, '' if ok else 'no_cake', '附加')
-        return ActionExecutionResult('无可给予的蛋糕或队友', False, 'no_cake_target', '附加')
-    return ActionExecutionResult('未知或不可执行的动作', False, 'invalid_action')
+    from ai_policy import action_from_key, execute_battle_action
+    return execute_battle_action(engine, uid, action_from_key(engine, uid, action_key))
 
 
 def execute_training_action(engine, uid, action_key):
@@ -1362,8 +1279,12 @@ def _mp_run_summon_battle(args):
     Args: (team_a_templates, team_b_templates, map_size, summon_templates)
     Returns: list of ('summon', template_name, state, action, reward, next_state)
     """
-    team_a, team_b, map_size, summon_templates = args
+    team_a, team_b, map_size, summon_templates = args[:4]
+    if len(args) > 4:
+        random.seed(args[4])
     engine = FastBattleEngine()
+    if len(args) > 4:
+        engine._rng = random.Random(args[4])
     engine._summon_templates_snapshot = summon_templates
     if summon_templates:
         import battle_engine as _be
@@ -1473,7 +1394,7 @@ def _mp_run_summon_battle(args):
         if st is None: engine._end_turn(uid); continue
         av = get_summon_actions(engine, uid)
         if av:
-            ak, an = random.choice(av)
+            ak, an = _rollout_choice(engine, 'summon', entry.get('name', uid), st, av)
             prev_diff = engine.hp_diff(my_team) - engine.hp_diff("X" if my_team == "Y" else "Y")
             execute_summon_action(engine, uid, ak)
             curr_diff = engine.hp_diff(my_team) - engine.hp_diff("X" if my_team == "Y" else "Y")
@@ -1938,11 +1859,19 @@ class QTrainer:
                     summon_specs[-1] = (members[:half], members[half:], ms)
             # Submit ALL battles at once — no waiting between batches
             all_ups = []
-            char_tasks = [(ta,tb,ms,all_char_data,char_map_dict,self.summon_templates) for ta,tb,ms in specs]
-            summon_tasks = [(ta,tb,ms,self.summon_templates) for ta,tb,ms in summon_specs]
+            char_tasks = [(ta,tb,ms,all_char_data,char_map_dict,self.summon_templates,
+                           gen * 1000003 + i) for i, (ta,tb,ms) in enumerate(specs)]
+            summon_tasks = [(ta,tb,ms,self.summon_templates, gen * 2000003 + i)
+                            for i, (ta,tb,ms) in enumerate(summon_specs)]
             total_tasks = len(char_tasks) + len(summon_tasks)
             completed = 0
-            with ProcessPoolExecutor(max_workers=workers or NUM_WORKERS) as ex:
+            snapshot = {'solo': dict(self.Q_solo), 'team': dict(self.Q_team), 'summon': dict(self.Q_summon)}
+            # Convert defaultdict factories to plain picklable dictionaries.
+            snapshot = {k: {s: dict(q) for s, q in v.items()} for k, v in snapshot.items()}
+            epsilon = max(0.05, 0.30 * (1.0 - (gen - 1) / max(1, GENERATIONS)))
+            ordered_updates = {}
+            with ProcessPoolExecutor(max_workers=workers or NUM_WORKERS,
+                                     initializer=_init_rollout_policy, initargs=(snapshot, epsilon)) as ex:
                 futs = {}
                 for i, t in enumerate(char_tasks):
                     futs[ex.submit(_mp_run_battle, t)] = ('char', i)
@@ -1953,7 +1882,7 @@ class QTrainer:
                     try:
                         ups = fut.result()
                         if ups:
-                            all_ups.extend(ups)
+                            ordered_updates[(battle_type, futs[fut][1])] = ups
                             if battle_type == 'char':
                                 gen_battles += 1
                     except Exception as e:
@@ -1965,7 +1894,8 @@ class QTrainer:
                         recent = all_ups[-1000:] if len(all_ups) > 1000 else all_ups
                         r_sofar = sum(u[4] for u in recent) / max(1, len(recent))
                         log(f'  [{completed}/{total_tasks}] char_battles={gen_battles} avg_reward~{r_sofar:.3f}')
-            # Apply Q-updates sequentially (main thread, no contention)
+            all_ups = [row for key in sorted(ordered_updates) for row in ordered_updates[key]]
+            # Apply Q-updates in task order, independent of worker completion.
             # Update format: (table_type, ck, st, ak, reward, next_st)
             # table_type: 'solo' | 'team' | 'summon'
             for table_type, ck, st, ak, reward, next_st in all_ups:
@@ -2017,7 +1947,7 @@ class QTrainer:
                 'characters': targets, 'participant_serials': singles, 'target_serials': self.target_serials,
                 'summons': self.training_summons,
                 'preserved_characters': self.preserved_characters, 'preserved_summons': self.preserved_summons,
-                'alpha': ALPHA, 'gamma': GAMMA, 'temperature': 1.0
+                'alpha': ALPHA, 'gamma': GAMMA, 'temperature': 1.0, 'rollout_version': 'decision-v2'
             }}, f, ensure_ascii=False, indent=2)
         os.replace(pending_path, weight_path)
         log(f'Saved Q-tables to {weight_path}')

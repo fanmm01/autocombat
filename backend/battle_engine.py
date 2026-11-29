@@ -159,7 +159,7 @@ def _get_beta_params(season_avg):
     return alpha, beta
 
 
-def season_status_roll(season_avg, uid=None):
+def season_status_roll(season_avg, uid=None, rng=None):
     """Generate a 0-100 character status using Beta distribution biased by season average.
 
     Args:
@@ -172,15 +172,16 @@ def season_status_roll(season_avg, uid=None):
     Returns:
         int between 0 and 100.
     """
+    rng = rng if rng is not None else random
     if season_avg is None:
-        return random.randint(0, 100)
+        return rng.randint(0, 100)
     if isinstance(season_avg, dict):
         val = season_avg.get(uid)
         if val is None:
-            return random.randint(0, 100)
+            return rng.randint(0, 100)
         season_avg = val
     alpha, beta = _get_beta_params(season_avg)
-    raw = random.betavariate(alpha, beta)  # 0.0 - 1.0
+    raw = rng.betavariate(alpha, beta)  # 0.0 - 1.0
     return max(0, min(100, int(round(raw * 100))))
 
 
@@ -263,10 +264,11 @@ _DICE_TOKEN = re.compile(r'(\d*)d(\d+)', re.IGNORECASE)
 _ARITH_ONLY = re.compile(r'[0-9+\-*/().\s]+$')
 
 
-def _dice_group_value(cnt, sides, mode):
+def _dice_group_value(cnt, sides, mode, rng=None):
     """Value of one NdM dice group for the given mode.
 
     mode: 'roll' (random total), 'avg' (expected value), 'max' (maximum)."""
+    rng = rng if rng is not None else random
     cnt = int(cnt) if cnt else 1
     sides = int(sides)
     if cnt <= 0 or sides <= 0:
@@ -275,10 +277,10 @@ def _dice_group_value(cnt, sides, mode):
         return cnt * (sides + 1) / 2.0
     if mode == 'max':
         return cnt * sides
-    return sum(random.randint(1, sides) for _ in range(cnt))
+    return sum(rng.randint(1, sides) for _ in range(cnt))
 
 
-def _legacy_dice_sum(expr_n):
+def _legacy_dice_sum(expr_n, rng=None, *, mode='roll'):
     """Legacy fallback: sum dice/integer tokens, silently ignoring anything else."""
     total = 0
     for part in re.findall(r'[+-]?\s*\d*d\d+|[+-]?\s*\d+', expr_n, re.IGNORECASE):
@@ -286,43 +288,45 @@ def _legacy_dice_sum(expr_n):
         clean = part.strip().lstrip('+-').strip()
         m = re.match(r'^(\d*)d(\d+)$', clean, re.IGNORECASE)
         if m:
-            cnt = int(m.group(1)) if m.group(1) else 1
-            for _ in range(cnt): total += sign * random.randint(1, int(m.group(2)))
+            total += sign * _dice_group_value(m.group(1), m.group(2), mode, rng=rng)
         else:
             try: total += sign * int(clean)
             except (ValueError, TypeError): pass
     return total
 
 
-def _eval_dice_expr(expr, mode='roll'):
+def _eval_dice_expr(expr, mode='roll', rng=None):
     """Evaluate a dice expression.
 
     mode: 'roll' (random totals, int) | 'avg' (expected values, float) | 'max' (max, int).
     Supports NdM dice, integers and arithmetic + - * / ( ). Division truncates
     toward zero, matching the JS reference implementation (parseInt).
     Malformed tokens fall back to the legacy token-sum behavior."""
+    rng = rng if rng is not None else random
     if not expr or expr == '0':
         return 0
     expr_n = re.sub(r'(^|[^0-9])d', r'\g<1>1d', str(expr), flags=re.IGNORECASE)
-    expr_v = _DICE_TOKEN.sub(lambda m: f'({_dice_group_value(m.group(1), m.group(2), mode)})', expr_n)
+    expr_v = _DICE_TOKEN.sub(lambda m: f'({_dice_group_value(m.group(1), m.group(2), mode, rng=rng)})', expr_n)
     if not _ARITH_ONLY.fullmatch(expr_v):
-        return _legacy_dice_sum(expr_n)
+        return _legacy_dice_sum(expr_n, rng=rng, mode=mode)
     try:
         val = eval(expr_v, {'__builtins__': {}}, {})
     except Exception:
         # e.g. '2 3' (two bare numbers) — legacy token sum
-        return _legacy_dice_sum(expr_n)
+        return _legacy_dice_sum(expr_n, rng=rng, mode=mode)
     if mode == 'avg':
         return val
     return int(val)
 
 
-def roll_dice(expr):
-    return _eval_dice_expr(expr, 'roll')
+def roll_dice(expr, rng=None):
+    rng = rng if rng is not None else random
+    return _eval_dice_expr(expr, 'roll', rng=rng)
 
 
-def _legacy_dice_detailed(expr_n):
+def _legacy_dice_detailed(expr_n, rng=None):
     """Legacy detailed roll (pre-arithmetic format), kept for malformed expressions."""
+    rng = rng if rng is not None else random
     total = 0
     parts_detail = []
     for part in re.findall(r'[+-]?\s*\d*d\d+|[+-]?\s*\d+', expr_n, re.IGNORECASE):
@@ -333,7 +337,7 @@ def _legacy_dice_detailed(expr_n):
         if m:
             cnt = int(m.group(1)) if m.group(1) else 1
             sides = int(m.group(2))
-            rolls = [random.randint(1, sides) for _ in range(cnt)]
+            rolls = [rng.randint(1, sides) for _ in range(cnt)]
             subtotal = sum(rolls)
             total += sign * subtotal
             if cnt == 1:
@@ -353,7 +357,7 @@ def _legacy_dice_detailed(expr_n):
     return (total, f'{detail}={total}')
 
 
-def roll_dice_detailed(expr):
+def roll_dice_detailed(expr, rng=None):
     """Roll dice and return (total, breakdown_string).
 
     Breakdown format:
@@ -363,6 +367,7 @@ def roll_dice_detailed(expr):
       Arithmetic: "1d6/2" → "1d6(4)/2=2"
       If expr is empty or '0', returns (0, '0').
     """
+    rng = rng if rng is not None else random
     if not expr or expr == '0':
         return (0, '0')
     expr_n = re.sub(r'(^|[^0-9])d', r'\g<1>1d', str(expr), flags=re.IGNORECASE)
@@ -374,7 +379,7 @@ def roll_dice_detailed(expr):
         sides = int(m.group(2))
         if cnt <= 0 or sides <= 0:
             parts.append('0'); return '(0)'
-        rolls = [random.randint(1, sides) for _ in range(cnt)]
+        rolls = [rng.randint(1, sides) for _ in range(cnt)]
         subtotal = sum(rolls)
         if cnt == 1:
             parts.append(f'1d{sides}({rolls[0]})')
@@ -390,7 +395,7 @@ def roll_dice_detailed(expr):
         except Exception:
             pass
     # Malformed expression — legacy formatting path
-    return _legacy_dice_detailed(expr_n)
+    return _legacy_dice_detailed(expr_n, rng=rng)
 
 def avg_damage(expr):
     return _eval_dice_expr(expr, 'avg')
@@ -411,14 +416,15 @@ def success_rank(d100_val, skill_val, crit_mod_pct=0.0, crit_mod_flat=0):
 def rank_text(rank):
     return {-2:'大失败',-1:'失败',1:'成功',2:'困难成功',3:'极难成功',4:'大成功'}.get(rank,'')
 
-def roll_d100(bp_str=''):
-    tens = random.randint(0, 9); units = random.randint(0, 9)
+def roll_d100(bp_str='', rng=None):
+    rng = rng if rng is not None else random
+    tens = rng.randint(0, 9); units = rng.randint(0, 9)
     base_detail = f'10位{tens}, 个位{units}'
     bp_match = re.match(r'^([bp])(\d*)$', bp_str.lower()) if bp_str else None
     detail = base_detail
     if bp_match:
         btype = bp_match.group(1); count = int(bp_match.group(2) or '1')
-        best_tens = tens; extras = [str(random.randint(0,9)) for _ in range(count)]
+        best_tens = tens; extras = [str(rng.randint(0,9)) for _ in range(count)]
         for et_str in extras:
             et = int(et_str)
             # When units==0, a tens of 0 gives result 100 (worst), not 0 (best).
@@ -768,7 +774,7 @@ class CombatEngine:
 
     def _phantom_rank_bonus(self, uid, rank):
         dice = self._passive_rules(uid, 'phantom').get(str(min(rank, 4)))
-        return roll_dice(dice) if dice else 0
+        return roll_dice(dice, rng=self._rng) if dice else 0
 
     def _cloak_damage(self, uid, damage):
         rules = self._passive_rules(uid, 'cloak')
@@ -988,6 +994,12 @@ class CombatEngine:
     def _choose_autochess_reaction(self, atk_uid, def_uid, can_dodge, can_counter, can_block,
                                    atk_rank, dmg_dice, restim_mode=None):
         """Choose EV-optimal reaction ('dodge', 'counter', 'block', or None) in autochess_mode."""
+        if self._combat_policy_for(def_uid) != 'legacy':
+            from ai_reactions import reaction_values
+            scores = reaction_values(self, atk_uid, def_uid, can_dodge, can_counter, can_block,
+                                     atk_rank, dmg_dice, restim_mode)
+            if scores:
+                return max(scores, key=scores.get)
         avail = []
         if can_dodge:
             avail.append('dodge')
@@ -1033,6 +1045,10 @@ class CombatEngine:
             absorb_ratio = min(1.0, block_hp / exp_dmg) if block_hp > 0 else 0.3
             scores['block'] = p_succ * (38.0 * absorb_ratio + 28.0 * threat) + (8.0 if rank_hint >= 2 else 0.0)
         return max(scores, key=scores.get)
+
+    def _combat_policy_for(self, uid):
+        return getattr(self, '_combat_team_policies', {}).get(
+            self._battle_team_of(uid), getattr(self, '_ai_config', {}).get('combat_policy', 'legacy'))
 
     def _can_reach_attack_range(self, uid, target_id, atk_range):
         """Read-only spatial reachability check without mutating board coordinates."""
@@ -1109,7 +1125,11 @@ class CombatEngine:
         self._inspiration_pending = set()
         self._inspiration_settled = set()
         self._ai_failed_commands = set()
-        gid_num = random.randint(10000, 99999) if group_prefix == 'fast' else random.randint(1000, 9999)
+        from combat_settings import value as _ai_setting
+        self._ai_config = {'combat_policy': _ai_setting('AI_COMBAT_POLICY'),
+                           'search_ms': _ai_setting('AI_SEARCH_MS'),
+                           'model_path': _ai_setting('AI_MODEL_PATH')}
+        gid_num = self._rng.randint(10000, 99999) if group_prefix == 'fast' else self._rng.randint(1000, 9999)
         self.group_id = f"{group_prefix}_{gid_num}"
         self.set_json(f"frost_round_{self.group_id}", None)
         # ── 新战斗重置召唤账本 / 分组 / unique 记录（必须在被动施放之前）──
@@ -1162,7 +1182,7 @@ class CombatEngine:
                 char = self.get_char(uid)
                 coord = _default_coord(team_code, i, len(members), uid)
                 dex_val = char.get_attr("敏捷", 50)
-                init_roll, _ = roll_d100("")
+                init_roll, _ = roll_d100("", rng=self._rng)
                 init_rank = success_rank(init_roll, dex_val)
                 init_list.append({
                     "userId": uid, "baseUserId": uid, "name": char.name, "actionIdx": 0,
@@ -1181,7 +1201,9 @@ class CombatEngine:
         return all_chars, map_data, init_list
 
     def _set_autochess_pending_target(self, caster_id, target_id):
-        if not getattr(self, 'autochess_mode', False) or not target_id:
+        # Historical name retained for compatibility; structured classic actions
+        # carry the very same explicit target as training and Auto-Chess.
+        if not target_id:
             self._autochess_pending_target = None
             return
         self._autochess_pending_target = {
@@ -1190,8 +1212,6 @@ class CombatEngine:
         }
 
     def _consume_autochess_pending_target(self, caster_id, allow_ally=False, allow_enemy=True):
-        if not getattr(self, 'autochess_mode', False):
-            return None
         pending = getattr(self, '_autochess_pending_target', None)
         if not pending or pending.get('caster') != self._resolve_uid(caster_id):
             return None
@@ -1296,7 +1316,7 @@ class CombatEngine:
         settled.add(marker)
         self._inspiration_settled = settled
         buffs = [b for b in self._get_active_buffs(uid) if b.get('turn_mp_refund')][:2]
-        amount = sum(roll_dice(b['turn_mp_refund']) for b in buffs)
+        amount = sum(roll_dice(b['turn_mp_refund'], rng=self._rng) for b in buffs)
         if amount:
             self._restore_resource(uid, amount)
             self._pending_battle_events.append(f'{self.get_char(uid).name} 灵感返蓝 +{amount} MP')
@@ -1314,7 +1334,7 @@ class CombatEngine:
             dice += f'{bonus:+d}'
         charge = eff.get('charge_moon', 0)
         if charge and not spell.get('_moon_charge_done'):
-            amount = roll_dice(charge) if isinstance(charge, str) else int(charge)
+            amount = roll_dice(charge, rng=self._rng) if isinstance(charge, str) else int(charge)
             amount += bonus
             if (self.get_char(uid).get_str('_weapon_name') or 'staff') == 'staff':
                 amount += eff.get('staff_charge_bonus', 0)
@@ -1338,7 +1358,7 @@ class CombatEngine:
         if writing <= 0:
             return 0, ''
         self._note_inspiration_event(uid)
-        roll, detail = roll_d100(_calc_net_bp(buffs, '', '写作'))
+        roll, detail = roll_d100(_calc_net_bp(buffs, '', '写作'), rng=self._rng)
         rank = success_rank(roll, self._apply_buff_skill_mod(owner, writing, '写作'))
         bonus = self._phantom_rank_bonus(owner, rank)
         return bonus, f'  幻造兵武·写作检定: D100={roll}/{writing} {rank_text(rank)} 伤害{bonus:+d}\n'
@@ -1411,9 +1431,10 @@ class CombatEngine:
             seen.add(uid)
             template = (self._get_summon_template(entry.get('name', '')) or {}) if entry.get('isSummon') else {}
             if template.get('receives_round_mp_regen', True):
-                self._restore_resource(uid, roll_dice('2d6'))
+                self._restore_resource(uid, roll_dice('2d6', rng=self._rng))
 
-    def __init__(self):
+    def __init__(self, rng=None):
+        self._rng = rng if rng is not None else random.Random(random.getrandbits(128))
         self.characters = {}
         self.storage = {}
         self._cache = {}          # Deserialized object cache — avoids repeated json.loads
@@ -1470,6 +1491,26 @@ class CombatEngine:
         effects = [e for e in spell.get('effects', []) if e.get('type') == 19]
         if effects and not any(self._revive_candidates(uid, e) for e in effects):
             return '没有符合条件的复活目标！'
+        return ''
+
+    def _zone_preflight(self, uid, spell):
+        limit = next((e.get('领域同时上限') for e in spell.get('effects', [])
+                      if e.get('type') == 8 and e.get('领域同时上限')), 0)
+        if not limit:
+            return ''
+        active = [e for e in self._get_effects() if e.get('type') == 'zone'
+                  and e.get('spellName') == spell.get('name')
+                  and self._resolve_uid(e.get('sourceUserId', '')) == self._resolve_uid(uid)
+                  and (e.get('remainingRounds', 0) > 0 or e.get('sourceBound'))]
+        return f'【{spell["name"]}】已达到同时存在上限' if len(active) >= int(limit) else ''
+
+    def _ai_spell_preflight(self, uid, spell):
+        """Read-only preflights shared with the authoritative spell resolver."""
+        for check in (self._zone_preflight, self._revive_preflight, self._y14_preflight,
+                      self._y16_preflight, self._season_preflight):
+            reason = check(uid, spell)
+            if reason:
+                return reason
         return ''
 
     def _is_y14(self, uid):
@@ -2449,7 +2490,7 @@ class CombatEngine:
             extra = (bc - rules['slash_base_ml']) // rules['slash_extra_ml']
             if bc < rules['slash_base_ml'] or (bc - rules['slash_base_ml']) % rules['slash_extra_ml'] or not 0 <= extra <= 2:
                 raise ValueError('月斩血液投入只能为500、1500或2500ml')
-            mc = roll_dice('1d8') if roll else (8 if ai else 1)
+            mc = roll_dice('1d8', rng=self._rng) if roll else (8 if ai else 1)
             prepared['effects'] = [copy.deepcopy(effects[0]) for _ in range(extra + 1)]
             if 'moon' in options:
                 if not 1 <= options['moon'] <= len(self._y17_rules(uid)['moon_phases']):
@@ -2459,7 +2500,7 @@ class CombatEngine:
         elif kind == 'war':
             extra = options.get('extra_mp', 0)
             mc = math.ceil(char.get_attr('魔力上限', 26) * .2) + extra
-            hc, sc = (roll_dice('1d8'), roll_dice('1d8')) if roll else (8 if ai else 1, 8 if ai else 1)
+            hc, sc = (roll_dice('1d8', rng=self._rng), roll_dice('1d8', rng=self._rng)) if roll else (8 if ai else 1, 8 if ai else 1)
             effects[0].update(客体=135, 作用半径=rules['war_radius'] + extra * rules['war_extra_radius'], _blood_wave=True)
             prepared['_blood_chain'] = True
             prepared.pop('on_kill_heal_hp', None)
@@ -2544,7 +2585,7 @@ class CombatEngine:
         if kind in ('arcana', 'sacrifice'):
             if kind == 'arcana' and p['hp']:
                 # Origin was captured by the pure plan, before lethal backlash.
-                spell['effects'][0]['_blood_direction'] = random.choice(
+                spell['effects'][0]['_blood_direction'] = self._rng.choice(
                     [(1,0), (1,1), (0,1), (-1,1), (-1,0), (-1,-1), (0,-1), (1,-1)])
             if kind == 'arcana' and self._hp_safe(uid, 0) <= 0:
                 spell['effects'][0]['_blood_burst'] = True
@@ -3036,7 +3077,7 @@ class CombatEngine:
             only_codes = {34}
         return roll_d100(_calc_net_bp(buffs, '', skill_name,
                                       extra_tokens=extra_tokens,
-                                      only_codes=only_codes))
+                                      only_codes=only_codes), rng=self._rng)
 
     def _check_con_save(self, uid, difficulty='normal'):
         """COC CON saving throw. difficulty: 'normal'=need success, 'hard'=need hard success, etc.
@@ -3745,7 +3786,7 @@ class CombatEngine:
             previous = set(effect.get('_entered_ids', []))
             triggered = set(effect.get('_triggered_ids', [])) & inside
             for uid in sorted(inside - previous):
-                if random.random() > effect.get('on_enter_trigger_rate', 1):
+                if self._rng.random() > effect.get('on_enter_trigger_rate', 1):
                     continue
                 triggered.add(uid)
                 char = self.get_char(uid)
@@ -4722,9 +4763,9 @@ class CombatEngine:
 
     def _normal_damage_roll(self, uid, dice):
         advantage, disadvantage = self._get_buff_dmg_dice_adv_dis(uid)
-        first, detail = roll_dice_detailed(dice)
+        first, detail = roll_dice_detailed(dice, rng=self._rng)
         if advantage != disadvantage:
-            second, other = roll_dice_detailed(dice)
+            second, other = roll_dice_detailed(dice, rng=self._rng)
             first = max(first, second) if advantage else min(first, second)
             detail = f'{detail}, {other}→{first}'
         return first, detail
@@ -4775,7 +4816,7 @@ class CombatEngine:
             return 0
         s = str(aux_val).strip()
         if 'd' in s.lower():
-            return roll_dice(s)
+            return roll_dice(s, rng=self._rng)
         try:
             return int(s)
         except (ValueError, TypeError):
@@ -5538,7 +5579,7 @@ class CombatEngine:
                 result['winner'] = 'X'; result['tie_pct'] = True; return result
             # Absolutely equal — random winner
             import random
-            result['winner'] = 'Y' if random.random() < 0.5 else 'X'
+            result['winner'] = 'Y' if self._rng.random() < 0.5 else 'X'
             result['tie'] = True
             return result
 
@@ -6140,7 +6181,7 @@ class CombatEngine:
         if ct == 1:  # Damage
             return self._handle_spell_damage_effect(caster_id, tid, eff, spell)
         if ct == 2:  # Shield
-            sv = roll_dice(eff.get('护盾值', '1d4')); dur = eff.get('持续回合', 1)
+            sv = roll_dice(eff.get('护盾值', '1d4'), rng=self._rng); dur = eff.get('持续回合', 1)
             effects = self._get_effects()
             shield_entry = {'type': 'shield', 'value': sv, 'remainingRounds': dur,
                             'sourceUserId': caster_id, 'targetUserId': tid or caster_id,
@@ -6156,10 +6197,10 @@ class CombatEngine:
             out += f'  {tname} 获得 {sv} 点护盾 ({eff.get("护盾值","1d4")})\n'
             return out
         if ct == 3:  # Heal
-            hp_heal = int(roll_dice(eff.get('回复hp', '0')) * self._get_buff_heal_pct(tid, 'hp'))
+            hp_heal = int(roll_dice(eff.get('回复hp', '0'), rng=self._rng) * self._get_buff_heal_pct(tid, 'hp'))
             hp_heal += self._get_buff_heal_flat(tid, 'hp')
-            san_heal = roll_dice(eff.get('回复san', '0'))
-            mp_heal = int(roll_dice(eff.get('回复mp', '0')) * self._get_buff_heal_pct(tid, 'mp'))
+            san_heal = roll_dice(eff.get('回复san', '0'), rng=self._rng)
+            mp_heal = int(roll_dice(eff.get('回复mp', '0'), rng=self._rng) * self._get_buff_heal_pct(tid, 'mp'))
             mp_heal += self._get_buff_heal_flat(tid, 'mp')
             tchar = self.get_char(tid); tname = tchar.name if tchar else tid
             if hp_heal > 0:
@@ -6467,7 +6508,7 @@ class CombatEngine:
                     continue
                 spent = char.get_attr('魔力', 0)
                 char.set_attr('魔力', 0)
-                base = roll_dice(r['winter_burst_base_dice'])
+                base = roll_dice(r['winter_burst_base_dice'], rng=self._rng)
                 for entry in entries:
                     tid = entry['userId']
                     ally = entry['team'] == zone['sourceTeam']
@@ -6479,7 +6520,7 @@ class CombatEngine:
                         self._season_damage(uid, tid, damage)
                 continue
             upkeep = 'bloom' if domain == 'burn_autumn' else {2:'summer', 3:'autumn', 4:'winter'}[index]
-            cost = roll_dice(r[upkeep + '_upkeep_mp'])
+            cost = roll_dice(r[upkeep + '_upkeep_mp'], rng=self._rng)
             if char.get_attr('魔力', 0) < cost:
                 self.end_skill_effects(uid, index)
                 continue
@@ -6490,21 +6531,21 @@ class CombatEngine:
                 maximum = self.get_char(tid).get_attr('体力上限', self._hp_safe(tid))
                 floor = 0
                 if upkeep == 'winter' and not ally:
-                    damage = roll_dice('1d6+1')
+                    damage = roll_dice('1d6+1', rng=self._rng)
                 elif upkeep == 'autumn':
-                    damage = roll_dice(r['autumn_summon_dot'] if entry.get('isSummon') else r['autumn_human_dot'])
+                    damage = roll_dice(r['autumn_summon_dot'] if entry.get('isSummon') else r['autumn_human_dot'], rng=self._rng)
                     if not entry.get('isSummon'):
                         floor = max(r['autumn_human_floor_min'], int(maximum * r['autumn_human_floor_ratio']))
                 elif upkeep == 'bloom':
                     marks = self._leaf_marks(tid)
                     if entry.get('isSummon'):
-                        damage = roll_dice(r['bloom_summon_dice']) + marks
+                        damage = roll_dice(r['bloom_summon_dice'], rng=self._rng) + marks
                     elif tid == uid:
                         damage = int(maximum * r['bloom_self_pct']) if maximum > r['bloom_enemy_hp_threshold'] else 1
                         floor = max(r['bloom_self_floor_min'], int(maximum * r['bloom_self_floor_ratio']))
                     elif not ally:
                         damage = (int(maximum*r['bloom_enemy_pct']) + 2*marks if maximum > r['bloom_enemy_hp_threshold']
-                                  else roll_dice(r['bloom_enemy_small_dice']) + marks)
+                                  else roll_dice(r['bloom_enemy_small_dice'], rng=self._rng) + marks)
                     else:
                         continue
                 else:
@@ -6521,7 +6562,7 @@ class CombatEngine:
             r = cast['rules']
             burst = rnd - cast['start'] >= 3
             if burst:
-                damage = roll_dice(r['sunset_burst_base_dice']) + min(r['sunset_burst_mp_cap'],
+                damage = roll_dice(r['sunset_burst_base_dice'], rng=self._rng) + min(r['sunset_burst_mp_cap'],
                             int(cast['spent'] * r['sunset_burst_mp_ratio']))
                 del sunsets[uid]
             self.set_json('sunset_casts', sunsets)
@@ -6540,7 +6581,7 @@ class CombatEngine:
                     maximum = self.get_char(tid).get_attr('体力上限', hp)
                     damage = hp if hp <= max(r['sunset_exec_hp_min'], int(maximum*r['sunset_exec_hp_ratio'])) else min(
                         int(maximum*r['sunset_stalk_cap_ratio']),
-                        int(hp*(r['sunset_stalk_base_pct'] + marks*r['sunset_stalk_mark_pct'])) + roll_dice('1d6'))
+                        int(hp*(r['sunset_stalk_base_pct'] + marks*r['sunset_stalk_mark_pct'])) + roll_dice('1d6', rng=self._rng))
                 self._season_damage(uid, tid, damage, execute=not burst and damage >= self._hp_safe(tid))
             if burst and self._unit_il_entry(uid, self._get_initiative()):
                 self.process_command(uid, '.unh')
@@ -6572,8 +6613,8 @@ class CombatEngine:
             spell = dict(spell, effects=[dict(e) for e in spell['effects']])
             if serial == 'Y18' and index == 1 and (self._season_zone(caster_id) or {}).get('spellIndex') in (2, 3):
                 r = self._passive_rules(caster_id, 'seasons')
-                spell['消耗mp'] = max(1, roll_dice(str(spell['消耗mp'])) - r['spring_summer_mp_discount'])
-                spell['effects'][0]['召唤个数'] = roll_dice('1d3') + r['spring_summer_extra_count']
+                spell['消耗mp'] = max(1, roll_dice(str(spell['消耗mp']), rng=self._rng) - r['spring_summer_mp_discount'])
+                spell['effects'][0]['召唤个数'] = roll_dice('1d3', rng=self._rng) + r['spring_summer_extra_count']
             if serial == 'Y19' and index == 2:
                 char = self.get_char(caster_id)
                 for e in spell['effects']:
@@ -6614,7 +6655,7 @@ class CombatEngine:
             for effect in spell['effects']:
                 for key in ('持续回合', '吟唱回合'):
                     if isinstance(effect.get(key), str):
-                        effect[key] = roll_dice(effect[key])
+                        effect[key] = roll_dice(effect[key], rng=self._rng)
         if getattr(self, '_manual_attack_bp', ''):
             spell = dict(spell, _command_bp=self._manual_attack_bp)
         char = self.get_char(caster_id)
@@ -6681,7 +6722,7 @@ class CombatEngine:
                     continue
                 _count_raw = _e.get('召唤个数', 1)
                 if isinstance(_count_raw, str) and 'd' in str(_count_raw):
-                    _roll = roll_dice(str(_count_raw))
+                    _roll = roll_dice(str(_count_raw), rng=self._rng)
                 else:
                     try:
                         _roll = int(_count_raw) if _count_raw else 1
@@ -6701,15 +6742,8 @@ class CombatEngine:
                 return ActionExecutionResult(f'{char.name} 无法召唤：{_block_reason or "召唤限制"}\n', False, 'spell_rejected')
 
         # Per-caster non-stackable zone limit, if configured by the effect.
-        _zone_limit = next((e.get('领域同时上限') for e in spell.get('effects', [])
-                            if e.get('type') == 8 and e.get('领域同时上限')), 0)
-        if _zone_limit:
-            active = [e for e in self._get_effects() if e.get('type') == 'zone'
-                      and e.get('spellName') == spell.get('name')
-                      and self._resolve_uid(e.get('sourceUserId', '')) == self._resolve_uid(caster_id)
-                      and (e.get('remainingRounds', 0) > 0 or e.get('sourceBound'))]
-            if len(active) >= int(_zone_limit):
-                return ActionExecutionResult(f'{char.name} 的【{spell["name"]}】已存在，无法重复施放。\n', False, 'spell_rejected')
+        if self._zone_preflight(caster_id, spell):
+            return ActionExecutionResult(f'{char.name} 的【{spell["name"]}】已存在，无法重复施放。\n', False, 'spell_rejected')
 
         revive_effects = [e for e in spell.get('effects', []) if e.get('type') == 19]
         if revive_effects and not any(self._revive_candidates(caster_id, e) for e in revive_effects):
@@ -6720,11 +6754,11 @@ class CombatEngine:
         mp_cost_raw = 0 if deferred_phase_cost else spell.get('消耗mp', 0)
         mp_formula = spell.get('_mp_formula', '')
         if spell.get('_mp_formula_transformed') and getattr(char, 'hs_transformed', False):
-            mp_cost = roll_dice(str(spell['_mp_formula_transformed']))
+            mp_cost = roll_dice(str(spell['_mp_formula_transformed']), rng=self._rng)
         elif isinstance(mp_cost_raw, str) and ('d' in str(mp_cost_raw).lower()):
-            mp_cost = max(1, (roll_dice(str(mp_cost_raw)) + 1) // 2) if 'ceil' in str(mp_cost_raw) else roll_dice(str(mp_cost_raw))
+            mp_cost = max(1, (roll_dice(str(mp_cost_raw), rng=self._rng) + 1) // 2) if 'ceil' in str(mp_cost_raw) else roll_dice(str(mp_cost_raw), rng=self._rng)
         elif mp_formula == 'ceil_2d6_div_2':
-            mp_cost = max(1, (roll_dice('2d6') + 1) // 2)
+            mp_cost = max(1, (roll_dice('2d6', rng=self._rng) + 1) // 2)
         elif mp_formula == 'summon_count_ceil_half':
             # 数量已在纯召唤计划里掷过；按实际获准数量计费（非法术对象共享状态）
             summon_eff = next((e for e in spell.get('effects',[]) if e.get('type')==5), None)
@@ -6735,7 +6769,7 @@ class CombatEngine:
                 else:
                     count_raw = summon_eff.get('召唤个数', 1)
                     if isinstance(count_raw, str) and 'd' in str(count_raw):
-                        pre_count = roll_dice(str(count_raw))
+                        pre_count = roll_dice(str(count_raw), rng=self._rng)
                     else:
                         pre_count = int(count_raw) if count_raw else 1
                     summon_plan[_ei] = pre_count
@@ -6758,7 +6792,7 @@ class CombatEngine:
 
         san_cost_raw = 0 if deferred_phase_cost else spell.get('消耗san', 0)
         if isinstance(san_cost_raw, str) and 'd' in str(san_cost_raw).lower():
-            san_cost = roll_dice(str(san_cost_raw))
+            san_cost = roll_dice(str(san_cost_raw), rng=self._rng)
         else:
             san_cost = int(san_cost_raw) if san_cost_raw else 0
 
@@ -6875,7 +6909,7 @@ class CombatEngine:
         # HP dice cost (cost_hp_dice): rolled HP consumption
         hp_dice = spell.get('cost_hp_dice', '')
         if hp_dice:
-            hp_cost_d = roll_dice(str(hp_dice))
+            hp_cost_d = roll_dice(str(hp_dice), rng=self._rng)
             cur_hp_d = self._get_combat_hp(caster_id) or 0
             self._set_combat_hp(caster_id, max(0, cur_hp_d - hp_cost_d))
             out += f'  消耗 {hp_cost_d} HP ({hp_dice})\n'
@@ -7179,7 +7213,7 @@ class CombatEngine:
             return
         caster_entry = next((e for e in self._get_initiative() if e['userId'] == caster_id), None)
         if caster_entry:
-            amt = roll_dice(str(charge_moon)) if isinstance(charge_moon, str) else int(charge_moon)
+            amt = roll_dice(str(charge_moon), rng=self._rng) if isinstance(charge_moon, str) else int(charge_moon)
             charged = self._charge_moon_energy(caster_entry.get('team', 'Y'), amt)
             if charged > 0:
                 self._spell_plan_output += f'  月能充能 ({spell["name"]}): +{charged}\n'
@@ -7190,7 +7224,7 @@ class CombatEngine:
             return
         duration = eff.get('持续回合') or 0
         if isinstance(duration, str):
-            duration = roll_dice(duration)
+            duration = roll_dice(duration, rng=self._rng)
         if duration <= 0:
             return
         timer = dict(type='summon', summonId=sid, targetUserId=sid,
@@ -7214,7 +7248,7 @@ class CombatEngine:
         else:
             count_raw = eff.get('召唤个数',1)
             if isinstance(count_raw, str) and 'd' in str(count_raw):
-                count = roll_dice(str(count_raw))
+                count = roll_dice(str(count_raw), rng=self._rng)
             else:
                 count = int(count_raw) if count_raw else 1
             # 创建层仍按名额截断，避免直接调用/延迟路径超配
@@ -7229,7 +7263,7 @@ class CombatEngine:
         # Shared initiative roll for same-template batch summons
         shared_s_roll = None
         if count > 1:
-            shared_s_roll, _ = roll_d100("")
+            shared_s_roll, _ = roll_d100("", rng=self._rng)
         for _ in range(count):
             sid = self._create_summon(caster_id, tmpl,
                 summon_group=tmpl if count > 1 else None,
@@ -7316,7 +7350,7 @@ class CombatEngine:
                 eligible = [uid for uid in targets[1:] if portions[uid] > 0]
                 if not eligible:
                     return '  款待配置无法满足总量公式，未消耗资源\n'
-                uid = random.choice(eligible)
+                uid = self._rng.choice(eligible)
                 portions[uid] -= 1
                 excess -= 1
             shortfall = desired_total - sum(portions.values())
@@ -7324,7 +7358,7 @@ class CombatEngine:
                 eligible = [uid for uid in targets[1:] if portions[uid] < per_ally]
                 if not eligible:
                     break
-                uid = random.choice(eligible)
+                uid = self._rng.choice(eligible)
                 portions[uid] += 1
                 shortfall -= 1
         item_name = eff.get('制造物模板', '')
@@ -7348,11 +7382,11 @@ class CombatEngine:
             count_raw = eff.get('制造个数',1); cr_raw = eff.get('制造花费回合数',0)
             # Support dice formulas like '1d2+1' for count/rounds
             if isinstance(count_raw, str) and 'd' in str(count_raw):
-                count = roll_dice(str(count_raw))
+                count = roll_dice(str(count_raw), rng=self._rng)
             else:
                 count = int(count_raw) if count_raw else 1
             if isinstance(cr_raw, str) and 'd' in str(cr_raw):
-                cr = roll_dice(str(cr_raw))
+                cr = roll_dice(str(cr_raw), rng=self._rng)
             else:
                 cr = int(cr_raw) if cr_raw else 0
             if eff.get('制造分发') == 'personal_split':
@@ -7654,11 +7688,11 @@ class CombatEngine:
         mx = max_damage(dmg_dice)
         dmg_detail = ''
         if atk_rank == 2:
-            r1, d1 = roll_dice_detailed(dmg_dice); r2, d2 = roll_dice_detailed(dmg_dice)
+            r1, d1 = roll_dice_detailed(dmg_dice, rng=self._rng); r2, d2 = roll_dice_detailed(dmg_dice, rng=self._rng)
             dmg_val = max(r1, r2); dmg_detail = f'优势({d1}, {d2})→{dmg_val}'
         elif atk_rank == 3:
             if pen:
-                r1, d1 = roll_dice_detailed(dmg_dice)
+                r1, d1 = roll_dice_detailed(dmg_dice, rng=self._rng)
                 dmg_val = mx + r1; dmg_detail = f'贯穿!满值{mx}+{d1}={dmg_val}'
             else:
                 dmg_val = mx; dmg_detail = f'满值={mx}'
@@ -7666,14 +7700,14 @@ class CombatEngine:
             if atk_roll == 1 or pen:
                 dmg_val = mx * 2; dmg_detail = f'大成功!满值{mx}×2={dmg_val}'
             else:
-                r1, d1 = roll_dice_detailed(dmg_dice)
+                r1, d1 = roll_dice_detailed(dmg_dice, rng=self._rng)
                 dmg_val = mx + r1; dmg_detail = f'满值{mx}+{d1}={dmg_val}'
         elif damage_adv != damage_dis:
-            r1, d1 = roll_dice_detailed(dmg_dice); r2, d2 = roll_dice_detailed(dmg_dice)
+            r1, d1 = roll_dice_detailed(dmg_dice, rng=self._rng); r2, d2 = roll_dice_detailed(dmg_dice, rng=self._rng)
             dmg_val = max(r1, r2) if damage_adv else min(r1, r2)
             dmg_detail = f'{d1}, {d2}→{dmg_val}'
         else:
-            dmg_val, dmg_detail = roll_dice_detailed(dmg_dice)
+            dmg_val, dmg_detail = roll_dice_detailed(dmg_dice, rng=self._rng)
         # AUX 1,3,19: apply damage multipliers before shield
         dmg_val = int(dmg_val * self._get_buff_dmg_mult(caster_id, target_id) * self._get_buff_dmg_dice_mult(caster_id))
         # same_target_multiplier
@@ -7699,11 +7733,11 @@ class CombatEngine:
             leth_die_size = max(2, cur_hp * 2)
             leth_adv, leth_dis = self._get_buff_leth_adv_dis(caster_id)
             if leth_adv:
-                lr = max(random.randint(1, leth_die_size), random.randint(1, leth_die_size))
+                lr = max(self._rng.randint(1, leth_die_size), self._rng.randint(1, leth_die_size))
             elif leth_dis:
-                lr = min(random.randint(1, leth_die_size), random.randint(1, leth_die_size))
+                lr = min(self._rng.randint(1, leth_die_size), self._rng.randint(1, leth_die_size))
             else:
-                lr = random.randint(1, leth_die_size)
+                lr = self._rng.randint(1, leth_die_size)
             if lr <= leth:
                 cur_hp = 0
                 out += f'  致死骰: 1d{leth_die_size}={lr} ≤ {leth} 即死!\n'
@@ -7729,12 +7763,12 @@ class CombatEngine:
             self._leaf_hit(caster_id, target_id, rules['spear_mark_gain'], rules)
             if spell is not None and not spell.get('_spear_healed') and self._hp_safe(caster_id, 0) > 0:
                 spell['_spear_healed'] = True
-                self._apply_hp_heal_amount(caster_id, roll_dice('1d8+2'), allow_dying=False, healer_uid=caster_id)
+                self._apply_hp_heal_amount(caster_id, roll_dice('1d8+2', rng=self._rng), allow_dying=False, healer_uid=caster_id)
         out += self._y17_collect_hit(caster_id, target_id,
                                     max(0, old_target_hp - self._hp_safe(target_id, 0)), spell)
 
         if damage_effect and damage_effect.get('敌方回复') and eff_dmg > 0:
-            recovery = min(eff_dmg // 2, roll_dice(damage_effect.get('敌方回复骰', '2d6')))
+            recovery = min(eff_dmg // 2, roll_dice(damage_effect.get('敌方回复骰', '2d6'), rng=self._rng))
             self._schedule_delayed_heal(caster_id, target_id, recovery,
                 damage_effect.get('敌方延迟回复回合', 3), spell_name, spell_index)
 
@@ -7837,7 +7871,7 @@ class CombatEngine:
         skill_name = (spell or {}).get('name', '') or eff.get('技能名', '')
         inherent = eff.get('成功率奖惩骰', 0) or 0
         bp = _calc_net_bp(caster_buffs, '', skill_name, extra_tokens=[inherent, (spell or {}).get('_command_bp', '')])
-        return roll_d100(bp)
+        return roll_d100(bp, rng=self._rng)
 
     def _handle_spell_damage_effect(self, caster_id, target_id, eff, spell):
         """Execute a single type==1 damage effect. Returns output string.
@@ -7877,9 +7911,9 @@ class CombatEngine:
             # 吸取量暂存 eff['_moon_drain']，随 PvP ReactionNeeded 的 effect 往返存活
             phase_index = eff.get('_blood_moon')
             moon_phases = self._y17_rules(caster_id)['moon_phases']
-            phase_name, phase_dice, phase_drain = moon_phases[phase_index - 1 if phase_index else random.randint(0, len(moon_phases) - 1)]
+            phase_name, phase_dice, phase_drain = moon_phases[phase_index - 1 if phase_index else self._rng.randint(0, len(moon_phases) - 1)]
             dmg_dice = phase_dice
-            eff['_moon_drain'] = (roll_dice('1d8') if phase_name == '亏凸月' else
+            eff['_moon_drain'] = (roll_dice('1d8', rng=self._rng) if phase_name == '亏凸月' else
                 5 if phase_name == '上弦月' else 0)
             if phase_name in ('满月', '盈凸月'):
                 ls = 1.0
@@ -7943,7 +7977,7 @@ class CombatEngine:
         if is_friendly:
             # Friend-target damage: deal friendly damage, schedule delayed heal
             fdmg_dice = eff.get('友方伤害骰', dmg_dice)
-            dmg_val, dmg_detail = roll_dice_detailed(fdmg_dice)
+            dmg_val, dmg_detail = roll_dice_detailed(fdmg_dice, rng=self._rng)
             eff_dmg, absorbed, _ = self._absorb_damage_with_shield(target_id, dmg_val)
             old_hp = self._hp_safe(target_id, 0)
             actual_lost = min(old_hp, eff_dmg)
@@ -7957,9 +7991,9 @@ class CombatEngine:
             heal_dice = eff.get('友方延迟回复骰', '4d6')
             heal_rounds = eff.get('友方延迟回复回合', 3)
             if heal_formula == 'max_double':
-                heal_total = max(actual_lost * 2, roll_dice(heal_dice))
+                heal_total = max(actual_lost * 2, roll_dice(heal_dice, rng=self._rng))
             else:
-                heal_total = roll_dice(heal_dice)
+                heal_total = roll_dice(heal_dice, rng=self._rng)
             if heal_total > 0:
                 per_round = max(1, heal_total // heal_rounds)
                 effs = self._get_effects()
@@ -8090,7 +8124,7 @@ class CombatEngine:
                         states[uid] = eff.get('战意主体初始层数', cfg['initial'])
                     elif states[uid] > 0:
                         rate = eff.get('战意主体削弱概率', cfg['rate'] if states[uid] > cfg['bonus_threshold'] else cfg['rate_bonus'])
-                        if random.randint(1, 100) <= rate:
+                        if self._rng.randint(1, 100) <= rate:
                             states[uid] -= 1
                             if states[uid] == 0:
                                 eff.setdefault('characterRecovery', {})[uid] = 'pending'
@@ -8116,7 +8150,7 @@ class CombatEngine:
                 if stacks <= 0:
                     continue
                 rate = cfg['rate'] if stacks > cfg['bonus_threshold'] else cfg['rate_bonus']
-                success = random.randint(1, 100) <= rate
+                success = self._rng.randint(1, 100) <= rate
                 if success:
                     grp['battle_spirit'] = stacks - 1
                     stacks = grp['battle_spirit']
@@ -8215,14 +8249,14 @@ class CombatEngine:
                     attempted.append(t['ratio'])
                     # Trigger rate is a probability roll, not a skill check;
                     # D100-check buffs must not perturb it.
-                    if random.randint(1, 100) <= t['rate']:
+                    if self._rng.randint(1, 100) <= t['rate']:
                         eff['triggered'] = True
                         msgs.append(f"HP降至{ratio*100:.0f}%（阈值{t['ratio']*100:.0f}%），触发阶段转换！")
                         char.set_attr('魔力', (char.get_attr('魔力', 0) or 0) - eff.get('triggerMpCost', 1))
                         # Consume SAN cost
                         san_cost_raw = eff.get('triggerSanCost', '2d6')
                         if isinstance(san_cost_raw, str):
-                            san_cost = roll_dice(san_cost_raw)
+                            san_cost = roll_dice(san_cost_raw, rng=self._rng)
                         else:
                             san_cost = int(san_cost_raw) if san_cost_raw else 0
                         cur_san = char.get_attr('理智', 50)
@@ -8397,7 +8431,7 @@ class CombatEngine:
         if self._hp_safe(owner, 0) <= 0:
             return 0
         old = self._hp_safe(owner, 0)
-        amount = int(roll_dice(dice) * self._get_buff_heal_pct(owner, 'hp'))
+        amount = int(roll_dice(dice, rng=self._rng) * self._get_buff_heal_pct(owner, 'hp'))
         maximum = self.get_char(owner).get_attr('体力上限', old)
         self._set_combat_hp(owner, min(maximum, old + amount))
         self._charge_heal_overflow(owner, max(0, old + amount - maximum))
@@ -8532,7 +8566,7 @@ class CombatEngine:
             for start in effect['activations']:
                 if start <= rnd:
                     hp = self._frost_heal(owner, self._passive_rules(owner, 'frost')['regen_hp'])
-                    mp = self._restore_resource(owner, int(roll_dice(self._passive_rules(owner, 'frost')['regen_mp']) * self._get_buff_heal_pct(owner, 'mp')))
+                    mp = self._restore_resource(owner, int(roll_dice(self._passive_rules(owner, 'frost')['regen_mp'], rng=self._rng) * self._get_buff_heal_pct(owner, 'mp')))
                     messages.append(f'冰冻回复：{self.get_char(owner).name} HP+{hp} MP+{mp}')
         self._set_effects(self._get_effects())
         return '\n'.join(messages)
@@ -8541,7 +8575,7 @@ class CombatEngine:
         uid = effect['targetUserId']
         if self._hp_safe(uid, 0) <= 0:
             return []
-        damage = roll_dice(dice)
+        damage = roll_dice(dice, rng=self._rng)
         damage = max(0, int(damage * self._get_buff_dmg_mult(effect['sourceUserId'], uid)) + self._get_buff_dmg_flat(uid))
         remaining, _, rows = self._absorb_damage_with_shield(uid, damage, hit_event=False)
         self._set_combat_hp(uid, self._hp_safe(uid, 0) - remaining,
@@ -8702,7 +8736,7 @@ class CombatEngine:
 
             # DOT damage
             if eff.get('type')=='dot' and eff.get('dotDice') and eff.get('targetUserId'):
-                dot_dmg = roll_dice(eff['dotDice'])
+                dot_dmg = roll_dice(eff['dotDice'], rng=self._rng)
                 if dot_dmg > 0:
                     remaining, absorbed, sh_msgs = self._absorb_damage_with_shield(eff['targetUserId'], dot_dmg, hit_event=False)
                     cur_hp = self._get_combat_hp(eff['targetUserId']) or 10
@@ -8765,7 +8799,7 @@ class CombatEngine:
                         if ct == 1:
                             chant_out += self._handle_spell_damage_effect(caster_id, target_id, seff, fake_spell)
                         elif ct == 2:
-                            sv = roll_dice(seff.get('护盾值', '1d4'))
+                            sv = roll_dice(seff.get('护盾值', '1d4'), rng=self._rng)
                             dur_s = seff.get('持续回合', 1)
                             effs_s = self._get_effects()
                             effs_s.append({'type': 'shield', 'value': sv, 'remainingRounds': dur_s,
@@ -8775,8 +8809,8 @@ class CombatEngine:
                             chant_out += f'  获得 {sv} 点护盾\n'
                         elif ct == 3:
                             tid_h = target_id or caster_id
-                            hp_heal = roll_dice(seff.get('回复hp', '0'))
-                            mp_heal = roll_dice(seff.get('回复mp', '0'))
+                            hp_heal = roll_dice(seff.get('回复hp', '0'), rng=self._rng)
+                            mp_heal = roll_dice(seff.get('回复mp', '0'), rng=self._rng)
                             tchar = self.get_char(tid_h)
                             if hp_heal > 0:
                                 self._apply_hp_heal_amount(tid_h, hp_heal)
@@ -8788,7 +8822,7 @@ class CombatEngine:
                             # Summon on chant completion
                             count_raw = seff.get('召唤个数', 1)
                             if isinstance(count_raw, str) and 'd' in str(count_raw):
-                                count = roll_dice(str(count_raw))
+                                count = roll_dice(str(count_raw), rng=self._rng)
                             else:
                                 count = int(count_raw) if count_raw else 1
                             tmpl = seff.get('召唤物模板', '')
@@ -9109,7 +9143,7 @@ class CombatEngine:
                     continue
                 if done.get(uid) == pulse_id:
                     continue
-                amount = roll_dice(dice)
+                amount = roll_dice(dice, rng=self._rng)
                 if kind == 'hp':
                     amount = int(amount * zone_mult * self._get_buff_heal_pct(uid, 'hp'))
                     amount += self._get_buff_heal_flat(uid, 'hp')
@@ -9166,15 +9200,15 @@ class CombatEngine:
         tname = tchar.name if tchar else target_id
         hp_mult = self._get_buff_heal_pct(target_id, 'hp') * recovery_mult
         mp_mult = self._get_buff_heal_pct(target_id, 'mp') * recovery_mult
-        hp_heal = int(roll_dice(item.get('回复hp', '0')) * hp_mult)
+        hp_heal = int(roll_dice(item.get('回复hp', '0'), rng=self._rng) * hp_mult)
         hp_heal += self._get_buff_heal_flat(target_id, 'hp')
-        mp_heal = int(roll_dice(item.get('回复mp', '0')) * mp_mult)
+        mp_heal = int(roll_dice(item.get('回复mp', '0'), rng=self._rng) * mp_mult)
         mp_heal += self._get_buff_heal_flat(target_id, 'mp')
-        san_heal = roll_dice(item.get('回复san', '0'))
+        san_heal = roll_dice(item.get('回复san', '0'), rng=self._rng)
         # A scaled stack grants its marked tasting bonus for each piece consumed.
         extra_dice = meta.get('消费追加回复hp', '')
         if extra_dice and (cake_star or not meta.get('消费追加已触发')):
-            hp_heal += int(roll_dice(str(extra_dice)) * hp_mult)
+            hp_heal += int(roll_dice(str(extra_dice), rng=self._rng) * hp_mult)
             if not cake_star:
                 meta['消费追加已触发'] = 1
         parts = []
@@ -9332,7 +9366,7 @@ class FullBattleEngine(CombatEngine):
         # Roll 状态 for each character before battle
         for uid in all_chars:
             char = self.get_char(uid)
-            char.set_attr('状态', season_status_roll(season_status, uid))
+            char.set_attr('状态', season_status_roll(season_status, uid, rng=self._rng))
 
         # Auto-cast passive spells at battle start (with isolation guard)
         for uid in all_chars:
@@ -9466,7 +9500,7 @@ class FullBattleEngine(CombatEngine):
                 w_uid = phantom_owner_uid or atk_uid
                 atk_buffs_hz = self._get_active_buffs(w_uid)
                 bp_str_hz = _calc_net_bp(atk_buffs_hz, '', '写作')
-                roll, bp_detail = roll_d100(bp_str_hz)
+                roll, bp_detail = roll_d100(bp_str_hz, rng=self._rng)
                 w_rank = success_rank(roll, self._apply_buff_skill_mod(w_uid, writing_val, '写作'))
                 phantom_val = self._phantom_rank_bonus(w_uid, w_rank)
                 w_label = rank_text(w_rank)
@@ -9487,7 +9521,7 @@ class FullBattleEngine(CombatEngine):
                               extra_tokens=[ap_atk_b] if ap_atk_b else None)
         # AUX 21/22: crit rate modifier
         crit_pct, crit_flat = self._get_buff_crit_adjustment(atk_uid)
-        atk_result, bp_detail = roll_d100(eff_bp); atk_rank = success_rank(atk_result, eff_skill, crit_pct, crit_flat)
+        atk_result, bp_detail = roll_d100(eff_bp, rng=self._rng); atk_rank = success_rank(atk_result, eff_skill, crit_pct, crit_flat)
         # AUX 13/14: damage dice adv/dis from buffs (merge with command-line flags)
         buf_dmg_adv, buf_dmg_dis = self._get_buff_dmg_dice_adv_dis(atk_uid)
         dmg_adv = dmg_adv or buf_dmg_adv
@@ -9531,7 +9565,7 @@ class FullBattleEngine(CombatEngine):
         if not self._can_react(def_uid):
             lines.append(f'  {dname} 击晕中，无法反应！')
             react_choice = None
-        elif getattr(self, 'autochess_mode', False):
+        elif getattr(self, 'autochess_mode', False) or self._combat_policy_for(def_uid) != 'legacy':
             react_choice = self._choose_autochess_reaction(
                 atk_uid, def_uid, True, True, can_block, atk_rank, dmg_dice
             ) or ('dodge' if dodge_val >= bmv else 'counter')
@@ -9544,7 +9578,7 @@ class FullBattleEngine(CombatEngine):
             ai_bw = self._ai_react_block_w.get(def_uid, defender.get('react_block_w', 0)) if can_block else 0
             total_w = ai_dw + ai_cw + ai_bw
             if total_w > 0:
-                r = random.random() * total_w
+                r = self._rng.random() * total_w
                 if r < ai_dw: react_choice = 'dodge'
                 elif r < ai_dw + ai_cw: react_choice = 'counter'
                 else: react_choice = 'block'
@@ -9552,7 +9586,7 @@ class FullBattleEngine(CombatEngine):
                 react_choice = 'dodge' if dodge_val >= bmv else 'counter'
 
         if react_choice == 'dodge':
-            rr, rd = roll_d100(def_bp_dodge); react_rank = success_rank(rr, dodge_val)
+            rr, rd = roll_d100(def_bp_dodge, rng=self._rng); react_rank = success_rank(rr, dodge_val)
             rbs = f", {rd}" if rd else ""
             lines.append(f"{dname} 的反应【闪避={dodge_val}】:"); lines.append(f"  D100={rr}/{dodge_val}{rbs} {rank_text(react_rank)}")
             eff_atk = atk_rank
@@ -9567,7 +9601,7 @@ class FullBattleEngine(CombatEngine):
             winner_rank, winner_uid, loser_uid = eff_atk, atk_uid, def_uid
             loser_name, winner_name, winner_roll, is_counter = dname, aname, atk_result, False
         elif react_choice == 'counter':
-            rr, rd = roll_d100(def_bp_counter); react_rank = success_rank(rr, bmv)
+            rr, rd = roll_d100(def_bp_counter, rng=self._rng); react_rank = success_rank(rr, bmv)
             rbs = f", {rd}" if rd else ""
             lines.append(f"{dname} 的反应【反击:{bmn}={bmv}】:"); lines.append(f"  D100={rr}/{bmv}{rbs} {rank_text(react_rank)}")
             eff_atk, eff_react = atk_rank, react_rank
@@ -9599,18 +9633,18 @@ class FullBattleEngine(CombatEngine):
                     # ---- Attacker hits defender ----
                     amx = max_damage(dmg_dice); adv = 0; adetail = ""
                     if eff_atk == 2:
-                        r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice); adv = max(r1, r2); adetail = f"优势({dmg_dice}={r1},{r2})→{adv}"
+                        r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng); adv = max(r1, r2); adetail = f"优势({dmg_dice}={r1},{r2})→{adv}"
                     elif eff_atk == 3:
-                        if pen: extra = roll_dice(dmg_dice); adv = amx + extra; adetail = f"贯穿!满值{amx}+{dmg_dice}={extra}={adv}"
+                        if pen: extra = roll_dice(dmg_dice, rng=self._rng); adv = amx + extra; adetail = f"贯穿!满值{amx}+{dmg_dice}={extra}={adv}"
                         else: adv = amx; adetail = f"{dmg_dice}满值={amx}"
                     elif eff_atk == 4:
                         if atk_result == 1: adv = amx * 2; adetail = f"大成功!满值{amx}×2={adv}"
                         elif pen: adv = amx * 2; adetail = f"贯穿!满值{amx}×2={adv}"
-                        else: extra = roll_dice(dmg_dice); adv = amx + extra; adetail = f"{dmg_dice}满值{amx}+{extra}={adv}"
+                        else: extra = roll_dice(dmg_dice, rng=self._rng); adv = amx + extra; adetail = f"{dmg_dice}满值{amx}+{extra}={adv}"
                     else:
-                        if dmg_adv: r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice); adv = max(r1, r2); adetail = f"优势({dmg_dice}={r1},{r2})→{adv}"
-                        elif dmg_dis: r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice); adv = min(r1, r2); adetail = f"劣势({dmg_dice}={r1},{r2})→{adv}"
-                        else: adv, adetail = roll_dice_detailed(dmg_dice)
+                        if dmg_adv: r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng); adv = max(r1, r2); adetail = f"优势({dmg_dice}={r1},{r2})→{adv}"
+                        elif dmg_dis: r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng); adv = min(r1, r2); adetail = f"劣势({dmg_dice}={r1},{r2})→{adv}"
+                        else: adv, adetail = roll_dice_detailed(dmg_dice, rng=self._rng)
                     # AUX 1,3,19: apply damage multipliers before shield
                     adv = int(adv * self._get_buff_dmg_mult(atk_uid, def_uid) * self._get_buff_dmg_dice_mult(atk_uid))
                     adv += self._get_buff_dmg_flat(def_uid); adv = max(0, adv)  # AUX code 2: before shield
@@ -9631,14 +9665,14 @@ class FullBattleEngine(CombatEngine):
                         cleth = dchar.get_attr("致死骰",1) or 0
                         dmx = max_damage(cdmg); ddmg = 0; ddetail = ""
                         if eff_react == 2:
-                            r1, r2 = roll_dice(cdmg), roll_dice(cdmg); ddmg = max(r1, r2); ddetail = f"优势({cdmg}={r1},{r2})→{ddmg}"
+                            r1, r2 = roll_dice(cdmg, rng=self._rng), roll_dice(cdmg, rng=self._rng); ddmg = max(r1, r2); ddetail = f"优势({cdmg}={r1},{r2})→{ddmg}"
                         elif eff_react == 3:
-                            if cpen: extra = roll_dice(cdmg); ddmg = dmx + extra; ddetail = f"贯穿!满值{dmx}+{cdmg}={extra}={ddmg}"
+                            if cpen: extra = roll_dice(cdmg, rng=self._rng); ddmg = dmx + extra; ddetail = f"贯穿!满值{dmx}+{cdmg}={extra}={ddmg}"
                             else: ddmg = dmx; ddetail = f"{cdmg}满值={dmx}"
                         elif eff_react == 4:
                             if rr == 1: ddmg = dmx * 2; ddetail = f"大成功!满值{dmx}×2={ddmg}"
                             elif cpen: ddmg = dmx * 2; ddetail = f"贯穿!满值{dmx}×2={ddmg}"
-                            else: extra = roll_dice(cdmg); ddmg = dmx + extra; ddetail = f"{cdmg}满值{dmx}+{extra}={ddmg}"
+                            else: extra = roll_dice(cdmg, rng=self._rng); ddmg = dmx + extra; ddetail = f"{cdmg}满值{dmx}+{extra}={ddmg}"
                         else:
                             ddmg, ddetail = self._normal_damage_roll(def_uid, cdmg)
                         # AUX 1,3,19: apply damage multipliers before shield
@@ -9669,7 +9703,7 @@ class FullBattleEngine(CombatEngine):
                     return (None, None, lines)
         else:  # react_choice == 'block'
             # ── 格挡反应 ──
-            rr, rd = roll_d100(def_bp_block); react_rank = success_rank(rr, block_val)
+            rr, rd = roll_d100(def_bp_block, rng=self._rng); react_rank = success_rank(rr, block_val)
             rbs = f", {rd}" if rd else ""
             lines.append(f"{dname} 的反应【格挡:{block_name}={block_val}】:")
             lines.append(f"  D100={rr}/{block_val}{rbs} {rank_text(react_rank)}")
@@ -9685,19 +9719,19 @@ class FullBattleEngine(CombatEngine):
                 # 按攻击方原始等级计算伤害
                 blk_mx = max_damage(dmg_dice); blk_dmg = 0; blk_detail = ""
                 if atk_rank == 2:
-                    r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice); blk_dmg = max(r1, r2)
+                    r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng); blk_dmg = max(r1, r2)
                     blk_detail = f"优势({dmg_dice}={r1},{r2})→{blk_dmg}"
                 elif atk_rank == 3:
-                    if pen: extra = roll_dice(dmg_dice); blk_dmg = blk_mx + extra; blk_detail = f"贯穿!满值{blk_mx}+{dmg_dice}={extra}={blk_dmg}"
+                    if pen: extra = roll_dice(dmg_dice, rng=self._rng); blk_dmg = blk_mx + extra; blk_detail = f"贯穿!满值{blk_mx}+{dmg_dice}={extra}={blk_dmg}"
                     else: blk_dmg = blk_mx; blk_detail = f"{dmg_dice}满值={blk_mx}"
                 elif atk_rank == 4:
                     if atk_result == 1: blk_dmg = blk_mx * 2; blk_detail = f"大成功!满值{blk_mx}×2={blk_dmg}"
                     elif pen: blk_dmg = blk_mx * 2; blk_detail = f"贯穿!满值{blk_mx}×2={blk_dmg}"
-                    else: extra = roll_dice(dmg_dice); blk_dmg = blk_mx + extra; blk_detail = f"{dmg_dice}满值{blk_mx}+{extra}={blk_dmg}"
+                    else: extra = roll_dice(dmg_dice, rng=self._rng); blk_dmg = blk_mx + extra; blk_detail = f"{dmg_dice}满值{blk_mx}+{extra}={blk_dmg}"
                 else:
-                    if dmg_adv: r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice); blk_dmg = max(r1, r2); blk_detail = f"优势({dmg_dice}={r1},{r2})→{blk_dmg}"
-                    elif dmg_dis: r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice); blk_dmg = min(r1, r2); blk_detail = f"劣势({dmg_dice}={r1},{r2})→{blk_dmg}"
-                    else: blk_dmg, blk_detail = roll_dice_detailed(dmg_dice)
+                    if dmg_adv: r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng); blk_dmg = max(r1, r2); blk_detail = f"优势({dmg_dice}={r1},{r2})→{blk_dmg}"
+                    elif dmg_dis: r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng); blk_dmg = min(r1, r2); blk_detail = f"劣势({dmg_dice}={r1},{r2})→{blk_dmg}"
+                    else: blk_dmg, blk_detail = roll_dice_detailed(dmg_dice, rng=self._rng)
                 blk_dmg = int(blk_dmg * self._get_buff_dmg_mult(atk_uid, def_uid) * self._get_buff_dmg_dice_mult(atk_uid))
                 blk_dmg += self._get_buff_dmg_flat(def_uid); blk_dmg = max(0, blk_dmg)  # AUX code 2: before shield
                 blk_dmg = self._apply_autochess_damage_mods(atk_uid, def_uid, blk_dmg)
@@ -9764,19 +9798,19 @@ class FullBattleEngine(CombatEngine):
             dmg_adv, dmg_dis = self._get_buff_dmg_dice_adv_dis(winner_uid)
         mx = max_damage(dmg_dice); dmg_val = 0; dmg_detail = ""
         if winner_rank == 2:
-            r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice); dmg_val = max(r1, r2)
+            r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng); dmg_val = max(r1, r2)
             dmg_detail = f"优势({dmg_dice}={r1},{r2})→{dmg_val}"
         elif winner_rank == 3:
-            if pen: extra = roll_dice(dmg_dice); dmg_val = mx + extra; dmg_detail = f"贯穿!满值{mx}+{dmg_dice}={extra}={dmg_val}"
+            if pen: extra = roll_dice(dmg_dice, rng=self._rng); dmg_val = mx + extra; dmg_detail = f"贯穿!满值{mx}+{dmg_dice}={extra}={dmg_val}"
             else: dmg_val = mx; dmg_detail = f"{dmg_dice}满值={mx}"
         elif winner_rank == 4:
             if winner_roll == 1: dmg_val = mx * 2; dmg_detail = f"大成功!满值{mx}×2={dmg_val}"
             elif pen: dmg_val = mx * 2; dmg_detail = f"贯穿!满值{mx}×2={dmg_val}"
-            else: extra = roll_dice(dmg_dice); dmg_val = mx + extra; dmg_detail = f"{dmg_dice}满值{mx}+{extra}={dmg_val}"
+            else: extra = roll_dice(dmg_dice, rng=self._rng); dmg_val = mx + extra; dmg_detail = f"{dmg_dice}满值{mx}+{extra}={dmg_val}"
         else:
-            if dmg_adv: r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice); dmg_val = max(r1, r2); dmg_detail = f"优势({dmg_dice}={r1},{r2})→{dmg_val}"
-            elif dmg_dis: r1, r2 = roll_dice(dmg_dice), roll_dice(dmg_dice); dmg_val = min(r1, r2); dmg_detail = f"劣势({dmg_dice}={r1},{r2})→{dmg_val}"
-            else: dmg_val, dmg_detail = roll_dice_detailed(dmg_dice)
+            if dmg_adv: r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng); dmg_val = max(r1, r2); dmg_detail = f"优势({dmg_dice}={r1},{r2})→{dmg_val}"
+            elif dmg_dis: r1, r2 = roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng); dmg_val = min(r1, r2); dmg_detail = f"劣势({dmg_dice}={r1},{r2})→{dmg_val}"
+            else: dmg_val, dmg_detail = roll_dice_detailed(dmg_dice, rng=self._rng)
 
         lines.append(f"  {winner_name} 胜利! {rank_text(winner_rank)}")
         # AUX 1,3,19: apply damage multipliers before shield
@@ -9800,11 +9834,11 @@ class FullBattleEngine(CombatEngine):
             # AUX 11/12: lethality die adv/dis
             leth_adv, leth_dis = self._get_buff_leth_adv_dis(winner_uid)
             if leth_adv:
-                lr = max(random.randint(1, leth_die), random.randint(1, leth_die))
+                lr = max(self._rng.randint(1, leth_die), self._rng.randint(1, leth_die))
             elif leth_dis:
-                lr = min(random.randint(1, leth_die), random.randint(1, leth_die))
+                lr = min(self._rng.randint(1, leth_die), self._rng.randint(1, leth_die))
             else:
-                lr = random.randint(1, leth_die)
+                lr = self._rng.randint(1, leth_die)
             if lr <= int(exp_dmg):
                 loser_char = self.get_char(loser_uid)
                 max_hp = loser_char.get_attr('体力上限', loser_char.get_attr('体力', 10))
@@ -9875,9 +9909,9 @@ class FullBattleEngine(CombatEngine):
             # 吸取量暂存 eff['_moon_drain']，随 PvP ReactionNeeded 的 effect 往返存活
             phase_index = eff.get('_blood_moon')
             moon_phases = self._y17_rules(caster_id)['moon_phases']
-            phase_name, phase_dice, phase_drain = moon_phases[phase_index - 1 if phase_index else random.randint(0, len(moon_phases) - 1)]
+            phase_name, phase_dice, phase_drain = moon_phases[phase_index - 1 if phase_index else self._rng.randint(0, len(moon_phases) - 1)]
             dmg_dice = phase_dice
-            eff['_moon_drain'] = (roll_dice('1d8') if phase_name == '亏凸月' else
+            eff['_moon_drain'] = (roll_dice('1d8', rng=self._rng) if phase_name == '亏凸月' else
                 5 if phase_name == '上弦月' else 0)
             if phase_name in ('满月', '盈凸月'):
                 ls = 1.0
@@ -9945,7 +9979,7 @@ class FullBattleEngine(CombatEngine):
         if is_friendly:
             # Friend-target damage — no reactions (same as base)
             fdmg_dice = eff.get('友方伤害骰', dmg_dice)
-            dmg_val, dmg_detail = roll_dice_detailed(fdmg_dice)
+            dmg_val, dmg_detail = roll_dice_detailed(fdmg_dice, rng=self._rng)
             eff_dmg, absorbed, _ = self._absorb_damage_with_shield(target_id, dmg_val)
             old_hp = self._hp_safe(target_id, 0)
             actual_lost = min(old_hp, eff_dmg)
@@ -9959,9 +9993,9 @@ class FullBattleEngine(CombatEngine):
             heal_dice = eff.get('友方延迟回复骰', '4d6')
             heal_rounds = eff.get('友方延迟回复回合', 3)
             if heal_formula == 'max_double':
-                heal_total = max(actual_lost * 2, roll_dice(heal_dice))
+                heal_total = max(actual_lost * 2, roll_dice(heal_dice, rng=self._rng))
             else:
-                heal_total = roll_dice(heal_dice)
+                heal_total = roll_dice(heal_dice, rng=self._rng)
             if heal_total > 0:
                 per_round = max(1, heal_total // heal_rounds)
                 effs = self._get_effects()
@@ -10047,7 +10081,7 @@ class FullBattleEngine(CombatEngine):
                 return (True, False, [])
             return (False, False, [])
 
-        if getattr(self, 'autochess_mode', False):
+        if getattr(self, 'autochess_mode', False) or self._combat_policy_for(target_id) != 'legacy':
             choice = self._choose_autochess_reaction(
                 caster_id, target_id, can_dodge, can_counter, can_block, atk_rank, dmg_dice
             )
@@ -10081,7 +10115,7 @@ class FullBattleEngine(CombatEngine):
                 return (True, False, [])
             return (False, False, [])
 
-        r = random.random() * total_w
+        r = self._rng.random() * total_w
         if r < ai_dw:
             return self._resolve_spell_dodge(caster_id, target_id, eff, spell,
                                               dmg_dice, dodge_val, atk_rank)
@@ -10123,7 +10157,7 @@ class FullBattleEngine(CombatEngine):
         lines = []
 
         def_bp = self._calc_spell_reaction_bp(target_id, eff, '闪避')
-        rr, rd = roll_d100(def_bp)
+        rr, rd = roll_d100(def_bp, rng=self._rng)
         react_rank = success_rank(rr, dodge_val)
         rbs = f", {rd}" if rd else ""
 
@@ -10154,7 +10188,7 @@ class FullBattleEngine(CombatEngine):
         lines = []
 
         def_bp = self._calc_spell_reaction_bp(target_id, eff, counter_skill)
-        rr, rd = roll_d100(def_bp)
+        rr, rd = roll_d100(def_bp, rng=self._rng)
         react_rank = success_rank(rr, counter_val)
         rbs = f", {rd}" if rd else ""
 
@@ -10173,12 +10207,12 @@ class FullBattleEngine(CombatEngine):
             mx = max_damage(cdmg)
             dmg_val = 0; dmg_detail = ""
             if rank == 2:
-                r1, r2 = roll_dice(cdmg), roll_dice(cdmg)
+                r1, r2 = roll_dice(cdmg, rng=self._rng), roll_dice(cdmg, rng=self._rng)
                 dmg_val = max(r1, r2)
                 dmg_detail = f"优势({cdmg}={r1},{r2})→{dmg_val}"
             elif rank == 3:
                 if cpen:
-                    extra = roll_dice(cdmg); dmg_val = mx + extra
+                    extra = roll_dice(cdmg, rng=self._rng); dmg_val = mx + extra
                     dmg_detail = f"贯穿!满值{mx}+{cdmg}={extra}={dmg_val}"
                 else:
                     dmg_val = mx; dmg_detail = f"{cdmg}满值={mx}"
@@ -10188,7 +10222,7 @@ class FullBattleEngine(CombatEngine):
                 elif cpen:
                     dmg_val = mx * 2; dmg_detail = f"贯穿!满值{mx}×2={dmg_val}"
                 else:
-                    extra = roll_dice(cdmg); dmg_val = mx + extra
+                    extra = roll_dice(cdmg, rng=self._rng); dmg_val = mx + extra
                     dmg_detail = f"{cdmg}满值{mx}+{extra}={dmg_val}"
             else:
                 dmg_val, dmg_detail = self._normal_damage_roll(target_id, cdmg)
@@ -10251,7 +10285,7 @@ class FullBattleEngine(CombatEngine):
         lines = []
 
         def_bp = self._calc_spell_reaction_bp(target_id, eff, block_skill)
-        rr, rd = roll_d100(def_bp)
+        rr, rd = roll_d100(def_bp, rng=self._rng)
         react_rank = success_rank(rr, block_val)
         rbs = f", {rd}" if rd else ""
 
@@ -10269,7 +10303,7 @@ class FullBattleEngine(CombatEngine):
             # 格挡成功：法术伤害由盾牌承受
             lines.append(f"  {dchar.name} 用盾牌完全格挡了法术！")
             # 计算法术伤害、护盾吸收、盾牌HP消耗
-            dmg_val = self._apply_autochess_damage_mods(caster_id, target_id, roll_dice(dmg_dice))
+            dmg_val = self._apply_autochess_damage_mods(caster_id, target_id, roll_dice(dmg_dice, rng=self._rng))
             blk_sr = self._absorb_damage_with_shield(target_id, dmg_val)
             blk_eff = blk_sr[0]
             if blk_sr[1] > 0: lines.append(f"  护盾吸收: {blk_sr[1]}点")
@@ -10407,8 +10441,8 @@ class FullBattleEngine(CombatEngine):
             return "No enemies"
         # Weapon-aware skill selection (for characters with weapon switching)
         bn, bv = self._get_attack_skill(uid, char)
-        if getattr(self, 'autochess_mode', False):
-            pt = self._consume_autochess_pending_target(uid, allow_ally=False, allow_enemy=True)
+        pt = self._consume_autochess_pending_target(uid, allow_ally=False, allow_enemy=True)
+        if getattr(self, 'autochess_mode', False) or pt:
             tid = next((e['userId'] for e in enemies if e['userId'] == pt), None) if pt else None
             if not tid:
                 profile = self._y14_attack_profile(uid)
@@ -10452,7 +10486,7 @@ class FullBattleEngine(CombatEngine):
                        if self._get_summon_quota(caster_id, n, tmpls.get(n) or {})[0] != 0]
             if not options:
                 return None
-            template_name = options[0] if len(options) == 1 else random.choice(options)
+            template_name = options[0] if len(options) == 1 else self._rng.choice(options)
             tmpl = tmpls.get(template_name)  # tmpl is now the resolved template (e.g. '朱雀') — no unique_per_caster!
             if not tmpl: return None
             # Track as summoned (unique_per_caster: once per battle — survives death)
@@ -10561,7 +10595,7 @@ class FullBattleEngine(CombatEngine):
             sum_init_rank = (success_rank(sum_init_roll, dex) if tmpl.get('clone_of_owner')
                              else shared_rank if shared_rank is not None else success_rank(sum_init_roll, dex))
         else:
-            sum_init_roll, _ = roll_d100("")
+            sum_init_roll, _ = roll_d100("", rng=self._rng)
             sum_init_rank = success_rank(sum_init_roll, dex)
         # ── Add to the live/repaired group found before reserving any map cell ──
         if existing_rep is not None:
@@ -10916,7 +10950,7 @@ class FullBattleEngine(CombatEngine):
                     summon_id, sk_label,
                     extra_tokens=[bp_suffix] if bp_suffix else None)
                 if extra_roll > sv: continue
-                dmg = roll_dice(dmg_dice)
+                dmg = roll_dice(dmg_dice, rng=self._rng)
                 eff_dmg, shield_abs, _ = self._absorb_damage_with_shield(tid, dmg)
                 eff_dmg = self._apply_shield_block(tid, eff_dmg)
                 total_dmg += eff_dmg
@@ -10942,7 +10976,7 @@ class FullBattleEngine(CombatEngine):
                     if omp >= on_whiff_mp:
                         oc.set_attr("魔力", omp - on_whiff_mp)
                         for enemy in enemies:
-                            aoe_dmg = roll_dice(on_whiff_aoe) // 2
+                            aoe_dmg = roll_dice(on_whiff_aoe, rng=self._rng) // 2
                             ehp = self._get_combat_hp(enemy["userId"]) or 10
                             self._set_combat_hp(enemy["userId"], max(0, ehp - aoe_dmg))
                         lines.append(f"  全部未命中！对区域内所有敌人造成 {on_whiff_aoe}//2 点范围伤害")
@@ -10954,7 +10988,7 @@ class FullBattleEngine(CombatEngine):
         block_hp = entry.get("shield_block_hp",0)
         if block_hp <= 0: return dmg
         rate = entry.get("shield_block_rate", 0.70)
-        if random.random() < rate:
+        if self._rng.random() < rate:
             absorbed = min(dmg, block_hp)
             self._set_summon_entry_fields(target_id, shield_block_hp=block_hp - absorbed)
             return dmg - absorbed
@@ -11029,7 +11063,7 @@ class FullBattleEngine(CombatEngine):
                         bonus_dice = self._get_buff_dmg_dice_bonus(src_uid)
                         if bonus_dice:
                             tick_dice = f"{tick_dice}+{bonus_dice}"
-                    dmg = roll_dice(tick_dice)
+                    dmg = roll_dice(tick_dice, rng=self._rng)
                     if dmg > 0:
                         # AUX 1,3,19: apply damage multipliers from zone source
                         if src_uid:
@@ -11255,7 +11289,7 @@ class FastBattleEngine(FullBattleEngine):
         )
         self._set_actions({uid: {"主动": self._calc_main_actions(uid), "附加": 3} for uid in all_chars})
         for uid in all_chars:
-            self.get_char(uid).set_attr('状态', season_status_roll(season_status, uid))
+            self.get_char(uid).set_attr('状态', season_status_roll(season_status, uid, rng=self._rng))
         # Auto-cast passives (with isolation guard)
         for uid in all_chars:
             if self._has_status(uid, '隔离'):
@@ -11330,7 +11364,7 @@ class FastBattleEngine(FullBattleEngine):
                         bonus_dice = self._get_buff_dmg_dice_bonus(src_uid)
                         if bonus_dice:
                             tick_dice = f"{tick_dice}+{bonus_dice}"
-                    dmg = roll_dice(tick_dice)
+                    dmg = roll_dice(tick_dice, rng=self._rng)
                     if dmg > 0:
                         # AUX 1,3,19: apply damage multipliers from zone source
                         if src_uid:
@@ -11444,7 +11478,7 @@ class FastBattleEngine(FullBattleEngine):
         eff_bp = _calc_net_bp(atk_buffs, bp_suffix, skill_name,
                               extra_tokens=[ap_atk_b] if ap_atk_b else None)
         crit_pct, crit_flat = self._get_buff_crit_adjustment(atk_uid)
-        atk_result, atk_bp_detail = roll_d100(eff_bp); atk_rank = success_rank(atk_result, eff_skill, crit_pct, crit_flat)
+        atk_result, atk_bp_detail = roll_d100(eff_bp, rng=self._rng); atk_rank = success_rank(atk_result, eff_skill, crit_pct, crit_flat)
         bp_str = f", {atk_bp_detail}" if atk_bp_detail else ""
         # 即使攻击失败也允许防御方反应——大失败闪避/格挡可能使攻方意外命中，
         # 成功反击也可能在攻方失败时命中造成伤害。
@@ -11474,7 +11508,8 @@ class FastBattleEngine(FullBattleEngine):
         # ── 击晕禁止所有反应 ──
         if not self._can_react(def_uid):
             return (def_uid, atk_uid, 0, f"击晕中，无法反应")
-        if getattr(self, 'autochess_mode', False):
+        if (getattr(self, 'autochess_mode', False)
+                or self._combat_policy_for(def_uid) != 'legacy'):
             react_choice = self._choose_autochess_reaction(
                 atk_uid, def_uid, True, True, can_block, atk_rank, dmg_dice
             ) or ('dodge' if dodge_val >= bmv else 'counter')
@@ -11487,7 +11522,7 @@ class FastBattleEngine(FullBattleEngine):
             bw = self._react_bw.get(def_uid, defender.get('react_block_w', 0)) if can_block else 0
             total_w = dw + cw + bw
             if total_w > 0:
-                r = random.random() * total_w
+                r = self._rng.random() * total_w
                 if r < dw: react_choice = 'dodge'
                 elif r < dw + cw: react_choice = 'counter'
                 else: react_choice = 'block'
@@ -11495,7 +11530,7 @@ class FastBattleEngine(FullBattleEngine):
                 react_choice = 'dodge' if dodge_val >= bmv else 'counter'
 
         if react_choice == 'dodge':
-            rr, rd_detail = roll_d100(def_bp_dodge); react_rank = success_rank(rr, dodge_val)
+            rr, rd_detail = roll_d100(def_bp_dodge, rng=self._rng); react_rank = success_rank(rr, dodge_val)
             eff_atk = atk_rank
             if react_rank > 0: eff_atk -= react_rank
             if react_rank == -2: eff_atk += (2 if eff_atk == -1 else 1)
@@ -11507,7 +11542,7 @@ class FastBattleEngine(FullBattleEngine):
             winner_rank, winner_uid, loser_uid = eff_atk, atk_uid, def_uid
             is_counter = False
         elif react_choice == 'counter':
-            rr, rd_detail = roll_d100(def_bp_counter); react_rank = success_rank(rr, bmv)
+            rr, rd_detail = roll_d100(def_bp_counter, rng=self._rng); react_rank = success_rank(rr, bmv)
             eff_atk, eff_react = atk_rank, react_rank
             if react_rank == -2: eff_atk += (2 if eff_atk == -1 else 1)
             if eff_atk == -2: eff_react = min(4, eff_react + 1)
@@ -11523,7 +11558,7 @@ class FastBattleEngine(FullBattleEngine):
 
         else:  # react_choice == 'block'
             # ── 格挡反应 (训练引擎) ──
-            rr, rd_detail = roll_d100(def_bp_block); react_rank = success_rank(rr, block_val)
+            rr, rd_detail = roll_d100(def_bp_block, rng=self._rng); react_rank = success_rank(rr, block_val)
             eff_atk = atk_rank
             if react_rank > 0: eff_atk -= react_rank
             if react_rank == -2: eff_atk += (2 if eff_atk == -1 else 1)
@@ -11532,10 +11567,10 @@ class FastBattleEngine(FullBattleEngine):
                 self._y17_weapon_used(atk_uid, blocked=True)
                 # 格挡成功：盾牌承受伤害，不触发致死
                 blk_mx = max_damage(dmg_dice)
-                if atk_rank == 2: blk_dmg = max(roll_dice(dmg_dice), roll_dice(dmg_dice))
-                elif atk_rank == 3: blk_dmg = blk_mx + roll_dice(dmg_dice) if pen else blk_mx
-                elif atk_rank == 4: blk_dmg = blk_mx * 2 if (atk_result == 1 or pen) else blk_mx + roll_dice(dmg_dice)
-                else: blk_dmg = roll_dice(dmg_dice)
+                if atk_rank == 2: blk_dmg = max(roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng))
+                elif atk_rank == 3: blk_dmg = blk_mx + roll_dice(dmg_dice, rng=self._rng) if pen else blk_mx
+                elif atk_rank == 4: blk_dmg = blk_mx * 2 if (atk_result == 1 or pen) else blk_mx + roll_dice(dmg_dice, rng=self._rng)
+                else: blk_dmg = roll_dice(dmg_dice, rng=self._rng)
                 blk_dmg = int(blk_dmg * self._get_buff_dmg_mult(atk_uid, def_uid) * self._get_buff_dmg_dice_mult(atk_uid))
                 blk_dmg += self._get_buff_dmg_flat(def_uid); blk_dmg = max(0, blk_dmg)  # AUX code 2: before shield
                 blk_dmg = self._apply_autochess_damage_mods(atk_uid, def_uid, blk_dmg)
@@ -11578,18 +11613,18 @@ class FastBattleEngine(FullBattleEngine):
         # AUX 13/14: damage dice adv/dis from buffs
         buf_dmg_adv, buf_dmg_dis = self._get_buff_dmg_dice_adv_dis(winner_uid)
         if winner_rank == 2:
-            dmg_val = max(roll_dice(dmg_dice), roll_dice(dmg_dice))
+            dmg_val = max(roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng))
         elif winner_rank == 3:
-            dmg_val = mx + roll_dice(dmg_dice) if pen else mx
+            dmg_val = mx + roll_dice(dmg_dice, rng=self._rng) if pen else mx
         elif winner_rank == 4:
-            dmg_val = mx * 2 if (winner_roll == 1 or pen) else mx + roll_dice(dmg_dice)
+            dmg_val = mx * 2 if (winner_roll == 1 or pen) else mx + roll_dice(dmg_dice, rng=self._rng)
         else:
             if buf_dmg_adv:
-                dmg_val = max(roll_dice(dmg_dice), roll_dice(dmg_dice))
+                dmg_val = max(roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng))
             elif buf_dmg_dis:
-                dmg_val = min(roll_dice(dmg_dice), roll_dice(dmg_dice))
+                dmg_val = min(roll_dice(dmg_dice, rng=self._rng), roll_dice(dmg_dice, rng=self._rng))
             else:
-                dmg_val = roll_dice(dmg_dice)
+                dmg_val = roll_dice(dmg_dice, rng=self._rng)
 
         # AUX 1,3,19: apply damage multipliers before shield
         dmg_val = int(dmg_val * self._get_buff_dmg_mult(winner_uid, loser_uid) * self._get_buff_dmg_dice_mult(winner_uid))
@@ -11609,11 +11644,11 @@ class FastBattleEngine(FullBattleEngine):
             leth_die_size = max(2, cur_hp * 2)
             leth_adv, leth_dis = self._get_buff_leth_adv_dis(winner_uid)
             if leth_adv:
-                lr = max(random.randint(1, leth_die_size), random.randint(1, leth_die_size))
+                lr = max(self._rng.randint(1, leth_die_size), self._rng.randint(1, leth_die_size))
             elif leth_dis:
-                lr = min(random.randint(1, leth_die_size), random.randint(1, leth_die_size))
+                lr = min(self._rng.randint(1, leth_die_size), self._rng.randint(1, leth_die_size))
             else:
-                lr = random.randint(1, leth_die_size)
+                lr = self._rng.randint(1, leth_die_size)
             if lr <= int(exp_dmg):
                 loser_char = self.get_char(loser_uid)
                 max_hp = loser_char.get_attr('体力上限', loser_char.get_attr('体力', 10))
@@ -11677,7 +11712,7 @@ class FastBattleEngine(FullBattleEngine):
         bn, bv = char.get_best_melee(); bv = self._apply_buff_skill_mod(uid, bv, bn)
         # 奖惩骰参与普通攻击命中判定（原先只掷裸随机数）
         atk_bp = _calc_net_bp(self._get_active_buffs(uid), '', bn)
-        hit_roll, _ = roll_d100(atk_bp)
+        hit_roll, _ = roll_d100(atk_bp, rng=self._rng)
         if success_rank(hit_roll, bv) <= 0:
             return ""
         dd = self._get_damage_dice(uid, bn); p = char.get_attr("伤害贯穿",1); l = char.get_attr("致死骰",1) or 0
@@ -11685,7 +11720,7 @@ class FastBattleEngine(FullBattleEngine):
         bonus_dice = self._get_buff_dmg_dice_bonus(uid)
         if bonus_dice:
             dd = f"{dd}+{bonus_dice}" if dd else bonus_dice
-        dmg_val = roll_dice(dd)
+        dmg_val = roll_dice(dd, rng=self._rng)
         # AUX 1,3,19: apply damage multipliers before shield
         dmg_val = int(dmg_val * self._get_buff_dmg_mult(uid, tid) * self._get_buff_dmg_dice_mult(uid))
         dmg_val += self._get_buff_dmg_flat(tid); dmg_val = max(0, dmg_val)  # AUX code 2: before shields
@@ -11705,11 +11740,11 @@ class FastBattleEngine(FullBattleEngine):
             leth_die_size = max(2, cur_hp * 2)
             leth_adv, leth_dis = self._get_buff_leth_adv_dis(uid)
             if leth_adv:
-                lr = max(random.randint(1, leth_die_size), random.randint(1, leth_die_size))
+                lr = max(self._rng.randint(1, leth_die_size), self._rng.randint(1, leth_die_size))
             elif leth_dis:
-                lr = min(random.randint(1, leth_die_size), random.randint(1, leth_die_size))
+                lr = min(self._rng.randint(1, leth_die_size), self._rng.randint(1, leth_die_size))
             else:
-                lr = random.randint(1, leth_die_size)
+                lr = self._rng.randint(1, leth_die_size)
             if lr <= int(exp_dmg): cur_hp = 0
             else: cur_hp = cur_hp - eff_dmg  # raw (may be negative → overflow)
         else: cur_hp = cur_hp - eff_dmg  # raw (may be negative → overflow)

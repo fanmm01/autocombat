@@ -79,14 +79,18 @@ export async function fetchAutoChessStoryDetail(
   return res.story;
 }
 
-export function ensureSession(name?: string): Promise<{ id: string; name: string; session_token?: string }> {
+export function ensureSession(
+  name?: string,
+): Promise<{ id: string; name: string; session_token?: string }> {
   return apiRequest('/session', {
     method: 'POST',
     data: { name: (name || getSavedPlayerName()).slice(0, 20) },
   });
 }
 
-export function fetchAutoChessCatalog(ruleset: AutoChessRuleset = 'standard'): Promise<AutoChessCatalog> {
+export function fetchAutoChessCatalog(
+  ruleset: AutoChessRuleset = 'standard',
+): Promise<AutoChessCatalog> {
   const path = ruleset === 'half_hs' ? '/autochess/catalog?ruleset=half_hs' : '/autochess/catalog';
   return apiRequest<AutoChessCatalog>(path, { method: 'GET' });
 }
@@ -112,7 +116,10 @@ export function loginAccount(params: {
 
 export async function logoutAccount(): Promise<{ ok: boolean }> {
   try {
-    return await apiRequest<{ ok: boolean }>('/autochess/auth/logout', { method: 'POST', data: {} });
+    return await apiRequest<{ ok: boolean }>('/autochess/auth/logout', {
+      method: 'POST',
+      data: {},
+    });
   } finally {
     setAuthToken('');
   }
@@ -122,14 +129,14 @@ function getWeChatLoginCode(): Promise<string> {
   return new Promise((resolve, reject) => {
     wx.login({
       timeout: 8000,
-      success: res => {
+      success: (res) => {
         if (res.code) {
           resolve(res.code);
         } else {
           reject(new Error(res.errMsg || '获取微信登录凭证失败'));
         }
       },
-      fail: err => reject(new Error(err?.errMsg || '调用 wx.login 失败')),
+      fail: (err) => reject(new Error(err?.errMsg || '调用 wx.login 失败')),
     });
   });
 }
@@ -175,11 +182,21 @@ export async function bindWeChatAccount(params: {
 }
 
 export async function listAutoChessMatches(playerName?: string): Promise<AutoChessMatchSummary[]> {
-  const res = await withSession(
-    () => apiRequest<{ matches: AutoChessMatchSummary[] }>('/autochess/matches', { method: 'GET' }),
-    playerName,
-  );
-  return res.matches;
+  const rows: AutoChessMatchSummary[] = [];
+  let cursor: string | null | undefined;
+  do {
+    const page = await withSession(
+      () =>
+        apiRequest<{ matches: AutoChessMatchSummary[]; next_cursor?: string | null }>(
+          `/autochess/matches?limit=100${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,
+          { method: 'GET' },
+        ),
+      playerName,
+    );
+    rows.push(...page.matches);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return rows;
 }
 
 export async function createAutoChessMatch(params: {
@@ -189,7 +206,11 @@ export async function createAutoChessMatch(params: {
   player_name: string;
 }): Promise<AutoChessMatchState> {
   const res = await withSession(
-    () => apiRequest<{ match: AutoChessMatchState }>('/autochess/matches', { method: 'POST', data: params }),
+    () =>
+      apiRequest<{ match: AutoChessMatchState }>('/autochess/matches', {
+        method: 'POST',
+        data: params,
+      }),
     params.player_name,
   );
   return res.match;
@@ -202,17 +223,17 @@ export async function getAutoChessMatch(
 ): Promise<AutoChessMatchState> {
   const query = spectateCid ? `?spectate=${encodeURIComponent(spectateCid)}` : '';
   const res = await withSession(
-    () => apiRequest<{ match: AutoChessMatchState }>(`/autochess/matches/${id}${query}`, { method: 'GET' }),
+    () =>
+      apiRequest<{ match: AutoChessMatchState }>(`/autochess/matches/${id}${query}`, {
+        method: 'GET',
+      }),
     playerName,
   );
   return res.match;
 }
 
 export async function deleteAutoChessMatch(id: string, playerName?: string): Promise<void> {
-  await withSession(
-    () => apiRequest(`/autochess/matches/${id}`, { method: 'DELETE' }),
-    playerName,
-  );
+  await withSession(() => apiRequest(`/autochess/matches/${id}`, { method: 'DELETE' }), playerName);
 }
 
 export async function sendAutoChessAction(
@@ -258,15 +279,31 @@ export function createRankedMatch(params: {
   return apiRequest('/autochess/ranked/matches', { method: 'POST', data: params });
 }
 
-export function fetchRankedLeaderboard(tier = 'all', limit = 100, ruleset: AutoChessRuleset = 'standard'): Promise<AutoChessLeaderboardResponse> {
-  return apiRequest(`/autochess/ranked/leaderboard?tier=${encodeURIComponent(tier)}&limit=${limit}&ruleset=${ruleset}`, {
-    method: 'GET',
-  });
+export function fetchRankedLeaderboard(
+  tier = 'all',
+  limit = 100,
+  ruleset: AutoChessRuleset = 'standard',
+): Promise<AutoChessLeaderboardResponse> {
+  return apiRequest(
+    `/autochess/ranked/leaderboard?tier=${encodeURIComponent(tier)}&limit=${limit}&ruleset=${ruleset}`,
+    {
+      method: 'GET',
+    },
+  );
 }
 
 export async function listRooms(): Promise<AutoChessRoomSummary[]> {
-  const res = await apiRequest<{ rooms: AutoChessRoomSummary[] }>('/autochess/rooms', { method: 'GET' });
-  return res.rooms;
+  const rows: AutoChessRoomSummary[] = [];
+  let cursor: string | null | undefined;
+  do {
+    const page = await apiRequest<{ rooms: AutoChessRoomSummary[]; next_cursor?: string | null }>(
+      `/autochess/rooms?limit=100${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`,
+      { method: 'GET' },
+    );
+    rows.push(...page.rooms);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return rows;
 }
 
 export async function createRoom(params: {
@@ -276,7 +313,10 @@ export async function createRoom(params: {
   fill_bots: boolean;
   prep_duration: number;
 }): Promise<AutoChessRoomState> {
-  const res = await apiRequest<{ room: AutoChessRoomState }>('/autochess/rooms', { method: 'POST', data: params });
+  const res = await apiRequest<{ room: AutoChessRoomState }>('/autochess/rooms', {
+    method: 'POST',
+    data: params,
+  });
   return res.room;
 }
 
@@ -288,7 +328,10 @@ export async function joinRoom(code: string): Promise<AutoChessRoomState> {
   return res.room;
 }
 
-export async function getRoom(code: string, spectateCid?: string | null): Promise<AutoChessRoomState> {
+export async function getRoom(
+  code: string,
+  spectateCid?: string | null,
+): Promise<AutoChessRoomState> {
   const qs = spectateCid ? `?spectate=${encodeURIComponent(spectateCid)}` : '';
   const res = await apiRequest<{ room: AutoChessRoomState }>(
     `/autochess/rooms/${encodeURIComponent(code.trim().toUpperCase())}${qs}`,
@@ -301,7 +344,12 @@ export function controlRoom(
   code: string,
   op: 'ready' | 'config' | 'leave' | 'start',
   payload: Record<string, unknown> = {},
-): Promise<{ ok: boolean; message?: string; disbanded?: boolean; room: AutoChessRoomState | null }> {
+): Promise<{
+  ok: boolean;
+  message?: string;
+  disbanded?: boolean;
+  room: AutoChessRoomState | null;
+}> {
   return apiRequest(`/autochess/rooms/${encodeURIComponent(code.trim().toUpperCase())}/control`, {
     method: 'POST',
     data: { op, ...payload },

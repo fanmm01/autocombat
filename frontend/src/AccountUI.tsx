@@ -512,7 +512,7 @@ export function PermissionGatePanel({
               </strong>
             </div>
             <p className="muted">
-              当前账号缺少「{permissionLabel}」权限，无法在此编辑。仅有主管理员（fanmm01）可增删管理员并分配权限。
+              当前账号缺少「{permissionLabel}」权限，无法在此编辑。仅有主管理员可增删管理员并分配权限。
             </p>
             <div className="expansion-toolbar">
               <button
@@ -812,7 +812,7 @@ export function AdminManagementPanel({ onError }: { onError: (message: string) =
         <div>
           <h2>管理员管理</h2>
           <p className="muted">
-            仅主管理员（fanmm01）可增删管理员并分配权限；支持按模块精细授权。
+            仅主管理员可增删管理员并分配权限；支持按模块精细授权。
           </p>
         </div>
         <button type="button" className="button subtle" disabled={loading || busy} onClick={() => void load()}>

@@ -10,7 +10,9 @@
     "test:browser": "node ../scripts/test_frontend.cjs --browser",
     "build:app": "tsc --noEmit && vite build",
     "test:story": "vitest run --config vitest.story.config.ts",
-    "test:story:coverage": "vitest run --config vitest.story.config.ts --coverage"
+    "test:story:coverage": "vitest run --config vitest.story.config.ts --coverage",
+    "format:check": "prettier --check src/story/StoryProvider.tsx src/autochess/api.ts ../scripts/build_frontends.cjs ../minigame/src/net/autochessApi.ts",
+    "format:write": "prettier --write src/story/StoryProvider.tsx src/autochess/api.ts ../scripts/build_frontends.cjs ../minigame/src/net/autochessApi.ts"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -29,6 +31,7 @@
     "@types/react-dom": "^19.2.0",
     "@vitest/coverage-v8": "^5.1.0",
     "playwright": "^1.65.1",
+    "prettier": "^3.10.1",
     "typescript": "^5.9.3",
     "vite": "^7.2.2",
     "vitest": "^5.1.0"

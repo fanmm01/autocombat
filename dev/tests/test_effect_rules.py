@@ -227,7 +227,7 @@ class IgnoreGlobalTests(unittest.TestCase):
         calls = []
         orig = be.roll_d100
         try:
-            def fake(bp=''):
+            def fake(bp='', **_rng_context):
                 calls.append(bp)
                 return orig('')
             be.roll_d100 = fake

@@ -504,8 +504,9 @@ class ManagementTests(unittest.TestCase):
         self.assertIs(namespace['SUMMON_TEMPLATES'], characters_data.SUMMON_TEMPLATES)
 
     def tournament(self, fmt='1v1', season=None):
+        size = int(fmt[0])
         payload = {'format': fmt, 'seed': 12,
-                   'teams': [['Y1'], ['Y2'], ['Y3'], ['Y4']]}
+                   'teams': [[f'Y{i+j}' for j in range(size)] for i in range(1, 4*size+1, size)]}
         if season is not None:
             payload['season'] = season
         response = self.client.post('/api/ui/tournaments', json=payload)
@@ -629,32 +630,17 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(response.get_json()['logs'], [])
         other = self.tournament('2v2')
         self.assertEqual(self.client.get(f'/api/ui/tournaments/{other["id"]}/replays/{replay_id}').status_code, 404)
-        with patch.dict(self.c, session_id=lambda: 'participant'):
-            shared = self.client.get('/api/ui/tournaments').get_json()['tournaments']
-            self.assertIn(t['id'], [item['id'] for item in shared])
-            fetched = self.client.get(f'/api/ui/tournaments/{t["id"]}')
-            self.assertEqual(fetched.status_code, 200)
-            self.assertNotIn('owner', fetched.get_json())
-            self.assertEqual(self.client.get(f'/api/ui/tournaments/{t["id"]}/replays/{replay_id}').status_code, 200)
-            with patch('ui_tournaments.threading.Thread') as thread:
-                advanced = self.client.post(f'/api/ui/tournaments/{t["id"]}/advance', json=dict(
-                    op='game', series='SF1', revision=t['revision'], request_id='participant-game'))
-                self.assertEqual(advanced.status_code, 200, advanced.get_data(as_text=True))
-                thread.assert_called_once()
-            self.assertIn('participant:participant-game', self.store.get('tournament', t['id'])['requests'])
-            self.assertEqual(self.client.get('/api/ui/tournaments').status_code, 200)
-        with patch.dict(self.c, session_id=lambda: 'someone-else'):
-            with patch('ui_tournaments.threading.Thread') as thread:
-                conflicting = self.client.post(f'/api/ui/tournaments/{t["id"]}/advance', json=dict(
-                    op='game', series='SF1', revision=self.store.get('tournament', t['id'])['revision'], request_id='second-game'))
-                self.assertEqual(conflicting.status_code, 409)
-                thread.assert_not_called()
-            with patch('ui_tournaments.threading.Thread') as thread:
-                speed_change = self.client.post(f'/api/ui/tournaments/{t["id"]}/advance', json=dict(
-                    op='speed', speed=2, request_id='participant-speed'))
-                self.assertEqual(speed_change.status_code, 200, speed_change.get_data(as_text=True))
-                thread.assert_not_called()
-            self.assertIn('someone-else:participant-speed', self.store.get('tournament', t['id'])['requests'])
+        original_revision = self.store.get('tournament', t['id'])['revision']
+        for outsider in ('participant', 'someone-else'):
+            with patch.dict(self.c, session_id=lambda: outsider):
+                self.assertEqual(self.client.get(f'/api/ui/tournaments/{t["id"]}').status_code, 200)
+                for operation in ('game', 'speed', 'pause', 'resume'):
+                    with patch('ui_tournaments.threading.Thread') as thread:
+                        response = self.client.post(f'/api/ui/tournaments/{t["id"]}/advance', json=dict(
+                            op=operation, series='SF1', speed=2, revision=original_revision, request_id=operation))
+                        self.assertEqual(response.status_code, 404)
+                        thread.assert_not_called()
+        self.assertEqual(self.store.get('tournament', t['id'])['revision'], original_revision)
         self.tournaments.commit(t, match, 'SF1', dict(winner='Y', rounds=1,
             _round_replay=[line], _battle_logs=['D100 attack result']), False)
         self.tournaments.save(t)

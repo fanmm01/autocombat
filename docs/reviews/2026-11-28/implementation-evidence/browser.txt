@@ -1,0 +1,20 @@
+{
+  "checks": [
+    "launcher and individual tournament character links",
+    "delayed previews, pointer transfer, no nested glossary, definition panel and history",
+    "definition footer targets canonical terms, selected sections and expanded local entries; back and reload restore context",
+    "team selection remains intact and independent info opens details",
+    "complete glossary entries, category anchors, case-insensitive specialist search, empty state and responsive help",
+    "help routes, simplified settings and cancel/accept browser back with unsaved settings",
+    "undo/redo buttons and Ctrl/Command shortcuts; Ctrl+S save and admin management",
+    "local term links update on resize, collapse and distance; self references never link",
+    "background room restoration and legacy invitation routing"
+  ],
+  "layoutCases": 40,
+  "errors": []
+}
+Simulation browser: fresh-session allowlist, stale job, failed startup, polling retry and worker failure passed
+Story browser: chapters, five figures, choice unlock, encounter, battle and save/load passed
+Story editor browser: workspace, graph-to-source, save, new file, publication and isolated preview passed
+Story continuation browser: real two-wave AI battle, continuation prompt and chapter-three state transfer passed
+Story responsive browser: portrait editor, graph file navigation, manual advance, autoplay controls, landscape, settings and fullscreen choice passed

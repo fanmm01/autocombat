@@ -1,7 +1,7 @@
-"""Spatial & tactical AI module for Auto-Chess mode (autochess_mode=True).
+"""Spatial/tactical candidates for Auto-Chess and opt-in classic v2 policies.
 
-Classic mode (autochess_mode=False) never enters this module and preserves
-classic Q-table / legacy rule AI behavior verbatim.
+Classic legacy controllers keep their Q-table/rule path (Y18/Y19 retain their
+existing dedicated tactics). Structured v2 policies can share these candidates.
 
 NOTE: Kept compatible with scripts/merge_backend.py (top-level unaliased
 imports from grid_nav, arena_presets, battle_engine only).
@@ -37,6 +37,12 @@ DEFAULT_TACTICS_WEIGHTS = {
     'threat_penalty': 16.0,
     'escort_bonus': 9.0,
     'move_threshold': 4.0,
+    # v2-only target valuation. Legacy keeps the old score path unchanged.
+    'threat_weight': 0.35,
+    'lethal_bonus': 60.0,
+    'support_kill_bonus': 18.0,
+    'cc_threat_weight': 8.0,
+    'heal_threat_weight': 0.4,
 }
 
 STANCE_WEIGHTS = {
@@ -106,14 +112,16 @@ def _spell_effects(spell):
     return spell.get('effects') or []
 
 
-def _spell_mp_cost(spell):
+def _spell_mp_cost(spell, *, maximum=False):
     raw = spell.get('消耗MP', spell.get('消耗mp', spell.get('MP消耗', 0)))
     if isinstance(raw, (int, float)):
         return max(0, int(raw))
     try:
         return max(0, int(str(raw).strip()))
     except (TypeError, ValueError):
-        return 0
+        from battle_engine import max_damage
+        estimate = max_damage(str(raw)) if maximum else avg_damage(str(raw))
+        return max(0, int(estimate or 0))
 
 
 def classify_role(char, spells=None):
@@ -371,9 +379,9 @@ def _can_cast_spell(engine, uid, spell, my_acts, failed):
         return None
     if engine._get_cooldown(uid, sn) > 0:
         return None
-    if engine._is_y14(uid) and engine._y14_preflight(uid, spell):
+    if engine._ai_spell_preflight(uid, spell):
         return None
-    if engine._season_preflight(uid, spell) or engine._revive_preflight(uid, spell):
+    if engine._is_y16(uid) and engine._y16_preflight(uid, spell, check_cost=True):
         return None
 
     char = engine.get_char(uid)
@@ -392,7 +400,10 @@ def _can_cast_spell(engine, uid, spell, my_acts, failed):
             return None
 
     mp = char.get_attr('魔力', 0) or 0
-    if mp < _spell_mp_cost(spell):
+    bound = _spell_mp_cost(spell, maximum=True)
+    if bound > 0:
+        bound = max(1, int(bound * engine._get_buff_mp_cost_pct(uid)) + engine._get_buff_mp_cost_flat(uid))
+    if mp < bound:
         return None
 
     cost_ct = spell.get('cost_counter_type', '')
@@ -618,24 +629,116 @@ def plan_best_move(engine, uid, role=None, stance=None, weights=None, desired_ra
     return best_coord, best_gain, best_reason
 
 
+def _enemy_threat(engine, uid, weights):
+    """Per-round expected output of a target, used as removable threat."""
+    base = engine._resolve_uid(uid)
+    cache = getattr(engine, '_ai_threat_cache', None)
+    if cache is None:
+        cache = {}
+        engine._ai_threat_cache = cache
+    if base in cache:
+        return cache[base]
+    char = engine.get_char(base)
+    if not char:
+        cache[base] = 0.0
+        return 0.0
+    name, skill = engine._get_attack_skill(base, char)
+    skill = engine._apply_buff_skill_mod(base, skill, name)
+    damage = (avg_damage(engine._get_damage_dice(base, name)) or 0.0) * engine._get_buff_dmg_dice_mult(
+        base
+    )
+    damage += sum(
+        avg_damage(e.get('auxVal', '0')) or 0.0
+        for e in engine._get_active_buffs(base)
+        if e.get('auxType') == '伤害骰加值'
+    )
+    threat = max(0.0, damage) * min(1.0, max(0.0, float(skill or 0)) / 100.0)
+    heal_weight = weights.get(
+        'heal_threat_weight', DEFAULT_TACTICS_WEIGHTS['heal_threat_weight']
+    )
+    control_weight = weights.get('cc_threat_weight', DEFAULT_TACTICS_WEIGHTS['cc_threat_weight'])
+    has_control = False
+    for spell in char.spells or engine.load_spells(base) or []:
+        for effect in _spell_effects(spell):
+            if effect.get('type') in (2, 3, 18, 19) or effect.get('回复hp'):
+                healing = effect.get('回复hp') or effect.get('回复HP') or '0'
+                threat += heal_weight * float(avg_damage(healing) or 0.0)
+            elif effect.get('type') == 11 or (
+                effect.get('type') == 4 and str(effect.get('客体')) in ('5', '124')
+            ):
+                has_control = True
+    if has_control:
+        threat += control_weight
+    threat = max(0.0, threat)
+    cache[base] = threat
+    return threat
+
+
 def _enemy_target_score(engine, atk_uid, enemy_entry, expected_dmg, hit_prob, weights):
     eid = enemy_entry['userId']
     hp = max(1, engine._get_combat_hp(eid) or 10)
     echar = engine.get_char(eid)
     max_hp = max(1, (echar.get_attr('体力上限', hp) if echar else hp) or hp)
     hp_ratio = hp / max_hp
-    score = expected_dmg * hit_prob * weights['dmg_weight']
-    if expected_dmg >= hp * 0.95:
+    legacy = engine._combat_policy_for(atk_uid) == 'legacy'
+    if legacy:
+        effective = expected_dmg
+        score = expected_dmg * hit_prob * weights['dmg_weight']
+    else:
+        expected_dmg = max(0.0, expected_dmg * engine._get_buff_dmg_mult(atk_uid, eid)
+                           * engine._get_buff_dmg_dice_mult(atk_uid) + engine._get_buff_dmg_flat(eid))
+        expected_dmg = engine._apply_autochess_damage_mods(atk_uid, eid, expected_dmg)
+        shields = sum(e.get('value', 0) for e in engine._get_effects()
+                      if e.get('type') == 'shield' and e.get('remainingRounds', 0) != 0
+                      and engine._resolve_uid(e.get('targetUserId', '')) == engine._resolve_uid(eid))
+        effective = max(0.0, expected_dmg - shields)
+        # Shield damage still has value, but is not a lethal hit.
+        score = (min(effective, hp) + min(expected_dmg, shields) * 0.35) * hit_prob * weights['dmg_weight']
+    e_role = classify_role(echar, getattr(echar, 'spells', None) if echar else None)
+    if effective >= hp * 0.95:
         score += weights['kill_bonus'] * hit_prob
+    if not legacy:
+        threat = _enemy_threat(engine, eid, weights)
+        removed = threat
+        if effective < hp:
+            removed *= min(1.0, effective / hp)
+        score += min(30.0, weights['threat_weight'] * hit_prob * removed)
+        if effective >= hp:
+            # Lethal rewards must be discounted by hit probability, otherwise a
+            # low-accuracy attack could outscore a reliable non-lethal hit.
+            score += hit_prob * weights['lethal_bonus']
+            if not enemy_entry.get('isSummon') and e_role in ('ranged', 'support'):
+                score += hit_prob * weights['support_kill_bonus']
     score += (1.0 - hp_ratio) * weights['low_hp_focus']
     if enemy_entry.get('isSummon'):
         score *= 0.72
-    else:
+    elif e_role in ('ranged', 'support'):
         # Slightly prioritize squishy or dangerous casters/healers if similarly wounded
-        e_role = classify_role(echar, getattr(echar, 'spells', None) if echar else None)
-        if e_role in ('ranged', 'support'):
-            score += 7.0
+        score += 7.0
     return score
+
+
+def _basic_hit_probability(engine, attacker, target, skill_name, skill_value, fallback):
+    if engine._combat_policy_for(attacker) == 'legacy':
+        return fallback
+    from ai_reactions import rank_distribution
+    from battle_engine import _calc_net_bp, _parse_bp_token
+    buffs = engine._get_active_buffs(attacker)
+    attacks = rank_distribution(float(skill_value), _parse_bp_token(_calc_net_bp(buffs, skill_name=skill_name)))
+    if not engine._can_react(target):
+        return sum(p for rank, p in attacks if rank > 0)
+    char = engine.get_char(target)
+    dodge = engine._apply_buff_skill_mod(target, char.get_attr('闪避', 25), '闪避')
+    reacts = rank_distribution(float(dodge), _parse_bp_token(_calc_net_bp(engine._get_active_buffs(target), skill_name='闪避')))
+    probability = 0.0
+    for attack, pa in attacks:
+        for reaction, pr in reacts:
+            effective = attack - max(0, reaction)
+            if reaction == -2:
+                effective += 2 if attack == -1 else 1
+            if effective > 0:
+                probability += pa * pr
+    return probability
 
 
 def _estimate_spell_damage(engine, uid, spell, echar_or_uid):
@@ -685,6 +788,62 @@ def _estimate_spell_damage(engine, uid, spell, echar_or_uid):
             divisor *= 1.6
         total /= divisor
     return total, is_aoe, has_cc
+
+
+def _support_spell_candidates(engine, uid, allies, enemies, effects):
+    """Value actual healing, mana restoration and protection for each aim point."""
+    ally_ids = {target for target, _, _ in allies}
+    shields = {}
+    for effect in engine._get_effects():
+        if effect.get('type') == 'shield' and effect.get('remainingRounds', 0) != 0:
+            target = engine._resolve_uid(effect.get('targetUserId', ''))
+            shields[target] = shields.get(target, 0) + effect.get('value', 0)
+    aim_sensitive = any(
+        set(engine._parse_target_codes(effect)) & {'2', '12', '24', '124', '25', '125'}
+        for effect in effects
+    )
+    aims = [target for target, _, _ in allies] if aim_sensitive else [uid]
+    for aim in aims:
+        value = 0.0
+        for effect in effects:
+            if set(engine._parse_target_codes(effect)) & {'R', 'RP'}:
+                continue  # Random enemy targets must not be sampled by the policy.
+            kind = effect['type']
+            for target in engine._resolve_effect_targets(uid, aim, effect):
+                char = engine.get_char(target)
+                if not char:
+                    continue
+                hp = engine._get_combat_hp(target) or 0
+                max_hp = max(1, char.get_attr('体力上限', hp) or hp)
+                if kind == 2:
+                    if hp <= 0:
+                        continue
+                    amount = float(avg_damage(effect.get('护盾值') or '1d4') or 0)
+                    entry = engine._unit_il_entry(target, engine._get_initiative()) or {}
+                    distance = min((grid_dist(entry.get('coord'), e.get('coord')) for e in enemies), default=999)
+                    exposure = 1.0 if distance <= 3 else 0.55
+                    # Existing shields reduce marginal value and prevent recasting full protection.
+                    benefit = min(amount, max(0, max_hp * 0.55 - shields.get(target, 0))) * exposure
+                else:
+                    if hp <= 0 and not engine._is_dying(target):
+                        continue
+                    amount = float(avg_damage(effect.get('回复hp') or '0') or 0)
+                    amount *= engine._get_buff_heal_pct(target, 'hp')
+                    if kind == 3:
+                        amount += engine._get_buff_heal_flat(target, 'hp')
+                    benefit = min(max(0, amount), max(0, max_hp - hp)) * (1.25 - 0.5 * hp / max_hp)
+                    if kind == 3 and amount > 0 and engine._is_dying(target):
+                        benefit += 8.0
+                    mp = char.get_attr('魔力', 0)
+                    mp_amount = float(avg_damage(effect.get('回复mp') or '0') or 0)
+                    if kind == 3:
+                        mp_amount = mp_amount * engine._get_buff_heal_pct(target, 'mp') + engine._get_buff_heal_flat(target, 'mp')
+                    benefit += 0.35 * min(max(0, mp_amount), max(0, char.get_attr('魔力上限', mp) - mp))
+                    if kind == 8:
+                        benefit *= 0.65  # Delayed recovery may never reach this unit.
+                value += benefit if target in ally_ids else -benefit
+        if value > 0:
+            yield aim, value
 
 
 def _evaluate_y17_spells(engine, base, char, spells, my_acts, failed, enemies,
@@ -922,18 +1081,27 @@ def _evaluate_y17_spells(engine, base, char, spells, my_acts, failed, enemies,
     return candidates, out_of_range_best, out_of_range_coord, best_desired_range, wants_slash_advance
 
 
-def decide_tactical_action(engine, uid, weights=None):
+def _decide_tactical_heuristic(engine, uid, weights=None, *, include_alternatives=False):
     """Return (command, reason) for an AI unit in autochess_mode."""
+    from ai_policy import sync_decision_context
+    sync_decision_context(engine, uid)
     base = engine._resolve_uid(uid)
+    legacy_support = engine._combat_policy_for(base) == 'legacy'
+    engine._ai_candidates = []
+    engine._ai_threat_cache = {}
     team_code = engine._battle_team_of(base)
     t_profiles = getattr(engine, '_autochess_team_tactics', None)
     tactics_profile = t_profiles.get(team_code) if isinstance(t_profiles, dict) else None
     if weights is None:
         tw = getattr(engine, '_autochess_team_weights', None) or {}
         team_w = tw.get(team_code)
-        weights = dict(team_w) if isinstance(team_w, dict) else load_tactics_weights()
+        weights = (
+            {**DEFAULT_TACTICS_WEIGHTS, **team_w}
+            if isinstance(team_w, dict)
+            else load_tactics_weights()
+        )
     else:
-        weights = dict(weights)
+        weights = {**DEFAULT_TACTICS_WEIGHTS, **weights}
     if isinstance(tactics_profile, dict):
         t_scale = float(tactics_profile.get('terrain_scale', 1.0) or 1.0)
         f_scale = float(tactics_profile.get('focus_scale', 1.0) or 1.0)
@@ -1024,17 +1192,24 @@ def decide_tactical_action(engine, uid, weights=None):
                 order = (3, 4, 2, 1) if low_hp else (3, 2, 1)
             else:
                 order = (1, 2, 3)
-        for index in order:
+        seasonal = []
+        for priority, index in enumerate(order):
             spell = next((s for s in spells if s['index'] == index), None)
             cmd = _can_cast_spell(engine, base, spell, my_acts, failed) if spell else None
-            if cmd:
-                if char.serial == 'Y19' and index == 2:
-                    target = next((e for e in enemies if engine._spear_landing(base, e['userId'])), None)
-                    if not target:
-                        continue
-                    engine._set_autochess_pending_target(base, target['userId'])
-                engine._last_ai_reason = spell['name']
-                return cmd, spell['name']
+            if not cmd:
+                continue
+            targets = [None]
+            if char.serial == 'Y19' and index == 2:
+                targets = [e['userId'] for e in enemies if engine._spear_landing(base, e['userId'])]
+            seasonal.extend((30.0 - priority * 3.0, cmd, target, spell['name']) for target in targets)
+            if seasonal and not include_alternatives:
+                break
+        if seasonal:
+            engine._ai_candidates = seasonal
+            _, cmd, target, reason = seasonal[0]
+            engine._set_autochess_pending_target(base, target)
+            engine._last_ai_reason = reason
+            return cmd, reason
 
     is_y17 = engine._is_y17(base)
     y17_chant = engine._y17_chant(base) if is_y17 else None
@@ -1075,6 +1250,7 @@ def decide_tactical_action(engine, uid, weights=None):
             if not can_m:
                 continue
             eff_hit_p = hit_p * (0.72 if fly_pen else 1.0)
+            eff_hit_p = _basic_hit_probability(engine, base, e['userId'], bn, bv, eff_hit_p)
             sc = _enemy_target_score(engine, base, e, exp_dmg, eff_hit_p, weights)
             if engine._can_reach_attack_range(base, e['userId'], atk_range):
                 ename = e.get('name', e['userId'])
@@ -1152,12 +1328,28 @@ def decide_tactical_action(engine, uid, weights=None):
             if has_revive:
                 candidates.append((weights['support_heal_weight'] * 2.4, cmd, None, f'施放【{sname}】唤醒阵亡队友'))
             elif has_dmg or has_cc:
-                est_dmg, is_aoe, effect_cc = _estimate_spell_damage(engine, base, spell, enemies[0])
                 sr = _spell_offensive_range(engine, base, spell)
                 best_desired_range = max(best_desired_range, sr)
-                enemy_mult = min(len(enemies), 3) if is_aoe else 1.0
                 for e in enemies:
-                    sc = _enemy_target_score(engine, base, e, est_dmg * enemy_mult, hit_p, weights)
+                    est_dmg, is_aoe, effect_cc = _estimate_spell_damage(engine, base, spell, e)
+                    # Resolve declared group/radius geometry without sampling
+                    # random targets or pretending every AoE hits three units.
+                    damage_effects = [ef for ef in effects if ef.get('type') in (1, 8)]
+                    random_target = any('R' in str(ef.get('客体', '')).upper() for ef in damage_effects)
+                    if is_aoe and not random_target:
+                        target_damage = {}
+                        for effect in damage_effects:
+                            effect_damage = _estimate_spell_damage(engine, base, dict(spell, effects=[effect]), e)[0]
+                            for target_id in engine._resolve_effect_targets(base, e['userId'], effect):
+                                target_damage[target_id] = target_damage.get(target_id, 0.0) + effect_damage
+                        sc = 0.0
+                        for target in engine._battle_unit_entries():
+                            if target['userId'] not in target_damage:
+                                continue
+                            value = _enemy_target_score(engine, base, target, target_damage[target['userId']], hit_p, weights)
+                            sc += value if target.get('team') != team_code else -value * 1.2
+                    else:
+                        sc = _enemy_target_score(engine, base, e, est_dmg, hit_p, weights)
                     if has_morale_cc:
                         sc += weights['cc_weight'] * 1.15
                     elif effect_cc or has_cc:
@@ -1184,7 +1376,17 @@ def decide_tactical_action(engine, uid, weights=None):
                 if cmd.startswith('.a '):
                     sc += 12.0  # Additional action summon leaves main action free
                 candidates.append((sc, cmd, None, f'召唤伙伴【{sname}】增强战力'))
-            elif has_heal:
+            elif not legacy_support and any(
+                ef.get('type') in (2, 3) or (ef.get('type') == 8 and (ef.get('回复hp') or ef.get('回复mp')))
+                for ef in effects
+            ):
+                support_effects = [ef for ef in effects if ef.get('type') in (2, 3, 8)]
+                for target, benefit in _support_spell_candidates(engine, base, allies, enemies, support_effects):
+                    score = weights['support_heal_weight'] * min(2.3, benefit / 10.0) * st_mults['heal_mult']
+                    if cmd.startswith('.a '):
+                        score += min(10.0, score * 0.5)
+                    candidates.append((score, cmd, target, f'施放【{sname}】支援队伍'))
+            elif legacy_support and has_heal:
                 if need_heal_allies:
                     urgency, missing, ally_uid, ally_name = need_heal_allies[0]
                     sc = weights['support_heal_weight'] * (0.7 + urgency * 1.6) * st_mults['heal_mult']
@@ -1202,6 +1404,7 @@ def decide_tactical_action(engine, uid, weights=None):
                         sc += 14.0
                     candidates.append((sc, cmd, base, f'开启增益【{sname}】'))
 
+    engine._ai_candidates = list(candidates)
     # 3. Check tactical movement (.a m <coord>) BEFORE burning main action
     if can_move_now and cur_coord:
         best_move_coord, move_gain, move_reason = plan_best_move(
@@ -1234,6 +1437,8 @@ def decide_tactical_action(engine, uid, weights=None):
                     or move_gain >= weights['move_threshold'] * 2.8
                 )
                 if should_reposition and move_gain > -2.0:
+                    engine._ai_candidates.append((max((c[0] for c in candidates), default=0.0) + 1.0,
+                                                  move_cmd, None, move_reason))
                     engine._last_ai_reason = move_reason
                     return move_cmd, move_reason
 
@@ -1266,6 +1471,15 @@ def decide_tactical_action(engine, uid, weights=None):
     reason = '暂无更优可执行动作，结束回合'
     engine._last_ai_reason = reason
     return '.i end', reason
+
+
+def decide_tactical_action(engine, uid, weights=None):
+    config = getattr(engine, '_ai_config', {})
+    if weights is not None or config.get('combat_policy', 'heuristic-v2') in ('legacy', 'heuristic-v2'):
+        return _decide_tactical_heuristic(engine, uid, weights)
+    from ai_combat import choose_combat_action
+    decision = choose_combat_action(engine, uid, config)
+    return decision.action.command, decision.reason
 
 
 def choose_tactical_reaction(engine, atk_uid, def_uid, can_dodge=True, can_counter=True,

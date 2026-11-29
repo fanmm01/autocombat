@@ -1,0 +1,53 @@
+{
+  "audited_at": "2026-11-29T02:45:19.599382+00:00",
+  "report_pdf_sha256": "b6c87fcb74301b30043694e8b9f223589ce47b0455d9b929ea5469ff91e13868",
+  "pages": 18,
+  "solution_rows": 21,
+  "normalized_rows": 134,
+  "primary_blocks": [
+    0,
+    1,
+    2,
+    3
+  ],
+  "common_blocks": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "raw_totals": [
+    {
+      "version": "before",
+      "groups": 13042,
+      "bouts": 103652,
+      "failures": 0
+    },
+    {
+      "version": "after",
+      "groups": 10665,
+      "bouts": 84760,
+      "failures": 0
+    }
+  ],
+  "source_snapshot_hashes": "verified against archived manifests",
+  "source_and_ai_constraints": "unchanged character data, weights, costs, AI settings; current backend matches report hashes",
+  "replay": "both frozen versions: 1/4/8 workers passed; 1808 bouts, sample verification",
+  "tests": "636 full backend tests before evaluator-only fix; 15 rating/report regression tests after fix; prior frontend/parser/plugin/browser/build logs enclosed",
+  "patch": "current workspace reverse-apply check passed; includes pre-existing user changes; no actual application or deployment",
+  "deadline": "09:30 missed; explicitly disclosed in PDF, Markdown and final scope plan",
+  "precision": "3pp target not achieved; all formal change intervals include zero; no numeric tuning recommendation",
+  "deferred": [
+    "SEC-02 per user request",
+    "later STYLE-01 phases",
+    "Docker build/start unavailable",
+    "WeChat device validation",
+    "Daybreak native scan",
+    "production capacity validation"
+  ],
+  "no_remaining_report_work": "final package verification follows structural and visual audits",
+  "visual_qa": "passed: all 18 final PDF pages inspected"
+}

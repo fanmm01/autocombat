@@ -1,0 +1,1 @@
+{"final": true, "common_complete_blocks": [0, 1, 2, 3, 4, 5, 6], "primary_complete": true, "roles": 134, "totals": [{"groups": 13042, "bouts": 103652, "failed_groups": 0}, {"groups": 10665, "bouts": 84760, "failed_groups": 0}]}

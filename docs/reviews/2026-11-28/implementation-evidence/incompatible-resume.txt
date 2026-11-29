@@ -1,0 +1,13 @@
+usage: rating_v2.py [-h] [--ruleset {standard,half_hs}]
+                    [--profile {quick,standard,full,custom}]
+                    [--budget-minutes BUDGET_MINUTES]
+                    [--target-half-width TARGET_HALF_WIDTH]
+                    [--confidence CONFIDENCE] [--workers WORKERS]
+                    [--seed SEED] [--repeats REPEATS] [--output OUTPUT]
+                    [--resume] [--reprice-from REPRICE_FROM]
+                    [--max-blocks MAX_BLOCKS] [--focus FOCUS]
+                    [--schedule-out SCHEDULE_OUT]
+                    [--schedule-blocks SCHEDULE_BLOCKS]
+                    [--schedule-in SCHEDULE_IN] [--out-md OUT_MD]
+                    [--out-json OUT_JSON]
+rating_v2.py: error: ���������ݡ�AI��Ȩ�ػ��������ò�ͬ���������ܻ�ϲ�

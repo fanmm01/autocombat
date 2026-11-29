@@ -41,15 +41,18 @@ class SummonRulesTests(unittest.TestCase):
             self.assertEqual((zone['radius'], zone['tickHealHp'], zone['remainingRounds']), (8, '2d6', 3))
 
     def test_y12_02_turtle_hp_and_block_pool_are_independent(self):
-        for cls in (be.FullBattleEngine, be.FastBattleEngine):
-            en = setup(cls)
-            uid = en._create_summon('actor', '玄武')
-            self.assertEqual(en._get_combat_hp(uid), 120)
-            self.assertEqual(en.get_char(uid).get_attr('体力上限'), 120)
-            self.assertEqual(en.get_char(uid).get_attr('可格挡'), 1)
-            entry = en._get_summon_entry(uid)
-            self.assertEqual(entry['shield_block_hp'], 100)
-            self.assertTrue(entry['ignore_unreactable_block'])
+        templates = copy.deepcopy(cd.SUMMON_TEMPLATES)
+        templates['玄武'].update(HP=37, shield_block=19)
+        with patch.object(be, '_SUMMON_TEMPLATES', templates):
+            for cls in (be.FullBattleEngine, be.FastBattleEngine):
+                en = setup(cls)
+                uid = en._create_summon('actor', '玄武')
+                self.assertEqual(en._get_combat_hp(uid), 37)
+                self.assertEqual(en.get_char(uid).get_attr('体力上限'), 37)
+                self.assertEqual(en.get_char(uid).get_attr('可格挡'), 1)
+                entry = en._get_summon_entry(uid)
+                self.assertEqual(entry['shield_block_hp'], 19)
+                self.assertTrue(entry['ignore_unreactable_block'])
 
     def test_y12_03_exhaustion_rejects_before_rng_resources_and_actions(self):
         for cls in (be.FullBattleEngine, be.FastBattleEngine):
@@ -62,7 +65,7 @@ class SummonRulesTests(unittest.TestCase):
             self.assertEqual(before, (en.get_char('actor').attrs, en._get_actions(), en._get_effects()))
             self.assertEqual(random.getstate(), rng)
             en._summoned_once['actor'].remove('龙虎')
-            with patch.object(be.random, 'choice', side_effect=AssertionError('unique candidate must be deterministic')):
+            with patch.object(en._rng, 'choice', side_effect=AssertionError('unique candidate must be deterministic')):
                 uid = en._create_summon('actor', '随机召唤物')
             self.assertEqual(en._summon_members[uid]['name'], '龙虎')
 

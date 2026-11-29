@@ -34,7 +34,7 @@ class AutoChessModeTests(unittest.TestCase):
                     return next(e for e in eng._get_active_buffs('ally')
                                 if e.get('spellName') == f'食用【{item}】')
 
-                with patch.object(be, 'roll_dice', side_effect=lambda value: 0 if str(value) == '0' else 10):
+                with patch.object(be, 'roll_dice', side_effect=lambda value, **_rng_context: 0 if str(value) == '0' else 10):
                     eng._set_combat_hp('ally', 10)
                     buff = eat('蛋糕HP', user='baker')
                     self.assertEqual(eng._get_combat_hp('ally'), 10 + 2 * heal)
@@ -670,9 +670,9 @@ class AutoChessModeTests(unittest.TestCase):
         for cid in m.commanders:
             m.commanders[cid]['level'] = 1
             m.commanders[cid]['xp'] = 0
-        b = m._live_bouts[0]
+        b = next(b for b in m._live_bouts if m.player_id in (b['left_cid'], b['right_cid']))
         left_cid, right_cid = b['left_cid'], b['right_cid']
-        ai_bout = m._live_bouts[1]
+        ai_bout = next(b for b in m._live_bouts if m.player_id not in (b['left_cid'], b['right_cid']))
         o1, o2 = ai_bout['left_cid'], ai_bout['right_cid']
         self.assertNotIn(m.player_id, (o1, o2))
 
@@ -688,7 +688,9 @@ class AutoChessModeTests(unittest.TestCase):
             ]
         }
         ai_out = dict(fake_live_out, winner='X', surviving_y=0, surviving_x=1)
-        with patch.object(m, '_extract_bout_outcome', side_effect=[fake_live_out, ai_out]):
+        with patch.object(m, '_extract_bout_outcome', side_effect=[
+            fake_live_out if bout is b else ai_out for bout in m._live_bouts
+        ]):
             m._finalize_round()
 
         # Immediately after _finalize_round: winners got +1 XP (still Lv.1 since xp_to_next == 2), losers got 0 XP

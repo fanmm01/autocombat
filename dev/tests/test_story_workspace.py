@@ -1,6 +1,9 @@
 import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Lock
+from unittest.mock import patch
 from pathlib import Path
 from ui_store import Store
 from story_workspace import Workspaces,compile_project
@@ -12,7 +15,7 @@ class StoryWorkspaceTests(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);root=Path(self.temp.name)
         self.source=root/'source';self.source.mkdir();(self.source/'story.project.json').write_text('{"id":"test-project"}')
         (self.source/'A.flow').write_text('@START:\n->a\n->END');(self.source/'a.txt').write_text(':hello')
-        self.workspaces=Workspaces(root/'runtime',Store(root/'store.db'));self.workspace=self.workspaces.open_workspace(self.source)
+        self.workspaces=Workspaces(root/'runtime',Store(root/'store.db'),allowed_roots=[self.source,root/'stories']);self.workspace=self.workspaces.open_workspace(self.source)
     def test_write_conflict_and_immutable_publish(self):
         before=self.workspaces.publish_version(self.workspace);file=self.workspaces.read_file(self.workspace,'a.txt')
         changed=self.workspaces.apply_file_transaction(self.workspace,[dict(path='a.txt',baseHash=file['hash'],content=':changed')])
@@ -20,6 +23,43 @@ class StoryWorkspaceTests(unittest.TestCase):
         after=self.workspaces.publish_version(self.workspace);self.assertNotEqual(before['version'],after['version'])
         self.assertEqual(self.workspaces.load_version(before['id'],before['version'])[0]['texts']['a.txt'],':hello')
         self.assertEqual(changed[0]['content'],':changed')
+
+    def test_independent_services_publish_the_same_version_idempotently(self):
+        other = Workspaces(self.workspaces.runtime, self.workspaces.store, allowed_roots=[self.source])
+        barrier, rename = Barrier(2), Path.rename
+        seen, guard = set(), Lock()
+        def simultaneous(source, target):
+            with guard:
+                first = source not in seen
+                seen.add(source)
+            if first and '.tmp-' in source.name:
+                barrier.wait(timeout=30)
+            return rename(source, target)
+        with patch.object(Path, 'rename', autospec=True, side_effect=simultaneous):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = [pool.submit(service.publish_version, self.workspace)
+                           for service in (self.workspaces, other)]
+                records = [future.result(timeout=60) for future in futures]
+        self.assertEqual(records[0]['version'], records[1]['version'])
+        published = self.workspaces.base / records[0]['id'] / records[0]['version']
+        self.assertTrue((published / '.compiled.json').is_file())
+        self.assertFalse(list(published.parent.glob('*.tmp-*')))
+
+    def test_publish_retries_a_transient_directory_sharing_failure(self):
+        rename, attempts = Path.rename, []
+        def transient(source, target):
+            attempts.append(source)
+            if len(attempts) == 1:
+                raise PermissionError('temporary sharing violation')
+            return rename(source, target)
+        with patch.object(Path, 'rename', autospec=True, side_effect=transient):
+            record = self.workspaces.publish_version(self.workspace)
+        self.assertEqual(len(attempts), 2)
+        self.assertTrue((self.workspaces.base / record['id'] / record['version'] / '.compiled.json').is_file())
+
+    def test_preview_rejects_executable_text_overlays(self):
+        with self.assertRaises(StoryError):
+            self.workspaces.publish_version(self.workspace, {'program.py': 'print(1)'}, preview=True)
 
     def test_create_story_workspace(self):
         parent=Path(self.temp.name)/'stories'

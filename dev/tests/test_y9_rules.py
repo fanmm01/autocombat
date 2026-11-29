@@ -38,7 +38,7 @@ class ThresholdTests(unittest.TestCase):
                 self.assertTrue(be.action_committed(e._execute_spell('wood', 'wood', spell)))
                 self.assertEqual((c.get_attr('魔力'), c.get_attr('理智')), (mp, san))
                 e._set_combat_hp('wood', int(c.get_attr('体力上限') * .6))
-                with patch.object(be.random, 'randint', return_value=99) as dice:
+                with patch.object(e._rng, 'randint', return_value=99) as dice:
                     e._check_hp_triggers()
                     e._set_effects(json.loads(json.dumps(e._get_effects())))
                     e._check_hp_triggers()
@@ -47,7 +47,7 @@ class ThresholdTests(unittest.TestCase):
                 self.assertEqual((c.get_attr('魔力'), c.get_attr('理智')), (mp, san))
                 e._set_combat_hp('wood', max(1, int(c.get_attr('体力上限') * .1)))
                 c.set_attr('理智', 1)
-                with patch.object(be.random, 'randint', side_effect=[99, 99, 100]) as dice, \
+                with patch.object(e._rng, 'randint', side_effect=[99, 99, 100]) as dice, \
                         patch.object(be, 'roll_dice', return_value=12):
                     e._check_hp_triggers()
                 self.assertEqual(dice.call_count, 3)  # 60%, 80%, 100% in this round
@@ -61,7 +61,7 @@ class ThresholdTests(unittest.TestCase):
     def test_crossed_bands_stop_on_first_success(self):
         e = setup()
         e._set_combat_hp('wood', 1)
-        with patch.object(be.random, 'randint', side_effect=[99, 50]) as dice, \
+        with patch.object(e._rng, 'randint', side_effect=[99, 50]) as dice, \
                 patch.object(be, 'roll_dice', return_value=7):
             e._check_hp_triggers()
         self.assertEqual(dice.call_count, 2)
@@ -71,7 +71,7 @@ class ThresholdTests(unittest.TestCase):
         e = setup()
         e._set_combat_hp('wood', 1)
         e.get_char('wood').set_attr('魔力', 0)
-        with patch.object(be.random, 'randint') as dice:
+        with patch.object(e._rng, 'randint') as dice:
             e._check_hp_triggers()
         dice.assert_not_called()
         self.assertEqual(trigger(e)['attemptedThresholds'], [])

@@ -1,0 +1,121 @@
+{
+  "verified_at": "2026-11-29T05:26:33.890017+00:00",
+  "status": "passed",
+  "tests": 36,
+  "quality": "38 formatted modules; lint passed",
+  "replay": {
+    "passed": true,
+    "runs": [
+      {
+        "workers": 1,
+        "tasks": 42,
+        "bouts": 280,
+        "mismatches": []
+      },
+      {
+        "workers": 4,
+        "tasks": 42,
+        "bouts": 280,
+        "mismatches": []
+      },
+      {
+        "workers": 8,
+        "tasks": 42,
+        "bouts": 280,
+        "mismatches": []
+      }
+    ],
+    "seconds": 64.58675969999967,
+    "scope": "Frozen backend; 3 panels, all 7 mode/star families, legacy and event-v1. Sample replay, not a full balance evaluation."
+  },
+  "compatibility": {
+    "passed": true,
+    "tasks": 7,
+    "bouts_per_adapter": 56,
+    "mismatches": [],
+    "scope": "Legacy RNG: same seven uniform mode/star fixtures, frozen backend; v2 and v3 battle outputs identical"
+  },
+  "same_data_aggregation": {
+    "max_error": 7.105427357601002e-15,
+    "rows": 134,
+    "old_median_seconds": 2.4907343999984732,
+    "new_median_seconds": 0.6428490999987844
+  },
+  "accepted_short_run": {
+    "groups": 824,
+    "bouts": 3152,
+    "failed_groups": 0,
+    "cache_hits": 0,
+    "worker_seconds": 430.7665207999762,
+    "incomplete_rings": 2
+  },
+  "accepted_resources": {
+    "elapsed_seconds": 110.81305956840515,
+    "budget_seconds": 120.0,
+    "workers": 4,
+    "worker_cpu_seconds": 418.609375,
+    "peak_rss_bytes": 612032512,
+    "stop_reason": "schedule_or_phase_limit",
+    "interrupted_task_ids": [],
+    "cache_hits": 0,
+    "cache_misses": 824,
+    "cache_bytes": 1290240,
+    "formal_coverage_rows": 42,
+    "measured_total_cpu_seconds": 425.640625,
+    "compressed_export": "complete",
+    "cpu_measurement_scope": "Task CPU plus live-pool sample when psutil is available; optional model startup is not sampled"
+  },
+  "cache_reuse": {
+    "elapsed_seconds": 0.21432900428771973,
+    "budget_seconds": 60.0,
+    "workers": 2,
+    "worker_cpu_seconds": 0,
+    "peak_rss_bytes": 33849344,
+    "stop_reason": "schedule_or_phase_limit",
+    "interrupted_task_ids": [],
+    "cache_hits": 42,
+    "cache_misses": 0,
+    "cache_bytes": 1323008,
+    "formal_coverage_rows": 18,
+    "measured_total_cpu_seconds": 0.046875,
+    "compressed_export": "complete",
+    "cpu_measurement_scope": "Task CPU plus live-pool sample when psutil is available; optional model startup is not sampled"
+  },
+  "paired_zero_change_rows": 18,
+  "deduplicated_groups": 42,
+  "analysis_sources": {
+    "rating_accumulator.py": "0e8456f706d474728c413f6bcfac1b5ee0b889f325c0a790c63f97a205919fba",
+    "rating_design.py": "1999fa5788dd16cde813ad6f9d0ef2cac9f3161d00ba50b263bf0265dca629eb",
+    "rating_diagnostics.py": "f3e9fd52765c03944606d03ecc7830d80e9e86a2d8f42931211bc0f9eafae398",
+    "rating_economy.py": "c8104417bc1ea013659c2e90975a564c27193bdcd9028b91ef04c6ae8eecbc5b",
+    "rating_inference.py": "5ba033656d9a512fe6365fa671a76692cfc87111aafe620a17adcf5f06d0d92b",
+    "rating_report.py": "a1c811ecaf18e42341913b147eca99a8570b70423beb49ddef50965c90fc04e8",
+    "rating_result_store.py": "d7e0759190dcbcd81eaee269634499fbec2914b219a2e5d27059dfc06b199a4d",
+    "rating_rng_protocol.py": "557d2da3776a1471d1b3e608d010d81a4f19d70401a170b6580989ff8883b286",
+    "rating_scheduler.py": "8c6b983d825fc9b003474153ff059bda2d3e1b6d344f30eb29ef7fab0b9379bd",
+    "rating_v2.py": "61e5cfbdf69451b2e603076bd1c059888453d5c61a62d3bb2d9f6b44507b57fc",
+    "rating_v3.py": "f1c35f413b399a2267dbf57674313ed3fe4022da47b4cd866b91c9e27f121ebc",
+    "rating_worker.py": "6a37b99dc990da55ce078b162b700ad0c45617b36d333842e12d5f3b69cf2962"
+  },
+  "retained_runs": {
+    "accepted-base": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v3-accepted-base",
+    "accepted-all-modes": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v3-accepted-all-modes",
+    "accepted-reuse": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v3-accepted-reuse",
+    "replay": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v3-runtime-verification",
+    "compatibility": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v3-v2-compatibility",
+    "offline-benchmark": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v3-offline-benchmark"
+  },
+  "constraints": {
+    "character_values": "unchanged by this task",
+    "ai_parameters": "unchanged by this task",
+    "production_services": "not restarted",
+    "original_v2": "retained; sha256 61e5cfbdf69451b2e603076bd1c059888453d5c61a62d3bb2d9f6b44507b57fc"
+  },
+  "limitations": [
+    "No full five-hour v3 balance run performed",
+    "Real smoke roster has six units and team size two",
+    "Statistical efficiency model results do not guarantee game-level precision",
+    "Concurrent backend work detected and isolated using explicit frozen source runs",
+    "Experimental event RNG was not adopted by the final short-run gate"
+  ]
+}

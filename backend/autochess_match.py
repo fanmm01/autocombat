@@ -1,3 +1,5 @@
+from rng_state import encode_rng, decode_rng
+from ai_policy import normalize_ai_config, SHARED_TACTICS, AI_VERSION
 """Full Auto-Chess match engine supporting 4-commander AI lobbies and 12-wave PvE runs."""
 
 import copy
@@ -100,11 +102,17 @@ class AutoChessMatch:
         prep_duration=30,
         ranked_tier='bronze',
         ruleset='standard',
+        ai_config=None,
     ):
         self.id = match_id or f'ac_{uuid.uuid4().hex[:10]}'
         self.mode = mode if mode in ('lobby4', 'pve12', 'pvp_room', 'ranked') else 'lobby4'
         self.ruleset = normalize_ruleset(ruleset) if self.mode in ('lobby4', 'ranked') else 'standard'
         self.ranked_tier = ranked_tier if ranked_tier in RANK_TIER_BY_ID else 'bronze'
+        # Ranked difficulty changes only after a separately certified curve.
+        # Practice and explicit offline configs can exercise the new planner.
+        if ai_config is None and self.mode == 'ranked':
+            ai_config = {'combat_policy': 'legacy', 'commander_policy': 'legacy'}
+        self.ai_config = normalize_ai_config(ai_config)
         self.arena_preset = arena_preset if arena_preset in ARENA_PRESETS else 'autochess_standard'
         self.seed = int(seed if seed is not None else random.randint(1, 10**9))
         self._rng = random.Random(self.seed)
@@ -173,6 +181,12 @@ class AutoChessMatch:
         self.commanders['P1'] = self._new_commander('P1', player_name, is_human=True, hp=init_hp, personality='balanced')
         if self.mode == 'ranked':
             bots = generate_ranked_bots(self.ranked_tier, count=7, rng=self._rng)
+            if self.ai_config['commander_policy'] == 'legacy':
+                from autochess_ai import RANKED_AI_ARCHETYPES, build_legacy_ranked_ai_profile
+                archetypes = {a['id']: a for a in RANKED_AI_ARCHETYPES}
+                for bot in bots:
+                    bot['ai_profile'] = build_legacy_ranked_ai_profile(
+                        self.ranked_tier, archetypes[bot['ai_profile']['archetype_id']])
             for idx, bot in enumerate(bots, start=2):
                 cid = f'P{idx}'
                 self.commanders[cid] = self._new_commander(
@@ -813,8 +827,10 @@ class AutoChessMatch:
 
     def _build_battle_engine(self, left_cfg, right_cfg, preset_id, seed):
         """Construct configured FullBattleEngine(autochess_mode=True) for a bout."""
-        self._rng.seed(seed)
         eng = _HeadlessEngineProxy(max_rounds=22)
+        eng._rng = random.Random(int(seed))
+        eng._ai_config = dict(self.ai_config)
+        eng._ai_ruleset = self.ruleset
         md = build_arena_map(preset_id)
 
         y_configs, x_configs = [], []
@@ -879,8 +895,8 @@ class AutoChessMatch:
         merged_shields.update(x_shields)
         apply_opening_shields(eng, merged_shields)
         eng._autochess_team_tactics = {
-            'Y': left_cfg.get('tactics_profile'),
-            'X': right_cfg.get('tactics_profile'),
+            'Y': dict(SHARED_TACTICS) if self.ai_config['commander_policy'] != 'legacy' else left_cfg.get('tactics_profile'),
+            'X': dict(SHARED_TACTICS) if self.ai_config['commander_policy'] != 'legacy' else right_cfg.get('tactics_profile'),
         }
         eng._tactics_rng = random.Random(int(seed) ^ 0x5A5A)
         return eng
@@ -1326,6 +1342,9 @@ class AutoChessMatch:
                 else:
                     return False, '请先在【星序祝福】弹窗中选择本回合强化祝福'
 
+        capture_replay = getattr(self, '_ai_capture_replay', True)
+        self._prep_checkpoint = self.to_dict() if capture_replay else None
+
         # Ensure every alive commander deploys at least one unit if available on bench
         self.round_result_deadline = 0.0
         for cid, cmd in self.commanders.items():
@@ -1359,8 +1378,7 @@ class AutoChessMatch:
                         self.arena_preset,
                         bout_seed,
                     )
-                    init_snap = self._engine_snapshot(eng)
-                    init_frame = {
+                    frames = [{
                         'seq': 0,
                         'round': 1,
                         'actor_uid': None,
@@ -1370,15 +1388,15 @@ class AutoChessMatch:
                         'reason': f'{left_cmd["name"]} vs {right_cmd["name"]}' + (' (镜像)' if is_ghost else ''),
                         'lines': [f'双方进入【{ARENA_PRESETS[self.arena_preset]["name"]}】准备接战'],
                         'vfx_events': [],
-                        'snapshot': init_snap,
-                    }
+                        'snapshot': self._engine_snapshot(eng),
+                    }] if capture_replay else []
                     live_bouts.append({
                         'bout_id': f'b_{idx}',
                         'left_cid': a_id,
                         'right_cid': b_id,
                         'is_ghost': is_ghost,
                         'engine': eng,
-                        'frames': [init_frame],
+                        'frames': frames,
                         'done': False,
                         'outcome': None,
                     })
@@ -1453,6 +1471,7 @@ class AutoChessMatch:
         if self.phase != 'combat' or not self._live_bouts:
             return {'done': self.phase != 'combat', 'frames': []}
         new_frames = []
+        capture_replay = getattr(self, '_ai_capture_replay', True)
         for _ in range(max(1, int(steps))):
             any_active = False
             for b in self._live_bouts:
@@ -1468,7 +1487,7 @@ class AutoChessMatch:
                     b['done'] = True
                     continue
                 any_active = True
-                frame = self._advance_one_engine_turn(eng)
+                frame = self._advance_one_engine_turn(eng, capture_frame=capture_replay)
                 if frame is not None:
                     frame['seq'] = b['frames'][-1]['seq'] + 1
                     b['frames'].append(frame)
@@ -1508,8 +1527,13 @@ class AutoChessMatch:
             return True, '本回合战斗已结束'
         if self.phase != 'combat' or not self._live_bouts:
             return False, '当前无进行中的战斗'
+        batches = 0
         while self.phase == 'combat':
+            if not getattr(self, '_ai_capture_replay', True) and batches >= getattr(self, '_ai_max_combat_batches', 40):
+                self._ai_combat_truncated = True
+                return False, '离线战斗超过步数预算'
             self.step_combat(steps=260, include_state=False)
+            batches += 1
         return True, '战斗结算完成'
 
     def _apply_combat_hp_and_streak(self, cid, won, surviving_enemy_units, is_ghost_victim=False, defer_eliminate=False):
@@ -1700,7 +1724,7 @@ class AutoChessMatch:
                 [c for c in self.commanders.values() if not c.get('eliminated')],
                 key=lambda c: (-c['hp'], -c['wins'], c['id']),
             )
-            if p1.get('eliminated') or len(alive) <= 1:
+            if (p1.get('eliminated') and not getattr(self, '_ai_full_table', False)) or len(alive) <= 1:
                 for rank, c in enumerate(alive, start=1):
                     c['placement'] = rank
                 if alive:
@@ -1786,8 +1810,29 @@ class AutoChessMatch:
             self.logs.append(f'进入第 {self.round_num} 回合备战阶段')
         return True, f'第 {self.round_num} 回合备战开始'
 
+    def advance_phase(self, now=None):
+        """Only the internal room coordinator calls phase-changing methods."""
+        if self.mode != 'pvp_room':
+            return False, '仅用于多人房间'
+        now = time.time() if now is None else now
+        if self.phase == 'prep' and (self.all_humans_ready() or now >= self.prep_deadline):
+            return self.start_combat(auto_pick_pending=True)
+        if self.phase == 'combat' and self.all_humans_skip_combat():
+            self.step_combat(1, include_state=False)
+            return True, '正在快速推进战斗'
+        if self.phase == 'round_result' and (self.all_humans_next_ready() or
+                (self.round_result_deadline > 0 and now >= self.round_result_deadline)):
+            return self.next_round()
+        return False, '等待其他玩家'
+
     def handle_action(self, cid, action, payload=None):
         payload = payload or {}
+        if self.mode == 'pvp_room':
+            if action in {'start_combat', 'step_combat', 'resolve_combat', 'next_round'}:
+                return False, '多人阶段只能由全员意愿或倒计时推进'
+            commander = self.commanders.get(cid)
+            if not commander or not commander.get('is_human') or commander.get('eliminated'):
+                return False, '该玩家当前不可操作'
         if action == 'buy':
             return self.buy_unit(cid, int(payload.get('slot_index', -1)))
         if action == 'sell':
@@ -1992,6 +2037,7 @@ class AutoChessMatch:
             'prep_deadline': self.prep_deadline,
             'round_result_deadline': self.round_result_deadline if self.phase == 'round_result' else None,
             'max_waves': len(PVE_WAVES) if self.mode == 'pve12' else None,
+            'ai_config': {k: self.ai_config[k] for k in ('combat_policy', 'commander_policy', 'strength', 'style')},
             'phase': self.phase,
             'winner_id': self.winner_id,
             'watching_cid': watch_cid,
@@ -2037,7 +2083,13 @@ class AutoChessMatch:
         }
 
     def to_dict(self):
+        if self.phase == 'combat' and getattr(self, '_prep_checkpoint', None):
+            return copy.deepcopy(self._prep_checkpoint)
         return {
+            'ai_version': AI_VERSION,
+            'ai_config': copy.deepcopy(self.ai_config),
+            'save_version': 2,
+            'rng_state': encode_rng(self._rng),
             'id': self.id,
             'mode': self.mode,
             'ruleset': self.ruleset,
@@ -2071,6 +2123,8 @@ class AutoChessMatch:
     @classmethod
     def from_dict(cls, data):
         obj = cls.__new__(cls)
+        obj.ai_config = normalize_ai_config(data.get('ai_config') or
+                                            {'combat_policy': 'legacy', 'commander_policy': 'legacy'})
         obj.id = data['id']
         obj.mode = data.get('mode', 'lobby4')
         obj.ruleset = normalize_ruleset(data.get('ruleset')) if obj.mode in ('lobby4', 'ranked') else 'standard'
@@ -2086,7 +2140,11 @@ class AutoChessMatch:
         obj.fill_bots = bool(data.get('fill_bots', True))
         obj.prep_duration = int(data.get('prep_duration', 30) or 30)
         obj.seed = int(data.get('seed', 42))
-        obj._rng = random.Random(obj.seed + int(data.get('round_num', 1)) * 97)
+        if data.get('save_version', 1) not in (1, 2):
+            raise ValueError('不支持的自走棋存档版本')
+        obj._rng = (decode_rng(data['rng_state']) if data.get('save_version') == 2
+                    else random.Random(obj.seed + int(data.get('round_num', 1)) * 97))
+        obj._legacy_rng_migrated = data.get('save_version', 1) == 1
         obj.round_num = int(data.get('round_num', 1))
         obj.prep_deadline = data.get('prep_deadline', time.time() + 30)
         obj.round_result_deadline = float(data.get('round_result_deadline', 0.0) or 0.0)

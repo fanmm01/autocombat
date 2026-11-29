@@ -1,0 +1,14 @@
+{
+  "pid": 44196,
+  "started_at": "2026-11-29T01:33:37.6181259+08:00",
+  "timezone": "Asia/Singapore",
+  "budget_minutes": 300,
+  "workers": 8,
+  "suites": [
+    "classic",
+    "standard",
+    "half_hs"
+  ],
+  "output": "D:\\Datastruct\\logai\\autocombat\\archive\\artifacts\\rating-v2-20261129-5h",
+  "expected_finish": "2026-11-29T06:33:37.6219203+08:00"
+}

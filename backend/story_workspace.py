@@ -6,6 +6,7 @@ import os
 import secrets
 import shutil
 import threading
+import time
 import re
 from pathlib import Path
 from story_models import StoryError
@@ -14,6 +15,7 @@ from story_text import parse_text, walk_ops
 from story_game import parse_game
 from story_rules import validate_rule
 from story_gates import resolve_gate_target
+from project_paths import PROJECT_ROOT
 
 TEXT_SUFFIXES={'.txt','.chos','.gmf','.rule','.flow','.json','.css'}
 EXCLUDED={'.git','node_modules','.ui-runtime','.story-transactions','__pycache__'}
@@ -70,13 +72,36 @@ def compile_project(texts, config=None, characters=None):
 
 
 class Workspaces:
-    def __init__(self,runtime,store,characters=None):
+    def __init__(self,runtime,store,characters=None,allowed_roots=None):
         self.runtime,self.store,self.characters=Path(runtime),store,characters
+        configured = json.loads(os.environ.get('AUTOCOMBAT_STORY_WORKSPACE_ROOTS', '[]'))
+        if not isinstance(configured, list) or any(not isinstance(p, str) for p in configured):
+            raise StoryError('AUTOCOMBAT_STORY_WORKSPACE_ROOTS 必须为目录路径的 JSON 数组')
+        self.allowed_roots = [Path(p).expanduser().resolve() for p in
+                              (allowed_roots if allowed_roots is not None else [PROJECT_ROOT/'story-projects', *configured])]
+        self.forbidden_roots = [PROJECT_ROOT/'.git', PROJECT_ROOT/'.agents', PROJECT_ROOT/'backend', PROJECT_ROOT/'scripts', PROJECT_ROOT/'dev',
+                                PROJECT_ROOT/'frontend', PROJECT_ROOT/'minigame', PROJECT_ROOT/'plugins', PROJECT_ROOT/'archive', PROJECT_ROOT/'releases',
+                                PROJECT_ROOT/'webgal-adv', PROJECT_ROOT/'.ui-runtime', self.runtime]
         self.base=self.runtime/'story';self.base.mkdir(parents=True,exist_ok=True)
         self.lock=threading.RLock();self.cache={}
 
+    def validate_root(self, path):
+        root = Path(path).expanduser().resolve()
+        if not any(root.is_relative_to(base) for base in self.allowed_roots):
+            raise StoryError('工作区必须位于已配置的剧情创作目录')
+        if any(root.is_relative_to(base.resolve()) or base.resolve().is_relative_to(root)
+               for base in self.forbidden_roots):
+            raise StoryError('源码、运行数据和备份目录不能作为剧情工作区')
+        return root
+
+    @staticmethod
+    def validate_writable(path):
+        name = Path(path).name
+        if name not in ('MAIN', '.story-editor.json') and (Path(path).suffix.lower() not in TEXT_SUFFIXES or name.startswith('.')):
+            raise StoryError('仅允许写入剧情文本、CSS 和项目 JSON 文件', str(path))
+
     def open_workspace(self,path):
-        root=Path(path).expanduser().resolve()
+        root=self.validate_root(path)
         if not root.is_dir(): raise StoryError('工作区目录不存在: '+str(root))
         identifier=digest(str(root).encode())[:20]
         workspace=dict(id=identifier,path=str(root),name=root.name)
@@ -88,7 +113,7 @@ class Workspaces:
         if not isinstance(name,str) or not name.strip() or len(name.strip())>100:
             raise StoryError('请输入 1–100 字的故事名称')
         name=name.strip()
-        root=Path(parent)/('story-'+secrets.token_hex(6))
+        root=self.validate_root(Path(parent)/('story-'+secrets.token_hex(6)))
         config=dict(id=root.name,name=name,figures={},chapters={'XU':dict(title='序章',description='故事待创作。',order=1)})
         texts={'story.project.json':json.dumps(config,ensure_ascii=False,indent=2)+'\n','MAIN':'XU\n','XU.flow':'@START:\n->opening\n->END\n','opening.txt':'：'+name+'\n：故事待创作。\n'}
         compile_project(texts)
@@ -99,17 +124,24 @@ class Workspaces:
     def lookup(self,identifier):
         workspace=self.store.get('story_workspace',identifier)
         if not workspace: raise StoryError('工作区不存在')
+        self.validate_root(workspace['path'])
         return workspace
 
     def resolve_path(self,workspace,path):
-        root=Path(workspace['path']); candidate=(root/path).resolve()
+        root=self.validate_root(workspace['path']); candidate=(root/path).resolve()
         if not candidate.is_relative_to(root) or any(x in EXCLUDED for x in candidate.relative_to(root).parts): raise StoryError('路径必须位于所选工作区')
         return candidate
 
     def scan_files(self,workspace):
-        root=Path(workspace['path']); result=[]
+        root=self.validate_root(workspace['path']); result=[]
         for folder,dirs,names in os.walk(root):
-            dirs[:]=[d for d in dirs if d not in EXCLUDED and not d.startswith('.')]
+            safe_dirs=[]
+            for directory in dirs:
+                if directory in EXCLUDED or directory.startswith('.') or (Path(folder)/directory).is_symlink(): continue
+                try:self.resolve_path(workspace,(Path(folder)/directory).relative_to(root))
+                except StoryError:continue
+                safe_dirs.append(directory)
+            dirs[:]=safe_dirs
             for name in sorted(names):
                 if name.startswith('.'): continue
                 p=Path(folder)/name
@@ -131,18 +163,42 @@ class Workspaces:
         texts.update(overlays or {})
         return compile_project(texts,characters=self.characters)
 
-    def recover_transactions(self,workspace):
-        folder=Path(workspace['path'])/'.story-transactions'
-        if not folder.exists(): return
+    def transaction_folder(self, workspace):
+        root = self.validate_root(workspace['path'])
+        folder = root / '.story-transactions'
+        if folder.is_symlink() or folder.resolve() != folder:
+            raise StoryError('事务目录不能使用链接')
+        return folder
+
+    def recover_transactions(self, workspace):
+        folder = self.transaction_folder(workspace)
+        if not folder.exists():
+            return
         for txn in folder.iterdir():
-            journal=txn/'journal.json'
-            if not journal.exists(): continue
-            data=json.loads(journal.read_text(encoding='utf-8'))
-            if data['status']=='pending':
-                for i,entry in enumerate(data['files']):
-                    p=self.resolve_path(workspace,entry['path'])
-                    if entry['existed']: p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes((txn/str(i)).read_bytes())
-                    elif p.exists(): p.unlink()
+            if not txn.is_dir() or txn.is_symlink() or txn.resolve() != txn:
+                raise StoryError('事务记录必须位于本地事务目录')
+            journal = txn / 'journal.json'
+            if journal.is_symlink() or journal.resolve() != journal:
+                raise StoryError('事务日志不能使用链接')
+            if not journal.exists():
+                continue
+            data = json.loads(journal.read_text(encoding='utf-8'))
+            prepared = []
+            if data['status'] == 'pending':
+                for i, entry in enumerate(data['files']):
+                    self.validate_writable(entry['path'])
+                    target = self.resolve_path(workspace, entry['path'])
+                    backup = txn / str(i)
+                    if backup.is_symlink() or backup.resolve() != backup:
+                        raise StoryError('事务备份不能使用链接')
+                    prepared.append((target, backup.read_bytes() if entry['existed'] else None))
+                # Validate every destination and backup before restoring any file.
+                for target, content in prepared:
+                    if content is not None:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(content)
+                    elif target.exists():
+                        target.unlink()
             shutil.rmtree(txn)
 
     def apply_file_transaction(self,workspace,changes):
@@ -177,7 +233,10 @@ class Workspaces:
                             if replaced!=original: prepared[entry['path']]=replaced.encode('utf-8')
                 else:
                     prepared[path]=None if change.get('op')=='delete' else change.get('content','').encode('utf-8')
-            txn=Path(workspace['path'])/'.story-transactions'/secrets.token_hex(8);txn.mkdir(parents=True)
+            for prepared_path in prepared:
+                self.validate_writable(prepared_path)
+                self.resolve_path(workspace, prepared_path)
+            txn=self.transaction_folder(workspace)/secrets.token_hex(8);txn.mkdir(parents=True)
             journal=dict(status='pending',files=[])
             for i,(path,data) in enumerate(prepared.items()):
                 p=self.resolve_path(workspace,path);journal['files'].append(dict(path=path,existed=p.exists()))
@@ -224,6 +283,9 @@ class Workspaces:
 
     def publish_version(self,workspace,overlays=None,preview=False):
         with self.lock:
+            for name in (overlays or {}):
+                self.validate_writable(name)
+                self.resolve_path(workspace, name)
             project=self.read_project(workspace,overlays); identifier=('preview-'+workspace['id']) if preview else project['config'].get('id',workspace['id'])
             if not isinstance(identifier,str) or not identifier or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in identifier): raise StoryError('项目 id 只允许字母数字下划线和连字符')
             files=self.scan_files(workspace); hashes={x['path']:digest(self.resolve_path(workspace,x['path']).read_bytes()) for x in files}
@@ -237,7 +299,32 @@ class Workspaces:
                     target=temp/name
                     if not target.resolve().is_relative_to(temp.resolve()): raise StoryError('草稿路径越界')
                     target.parent.mkdir(parents=True,exist_ok=True);target.write_text(text,encoding='utf-8')
-                (temp/'.compiled.json').write_text(json.dumps(project,ensure_ascii=False),encoding='utf-8');temp.rename(folder)
+                payload = json.dumps(project, ensure_ascii=False)
+                (temp/'.compiled.json').write_text(payload, encoding='utf-8')
+                try:
+                    for attempt in range(5):
+                        try:
+                            temp.rename(folder)
+                            break
+                        except OSError as error:
+                            compiled = folder / '.compiled.json'
+                            if compiled.is_file():
+                                # Separate services can publish the same immutable
+                                # content concurrently, each with its own lock.
+                                if json.loads(compiled.read_text(encoding='utf-8')) == json.loads(payload):
+                                    break
+                                raise StoryError('相同发布版本的编译内容不一致') from error
+                            if attempt == 4 or not (isinstance(error, PermissionError) or
+                                                    getattr(error, 'winerror', None) in (5, 32)):
+                                raise
+                            time.sleep(.05 * 2**attempt)
+                finally:
+                    if temp.exists():
+                        resolved = temp.resolve()
+                        if (temp.is_symlink() or not resolved.is_relative_to(self.base.resolve()) or
+                                not temp.name.startswith(version + '.tmp-')):
+                            raise StoryError('发布暂存目录越界')
+                        shutil.rmtree(resolved, ignore_errors=True)
             record=dict(id=identifier,version=version,name=project['config'].get('name',workspace['name']),workspace=workspace['id'],preview=preview)
             self.store.put('story_project',record);self.cache[(identifier,version)]=project
             return record

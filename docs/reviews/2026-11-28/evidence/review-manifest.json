@@ -1,0 +1,30 @@
+{
+  "date": "2026-11-28",
+  "head": "d87b1999e033160d4231805388a60339a8c84add",
+  "source_hash_changes_since_inventory": [],
+  "markdown_link_problems": [],
+  "counts": {
+    "P2": 8,
+    "P1": 4,
+    "P3": 2
+  },
+  "security_counts": {
+    "HIGH": 1,
+    "MEDIUM": 3,
+    "LOW": 1
+  },
+  "reports": {
+    "00_总报告.md": "8720e777d17fdaf8412faef13c0b5eee29a7ea298a8df5cb8c1aff2d262ec6a1",
+    "01_性能审查.md": "2065e729b1f2f0e9ca39499c435b3b5080ee50ed349f60586e0e23284e700c53",
+    "02_平衡性与规则审查.md": "bc41add0f8e555b7b34259d12bee06ef818fdb2d3d14de2331b84e943745cf82",
+    "03_风格与工程质量审查.md": "b1a7f4a8839a85954228e675a1ffceac0e8828d0335d95d469f7afd9fee628ce",
+    "04_本地安全扫描状态.md": "42f00f3334186ae7b01b1f1acc65399ccdd2a0bf91adb21ce9409c642e86f661",
+    "05_安全审查.md": "682945e56a0b2d278c06985c37e183cd8d68f738d38028d961cd14b10b1fbbd3"
+  },
+  "security_evidence": {
+    "summary": "99d40101164f392b59d936c0f9d312a669b3edb24ca791d350784979bb7d3b3d",
+    "probe_script": "3e9a9740bd3adad588ad325fe19149213c7026b5f65aa4a38984cee58d34041c",
+    "probe_output": "c56ec17a7f7c691f6dd82e1eff3c7dec974ea7ba378c2466fcc633a27ae614c5",
+    "daybreak_local_scan_status": "not_executed"
+  }
+}

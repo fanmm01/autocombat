@@ -1,0 +1,6 @@
+PDF 为裁决正文，Markdown 为可编辑文本，CSV 为完整归一值对比。
+workspace-review.patch 为相对 HEAD 的整个工作区补丁，包含本轮开始前已有的结算修复；不能将补丁全部归因于本轮。补丁经过当前工作区反向应用检查，未实际应用或提交。
+两个五小时运行的原始结果和冻结源码留在 analysis-plan.json 所指目录。evidence-manifest.json 可校验交付材料。
+evidence/rating/{before,after}/results.jsonl.gz 首行为 schema 元信息，其后每行是原始任务结果。可按 task.id 恢复为 results/<id>.json，结合对应 manifest 使用比较脚本重算；无需运行正式服务。
+frozen-source.zip 同时保留运行时原评测器和 corrected-evaluator 下的冷启动修正版。两者哈希不同，不得用修正版直接续写旧 manifest。重放证据只说明抽样一致，不是全部记录逐场重放。
+evidence/excluded-classic-supplement 仅供审计，不进入配对结论。原定 09:30 交付未达成，实际编制时间和限制见正文。

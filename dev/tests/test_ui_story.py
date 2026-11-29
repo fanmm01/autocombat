@@ -43,7 +43,7 @@ class StoryUITests(unittest.TestCase):
 
     def _login_author(self, client=None):
         target = client or self.client
-        resp = target.post('/api/ui/autochess/auth/login', json={'username': 'fanmm01', 'password': 'fanmm0829'})
+        resp = target.post('/api/ui/autochess/auth/login', json={'username': 'test_operator', 'password': 'isolated-test-password'})
         self.assertEqual(resp.status_code, 200, resp.get_data(as_text=True))
         return target
 
@@ -68,9 +68,9 @@ class StoryUITests(unittest.TestCase):
             u_story = f'stauth_{secrets.token_hex(3)}'
             auth.register(u_reg, 'pw_test_123')
             created_ids.append(u_reg)
-            auth.grant_admin('fanmm01', u_char, permissions=['character_manage'], password='pw_test_123')
+            auth.grant_admin('test_operator', u_char, permissions=['character_manage'], password='pw_test_123')
             created_ids.append(u_char)
-            auth.grant_admin('fanmm01', u_story, permissions=['story_manage'], password='pw_test_123')
+            auth.grant_admin('test_operator', u_story, permissions=['story_manage'], password='pw_test_123')
             created_ids.append(u_story)
 
             c_reg = backend.app.test_client()
@@ -125,7 +125,7 @@ class StoryUITests(unittest.TestCase):
         self._login_author()
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);(root/'story-projects').mkdir()
-            with patch('ui_story.PROJECT_ROOT',root):
+            with patch('ui_story.PROJECT_ROOT',root), patch.object(self.service.workspaces, 'allowed_roots', [root/'story-projects']):
                 anonymous=backend.app.test_client()
                 self.assertEqual(anonymous.post('/api/ui/story/workspaces/create',json={'name':'覆辙'}).status_code,403)
                 self.assertEqual(self.client.post('/api/ui/story/workspaces/create',json={'name':' '}).status_code,400)
@@ -145,7 +145,7 @@ class StoryUITests(unittest.TestCase):
             root=Path(folder)
             story=root/'story-projects/fuzhe';story.mkdir(parents=True)
             (story/'story.project.json').write_text(json.dumps({'id':'fuzhe','name':'覆辙'},ensure_ascii=False),encoding='utf-8')
-            with patch('ui_story.PROJECT_ROOT',root):
+            with patch('ui_story.PROJECT_ROOT',root), patch.object(self.service.workspaces, 'allowed_roots', [root/'story-projects']):
                 response=self.client.get('/api/ui/story/workspaces')
                 self.assertEqual(response.status_code,200,response.json)
                 self.assertTrue(any(w['name']=='覆辙' and Path(w['path'])==story for w in response.json['workspaces']))
@@ -170,21 +170,27 @@ class StoryUITests(unittest.TestCase):
 
     def test_battle_checkpoint_and_resume(self):
         self.start();self.advance_to('battle_ready');self.command('startBattle')
-        code=self.run['room'];room=self.ui['rooms'][code];room['running']=False
+        code=self.run['room'];room=self.ui['rooms'][code]
+        with self.ui['lock'], backend._lock:
+            room['running']=False
         eng=backend._battles[room['battle_id']]
         self.assertEqual(set(room['controls'].values()),{'ai'})
         self.assertIsNotNone(self.service.runtime.lookup(self.run['id']).get('battle_checkpoint'))
         self.run=self.client.get('/api/ui/story/runs/'+self.run['id']).json
-        self.command('save',{'slot':'battle'})
-        original=copy.deepcopy(self.run)
+        with self.ui['lock'], backend._lock:
+            self.command('save',{'slot':'battle'})
+            saved_initiative=copy.deepcopy(eng._get_initiative())
+            saved_round=eng._get_state()['round']
+            saved_rng=eng._rng.getstate()
         response=self.client.post('/api/ui/rooms/'+code+'/control',json={'op':'step'})
         self.assertEqual(response.status_code,200,response.json)
         self.run=self.client.get('/api/ui/story/runs/'+self.run['id']).json
         self.command('load',{'slot':'battle'})
         restored_room=self.ui['rooms'][self.run['room']];restored=backend._battles[restored_room['battle_id']]
         self.assertFalse(restored_room['running'])
-        self.assertEqual(restored._get_state()['round'],original.get('round',1))
-        self.assertEqual(restored._get_initiative()[0]['userId'],eng._get_initiative()[0]['userId'])
+        self.assertEqual(restored._rng.getstate(),saved_rng)
+        self.assertEqual(restored._get_state()['round'],saved_round)
+        self.assertEqual(restored._get_initiative()[0]['userId'],saved_initiative[0]['userId'])
         self.assertEqual(restored_room['rng'],decode_value(self.service.runtime.lookup(self.run['id'])['battle_checkpoint'])['room']['rng'])
         self.service.battles.detach(self.service.runtime.lookup(self.run['id']))
 
@@ -207,10 +213,13 @@ class StoryUITests(unittest.TestCase):
         self.assertEqual(result.status_code,200,result.json);self.assertEqual(result.json['variables']['signal'],2)
 
     def test_real_ai_two_waves(self):
-        import random
-        self.start('MC1');self.advance_to('battle_ready');self.command('startBattle')
-        room=self.ui['rooms'][self.run['room']];room['running']=False;room['rng']=random.Random(31415).getstate();waves={0}
-        with self.ui['lock']:
+        self.start('MC1');self.advance_to('battle_ready')
+        create_room = self.service.battles.c['create_room_state']
+        def seeded_room(data, owner):
+            return create_room({**data, 'seed': 31415}, owner)
+        with self.ui['lock'], backend._lock, patch.dict(self.service.battles.c, create_room_state=seeded_room):
+            self.command('startBattle')
+            room=self.ui['rooms'][self.run['room']];room['running']=False;waves={0}
             for _ in range(600):
                 run=self.service.runtime.lookup(self.run['id'])
                 if run['status']!='battle':break
@@ -257,6 +266,11 @@ class StoryUITests(unittest.TestCase):
             (root/'check.gmf').write_text('rule CHECK\n{"value":3}',encoding='utf-8')
             rule=dict(syntax='json-v1',returns=['w','l'],executor=dict(kind='exec',argv=[sys.executable,'-c','import json,sys;d=json.load(sys.stdin);print(json.dumps({"result":"w","data":d["input"]}))']))
             (root/'CHECK.rule').write_text(json.dumps(rule),encoding='utf-8')
+            import os
+            approval=patch.dict(os.environ, {'AUTOCOMBAT_STORY_EXEC_ALLOWLIST': json.dumps([rule['executor']['argv']])})
+            approval.start();self.addCleanup(approval.stop)
+            self.service.workspaces.allowed_roots.append(root)
+            self.addCleanup(self.service.workspaces.allowed_roots.remove, root)
             self.service.workspaces.publish_version(self.service.workspaces.open_workspace(root))
             response=self.client.post('/api/ui/story/runs',json={'project':identifier,'flow':'A'});self.assertEqual(response.status_code,200,response.json);self.run=response.json
             self.assertEqual(self.run['status'],'external_ready');self.command('executeExternal')

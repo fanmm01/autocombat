@@ -1,0 +1,1 @@
+{"groups": 10665, "bouts": 84760, "failed_groups": 0, "cache_hits": 0, "worker_seconds": 134741.10044899082, "incomplete_rings": 57}

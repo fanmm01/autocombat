@@ -1,0 +1,24 @@
+✔ backend requests carry the service credential without exposing it to external URLs (11.0139ms)
+✔ old/invalid group modes migrate once, independently in groups and private chats (11.3407ms)
+✔ setab 0/1 are safe compatibility aliases; help only advertises backend mode (10.9758ms)
+✔ reaction timing 0/1 and pre-battle bindings/preferences remain available (13.2443ms)
+✔ stale local battles cannot execute attacks, skills, turns or GM mutations (6.1253ms)
+✔ old start commands route to the backend and migrate old modes (4.3588ms)
+✔ backend actions still route correctly with old mode settings (4.7663ms)
+✔ network failure cannot fall back to local resolution or discard the battle (3.0592ms)
+✔ backend reactions still route to the server and clear pending data on success (3.5542ms)
+✔ ending writes final HP/MP/SAN, including zero, before cleanup, without restoring old HP (4.6935ms)
+✔ old or incomplete backend responses cannot write cards or call destructive end (5.8634ms)
+✔ shared control and multiple characters write separate players and serial prefixes (3.4578ms)
+✔ write/readback failure preserves snapshot and battle for an idempotent retry (3.0967ms)
+✔ failed commit retains snapshot and can be retried without obtaining another final state (3.4004ms)
+✔ natural endings settle automatically, while preparation retains the battle (2.9315ms)
+✔ duplicate simultaneous end commands share one prepare and commit (3.2459ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 344.7297
