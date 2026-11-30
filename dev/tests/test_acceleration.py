@@ -1,3 +1,4 @@
+from infrastructure.source_manifest import backend_sources
 """Real spawn-process regression checks for accelerated CLI/browser entrypoints."""
 import json
 import os
@@ -14,9 +15,11 @@ class AccelerationTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        for path in ROOT.glob('*.py'):
+        for path in backend_sources(ROOT):
             if path.name != 'autocombat_backend.py':
-                shutil.copy2(path, self.root/path.name)
+                target = self.root/path.relative_to(ROOT)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, target)
         shutil.copy2(ROOT/'ai_weights.json', self.root/'ai_weights.json')
 
     def tearDown(self):
@@ -71,7 +74,7 @@ class AccelerationTests(unittest.TestCase):
         self.assertEqual(combat(games[0]),combat(games[1]))
 
     def test_prelim_all_formats_reproducible(self):
-        from combat_defaults import DEFAULTS
+        from config.combat_defaults import DEFAULTS
         cfg={**DEFAULTS,'MAX_ROUNDS_PRELIM':1,'MAX_ROUNDS_PRELIM_BY_FORMAT':{'1v1':1,'2v2':1,'3v3':1},
              'RR_ROUNDS_1V1':1,'TARGET_1V1_MATCHES':8,'RR_ROUNDS_2V2':1,'RR_ROUNDS_3V3':1,
              'TARGET_TEAM_MATCHES':1,
@@ -97,9 +100,11 @@ class AccelerationTests(unittest.TestCase):
         fixture=fixtures.ManagementTests('runTest')
         fixture.setUp()
         try:
-            for path in self.root.glob('*.py'):
+            for path in backend_sources(self.root):
                 if path.name != 'characters_data.py':
-                    shutil.copy2(path, fixture.root/path.name)
+                    target = fixture.root/path.relative_to(self.root)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(path, target)
             response=fixture.client.post('/api/ui/tournaments',json=dict(format='1v1',seed=17,
                 teams=[['Y1'],['Y2'],['Y3'],['Y4']]))
             self.assertEqual(response.status_code,200)

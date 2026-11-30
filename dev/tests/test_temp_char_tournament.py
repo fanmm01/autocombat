@@ -17,8 +17,8 @@ BACKEND_DIR = ROOT / 'backend'
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
-import characters_data  # noqa: E402
-from combat_defaults import DEFAULTS as SETTING_DEFAULTS  # noqa: E402
+from catalog import characters_data  # noqa: E402
+from config.combat_defaults import DEFAULTS as SETTING_DEFAULTS  # noqa: E402
 import temp_char_tournament as tct  # noqa: E402
 
 

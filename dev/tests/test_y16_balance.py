@@ -6,9 +6,9 @@ import random
 import unittest
 from unittest.mock import patch
 
-import ai_trainer as tr
-import battle_engine as be
-import characters_data as cd
+from ai.legacy import ai_trainer as tr
+from combat import battle_engine as be
+from catalog import characters_data as cd
 
 
 def setup(cls=be.FullBattleEngine, reverse=False):
@@ -229,7 +229,7 @@ class MoonTests(unittest.TestCase):
 
     def test_pvp_volley_resumes_without_recharging_or_repeating_writing(self):
         with patch.object(logging.handlers, 'RotatingFileHandler', return_value=logging.NullHandler()):
-            import battle_http_server as srv
+            from api import battle_http_server as srv
         en = setup(srv.PvPFullBattleEngine)
         _, ch = moon(en)
         en._execute_spell('actor', 'actor', spell(en, 8))

@@ -4,9 +4,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-import battle_engine as be
-import characters_data as cd
-from battle_http_server import PvPFullBattleEngine, ReactionNeeded
+from combat import battle_engine as be
+from catalog import characters_data as cd
+from api.battle_http_server import PvPFullBattleEngine, ReactionNeeded
 
 
 CLASSES = (be.FullBattleEngine, be.FastBattleEngine, PvPFullBattleEngine)
@@ -79,8 +79,8 @@ class ThresholdTests(unittest.TestCase):
 
 class SpearTests(unittest.TestCase):
     def test_training_tournament_command_and_http_ai_reach_same_formula(self):
-        import ai_trainer
-        import battle_http_server as srv
+        from ai.legacy import ai_trainer
+        from api import battle_http_server as srv
         from tests.test_summon_groups import battle_classes
         classes, _ = battle_classes()
         for mode in ('training', 'tournament', 'http_ai'):
@@ -167,7 +167,7 @@ class SpearTests(unittest.TestCase):
                 self.assertEqual(heals, [])
 
     def test_pvp_pause_resume_preserves_enemy_formula_and_charges_once(self):
-        import battle_http_server as srv
+        from api import battle_http_server as srv
         for dodge_roll, expected in [(1, 0), (99, 5)]:
             e = setup(PvPFullBattleEngine)
             e._set_effects([])

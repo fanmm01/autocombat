@@ -114,8 +114,8 @@ def prepare(args, suites=None):
         bank = json.loads((args.source_run / 'anchors.json').read_text(encoding='utf-8'))
     else:
         config = manifest(suites, args.seed, 2)
-        import characters_data as cd
-        from autochess_catalog import UNIT_CATALOG
+        from catalog import characters_data as cd
+        from autochess.autochess_catalog import UNIT_CATALOG
 
         config['roles'] = {s: unit['role'] for s, unit in UNIT_CATALOG.items()}
         bank = freeze_anchor(
@@ -401,6 +401,7 @@ def main(argv=None, suites=None):
         if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() != sha:
             raise ValueError('Frozen snapshot was modified')
         if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
     if (source_root / 'ai_weights.json').exists():
         if (
@@ -420,6 +421,7 @@ def main(argv=None, suites=None):
         if target.exists() and hashlib.sha256(target.read_bytes()).hexdigest() != sha:
             raise ValueError('Evaluator snapshot changed')
         if not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
     total = minutes * 60
     start = launch['started_epoch']

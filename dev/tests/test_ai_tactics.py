@@ -4,13 +4,13 @@ import random
 import unittest
 from unittest.mock import patch
 
-import ai_battle
-import ai_tactics
-import arena_presets as ap
-import battle_engine as be
-from autochess_catalog import CHAR_DATA_BY_SERIAL
-from battle_engine import FullBattleEngine
-from characters_data import load_character_to_engine
+from ai.legacy import ai_battle
+from ai.legacy import ai_tactics
+from combat import arena_presets as ap
+from combat import battle_engine as be
+from autochess.autochess_catalog import CHAR_DATA_BY_SERIAL
+from combat.battle_engine import FullBattleEngine
+from catalog.characters_data import load_character_to_engine
 
 
 class AiTacticsTests(unittest.TestCase):

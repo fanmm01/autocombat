@@ -21,7 +21,7 @@ import {
   type AutoChessMatchSummary,
   type AutoChessRuleset,
 } from '../net/autochessApi';
-import { getSavedPlayerName, setSavedPlayerName } from '../net/transport';
+import { getSavedPlayerName, setSavedPlayerName } from '../platform/wechat/transport';
 import {
   PALETTE,
   Stage,
@@ -34,8 +34,8 @@ import {
   promptInput,
   strokeRoundRect,
   tierColor,
-} from '../engine/ui';
-import { WikiModal } from '../engine/wikiModal';
+} from '../rendering/ui';
+import { WikiModal } from '../components/wikiModal';
 
 export interface LobbyHost {
   stage: Stage;

@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from tests.test_battle_execution import http_module
-import characters_data as cd
+from catalog import characters_data as cd
 
 
 class BrowserUITests(unittest.TestCase):
@@ -412,8 +412,8 @@ class BrowserUITests(unittest.TestCase):
         self.assertTrue((management.runtime / 'jobs' / jid / 'stderr.log').is_file())
 
     def test_concurrent_prelims_share_the_server_queue(self):
-        from combat_settings import settings_scope
-        from ui_simulation_queue import SimulationQueue
+        from config.combat_settings import settings_scope
+        from simulation.ui_simulation_queue import SimulationQueue
 
         with patch.dict(os.environ, {'AUTOCOMBAT_WEB_WORKERS': ''}), patch.object(os, 'process_cpu_count', return_value=4, create=True):
             self.assertEqual(SimulationQueue().workers, 2)
@@ -476,7 +476,7 @@ class BrowserUITests(unittest.TestCase):
 
     def test_task_service_ignores_owned_prelim_and_resumes_after_owner_exits(self):
         from flask import Blueprint
-        from ui_tasks import Tasks, lock_job
+        from web.ui_tasks import Tasks, lock_job
 
         manager, store, tasks = (self.ext[name] for name in ('management', 'store', 'tasks'))
         jid = 'test-prelim-recovery'
@@ -792,7 +792,7 @@ class BrowserUITests(unittest.TestCase):
             self.assertTrue(all(call.args[1] == target for call in attack.call_args_list))
 
     def test_tournament_watch_reuses_room_and_commits_manual_result_once(self):
-        from ui_tournaments import bracket
+        from web.ui_tournaments import bracket
         with self.ext['lock']:
             response = self.client.post('/api/ui/tournaments', json={'format': '1v1', 'seed': 77,
                 'teams': [['Y1'], ['Y2'], ['Y3'], ['Y4']]})

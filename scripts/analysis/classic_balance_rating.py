@@ -39,9 +39,9 @@ _BACKEND = os.path.join(_ROOT, 'backend')
 if _BACKEND not in sys.path:
     sys.path.insert(0, _BACKEND)
 
-from characters_data import ALL_CHARACTERS  # noqa: E402
-from team_validation import validate_team
-from combat_defaults import DEFAULTS  # noqa: E402
+from catalog.characters_data import ALL_CHARACTERS  # noqa: E402
+from application.team_validation import validate_team
+from config.combat_defaults import DEFAULTS  # noqa: E402
 
 # 预赛原版回合上限（combat_defaults.DEFAULTS['MAX_ROUNDS_PRELIM_BY_FORMAT']）
 MAX_ROUNDS = {'1v1': 20, '2v2': 30, '3v3': 45}
@@ -112,7 +112,7 @@ def build_fixtures(teams, solo_cycles, team_cycles, rng):
 
 def run_fixtures(fixtures, settings, season, workers, seed, progress_every=250):
     """在 spawn 进程池中跑完赛程，返回按赛程顺序排列的对局记录。"""
-    from sim_parallel import Battles
+    from simulation.sim_parallel import Battles
 
     rng = random.Random(seed)
     seeds = [rng.getrandbits(63) for _ in fixtures]

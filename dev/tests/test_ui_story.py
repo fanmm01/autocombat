@@ -5,9 +5,9 @@ import unittest
 import tempfile
 from unittest.mock import patch
 from pathlib import Path
-import battle_http_server as backend
-from story_models import StoryError
-from story_state_codec import capture_room,restore_room_state,encode_value,decode_value
+from api import battle_http_server as backend
+from story.story_models import StoryError
+from story.story_state_codec import capture_room, restore_room_state, encode_value, decode_value
 
 
 class StoryUITests(unittest.TestCase):
@@ -102,7 +102,7 @@ class StoryUITests(unittest.TestCase):
     def test_save_load_does_not_restore_gate_profile(self):
         self.start();self.command('save',{'slot':'before'})
         internal=self.service.runtime.lookup(self.run['id']);profile=self.service.runtime.profile(internal['project'],internal['owner'])
-        from story_gates import apply_gate_command
+        from story.story_gates import apply_gate_command
         apply_gate_command(self.service.runtime.project(internal),profile,'UNLOCK','crossroads[1]');self.service.runtime.save_profile(profile)
         self.command('load',{'slot':'before'})
         updated=self.service.runtime.profile(internal['project'],internal['owner'])
@@ -125,7 +125,7 @@ class StoryUITests(unittest.TestCase):
         self._login_author()
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);(root/'story-projects').mkdir()
-            with patch('ui_story.PROJECT_ROOT',root), patch.object(self.service.workspaces, 'allowed_roots', [root/'story-projects']):
+            with patch('web.ui_story.PROJECT_ROOT',root), patch.object(self.service.workspaces, 'allowed_roots', [root/'story-projects']):
                 anonymous=backend.app.test_client()
                 self.assertEqual(anonymous.post('/api/ui/story/workspaces/create',json={'name':'覆辙'}).status_code,403)
                 self.assertEqual(self.client.post('/api/ui/story/workspaces/create',json={'name':' '}).status_code,400)
@@ -145,7 +145,7 @@ class StoryUITests(unittest.TestCase):
             root=Path(folder)
             story=root/'story-projects/fuzhe';story.mkdir(parents=True)
             (story/'story.project.json').write_text(json.dumps({'id':'fuzhe','name':'覆辙'},ensure_ascii=False),encoding='utf-8')
-            with patch('ui_story.PROJECT_ROOT',root), patch.object(self.service.workspaces, 'allowed_roots', [root/'story-projects']):
+            with patch('web.ui_story.PROJECT_ROOT',root), patch.object(self.service.workspaces, 'allowed_roots', [root/'story-projects']):
                 response=self.client.get('/api/ui/story/workspaces')
                 self.assertEqual(response.status_code,200,response.json)
                 self.assertTrue(any(w['name']=='覆辙' and Path(w['path'])==story for w in response.json['workspaces']))
@@ -244,7 +244,7 @@ class StoryUITests(unittest.TestCase):
         self.assertEqual(engine._get_combat_hp(uid),hp);self.assertFalse(room['running'])
 
     def test_carry_groups_preserve_and_reset_independently(self):
-        from story_game import normalize_carry_policy
+        from story.story_game import normalize_carry_policy
         self.start('MC1');self.advance_to('battle_ready');self.command('startBattle')
         room=self.ui['rooms'][self.run['room']];room['running']=False;engine=backend._battles[room['battle_id']]
         uid=room['story_rosters']['Y'][0];character=engine.get_char(uid);baseline=copy.deepcopy(room['story_baselines'][uid])

@@ -42,8 +42,8 @@ def worker_init(snapshot, source_hashes, bank):
     _worker_init(snapshot, source_hashes)
     global _BANK
     _BANK = bank
-    import ai_battle as ab
-    import autochess_match as am
+    from ai.legacy import ai_battle as ab
+    from autochess import autochess_match as am
 
     def install(base):
         class BenchmarkEngine(base):
@@ -81,8 +81,8 @@ def frozen_background(task):
         return
     if not _BANK or task['anchor_hash'] != _BANK['hash']:
         raise ValueError('Frozen benchmark bank mismatch')
-    import ai_battle as ab
-    import autochess_catalog as ac
+    from ai.legacy import ai_battle as ab
+    from autochess import autochess_catalog as ac
 
     background = {s for s, _ in task['allies'] + task['opponents']}
     frozen = {c['serial']: c for c in _BANK['characters'] if c['serial'] in background}
@@ -118,7 +118,7 @@ def bout(task, left, right, seed, mirror):
     random.seed(seed)
     try:
         if task['suite'] == 'classic':
-            import ai_battle as ab
+            from ai.legacy import ai_battle as ab
 
             tournament = ab.Tournament()
             tournament.init_characters()
@@ -135,7 +135,7 @@ def bout(task, left, right, seed, mirror):
                 0,
                 {1: 20, 2: 30, 3: 45}[len(left)],
             )[3]
-        from autochess_match import AutoChessMatch
+        from autochess.autochess_match import AutoChessMatch
 
         match = AutoChessMatch(seed=0, ruleset=task['suite'])
         return match._run_headless_bout(

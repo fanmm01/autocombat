@@ -1,6 +1,6 @@
 import unittest
-from story_text import parse_text,parse_mem_arguments,compile_scene,walk_ops
-from story_models import StoryError
+from story.story_text import parse_text, parse_mem_arguments, compile_scene, walk_ops
+from story.story_models import StoryError
 
 
 class StoryTextTests(unittest.TestCase):

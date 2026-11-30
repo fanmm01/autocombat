@@ -1,4 +1,4 @@
-import { ApiError, api } from '../types';
+import { ApiError, api } from '../shared/types';
 import type {
   AutoChessAccount,
   AutoChessAuthState,

@@ -1,3 +1,5 @@
+from catalog.character_source import read_character_source
+from infrastructure.source_manifest import backend_sources
 """Settings persistence, authorization, pinned rules and live tournament pacing."""
 import ast
 import copy
@@ -16,20 +18,13 @@ from unittest.mock import patch
 
 from flask import Blueprint, Flask, request
 
-from autochess_auth import (
-    AutoChessAuthService,
-    PERM_CHARACTER_MANAGE,
-    PERM_SERVER_MANAGE,
-    PRIMARY_ADMIN_DEFAULT_PASSWORD,
-    PRIMARY_ADMIN_USERNAME,
-)
-from combat_defaults import DEFAULTS
-from combat_settings import (SettingsStore, configure, default_store, metadata,
-                             settings_scope, snapshot, validate, value)
-from ui_management import Management
-from ui_settings import Settings
-from ui_store import Store
-from ui_tournaments import Tournaments, bracket
+from accounts.autochess_auth import AutoChessAuthService, PERM_CHARACTER_MANAGE, PERM_SERVER_MANAGE, PRIMARY_ADMIN_DEFAULT_PASSWORD, PRIMARY_ADMIN_USERNAME
+from config.combat_defaults import DEFAULTS
+from config.combat_settings import SettingsStore, configure, default_store, metadata, settings_scope, snapshot, validate, value
+from web.ui_management import Management
+from web.ui_settings import Settings
+from infrastructure.ui_store import Store
+from web.ui_tournaments import Tournaments, bracket
 
 ROOT = (Path(__file__).resolve().parents[2] / 'backend')
 
@@ -39,8 +34,11 @@ class SettingsTests(unittest.TestCase):
         self.previous_store = default_store()
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        for path in ROOT.glob('*.py'):
-            if path.name != 'autocombat_backend.py': shutil.copy2(path, self.root/path.name)
+        for path in backend_sources(ROOT):
+            if path.name != 'autocombat_backend.py':
+                target = self.root/path.relative_to(ROOT)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, target)
         (self.root/'ai_weights.json').write_text('{}', encoding='utf-8')
         spec = importlib.util.spec_from_file_location('settings_test_data', self.root/'characters_data.py')
         module = importlib.util.module_from_spec(spec)
@@ -151,7 +149,7 @@ class SettingsTests(unittest.TestCase):
         presets = [['Y1','Y2'], ['Y3','Y4'], ['Y5','Y6'], ['Y7','Y8']]
         self.assertEqual(self.save({'TEAM_TABLES_2V2': presets, 'RR_ROUNDS_2V2': 1, 'TARGET_TEAM_MATCHES': 3, 'RANDOM_BONUS_2V2': 0,
                                    'MAP_SIZES_2V2': ['8x8'], 'BO_N_FINAL': 3}).status_code, 200)
-        import team_tables
+        from config import team_tables
         self.assertEqual(team_tables.TEAM_TABLES_2V2, presets)
         created = self.client.post('/api/ui/tournaments', json={'format': '2v2', 'seed': 5})
         self.assertEqual(created.status_code, 200, created.get_data(as_text=True))
@@ -198,7 +196,7 @@ class SettingsTests(unittest.TestCase):
             yield json.dumps({'result': {'winner': 'Y', 'rounds': 2}})
         proc.stdout = output()
         self.tournaments.workers['pacing'] = proc, None
-        with patch('ui_tournaments.time.sleep', side_effect=waits.append):
+        with patch('web.ui_tournaments.time.sleep', side_effect=waits.append):
             result = self.tournaments.simulate('pacing', t, dict(a=0, b=1, map_size='10x10', seed=1), verbose=True)
         self.assertEqual(waits, [0.2, 0])
         self.assertEqual(result['winner'], 'Y')
@@ -235,8 +233,8 @@ class SettingsTests(unittest.TestCase):
         self.assertTrue(result['timeout'])
 
     def test_engine_defaults_and_live_log_levels_use_settings(self):
-        import ai_battle
-        import battle_engine
+        from ai.legacy import ai_battle
+        from combat import battle_engine
         cfg = {**snapshot(), 'DEFAULT_MAP_SIZE': '8x12'}
         with settings_scope(cfg):
             for engine_type in (battle_engine.FullBattleEngine, battle_engine.FastBattleEngine):
@@ -258,7 +256,7 @@ class SettingsTests(unittest.TestCase):
 
 class SettingsExtractionTests(unittest.TestCase):
     def test_all_original_config_names_remain_accessible_and_described(self):
-        import ai_battle
+        from ai.legacy import ai_battle
         self.assertEqual(set(DEFAULTS), set(metadata()))
         with settings_scope(copy.deepcopy(DEFAULTS)):
             self.assertEqual(ai_battle.CUSTOM_BATTLE_DELAY, value('DELAY_CUSTOM_TURN'))

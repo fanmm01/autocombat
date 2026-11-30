@@ -3,13 +3,65 @@ import unittest
 from collections import Counter
 from unittest.mock import patch
 
-import autochess_catalog as catalog
-from autochess_match import AutoChessMatch
-from battle_engine import FullBattleEngine
-from characters_data import SUMMON_TEMPLATES
+from autochess import autochess_catalog as catalog
+from autochess.autochess_match import AutoChessMatch
+from combat.battle_engine import FullBattleEngine
+from catalog.characters_data import SUMMON_TEMPLATES
 
 
 class AutoChessHalfHsTests(unittest.TestCase):
+    def _load_y8_spells(self, star, ruleset):
+        engine = FullBattleEngine()
+        allies = [{'uid': 'baker', 'serial': 'Y8', 'star': star},
+                  {'uid': 'ally', 'serial': 'Y4', 'star': 3}]
+        catalog.apply_autochess_modifiers(engine, 'Y', allies, {}, ruleset=ruleset)
+        catalog.apply_autochess_modifiers(
+            engine, 'X', [{'uid': 'enemy', 'serial': 'Y1'}], {}, ruleset=ruleset)
+        engine.setup_battle(['baker', 'ally'], ['enemy'], autochess_mode=True)
+        return engine, {s['index']: s for s in engine.load_spells('baker')}
+
+    def test_y8_nerf2_lowers_only_half_hs_two_star_cake_bonus(self):
+        catalog.Y8_SCREEN_VARIANT = 'nerf2'
+        self.addCleanup(setattr, catalog, 'Y8_SCREEN_VARIANT', 'control')
+
+        half_two = catalog.get_bihami_cake_scaling(2, 'half_hs')
+        self.assertEqual(half_two['combat_bonus'], 12)
+        self.assertEqual(half_two['combat_rounds'], 2)
+        self.assertEqual(half_two['recovery_mult'], 1.0)
+        self.assertEqual(catalog.get_bihami_cake_scaling(2, 'standard')['combat_bonus'], 20)
+        self.assertIsNone(catalog.get_bihami_cake_scaling(1, 'half_hs'))
+        self.assertEqual(catalog.get_bihami_cake_scaling(3, 'half_hs')['combat_bonus'], 25)
+
+    def test_y8_half_hs_one_star_defaults_to_weakened_recovery_feast(self):
+        _, spells = self._load_y8_spells(1, 'half_hs')
+        self.assertNotIn(7, spells)
+        feast = spells[4]
+        self.assertTrue(feast['_once_per_battle'])
+        self.assertEqual([effect['制造物模板'] for effect in feast['effects']], ['蛋糕HP', '蛋糕MP'])
+        for effect in feast['effects']:
+            with self.subTest(template=effect['制造物模板']):
+                self.assertEqual(effect['制造个数'], 2)
+                self.assertEqual(effect['分发自留'], 1)
+                self.assertEqual(effect['分发队友每人'], 1)
+                self.assertEqual(effect['分发给总数上限'], 3)
+                self.assertEqual(effect['分发给总数公式'], {'加': -1, '每人': 1})
+                self.assertEqual(effect['分发人数覆盖'], {
+                    '1': {'分发自留': 2},
+                    '2': {'分发自留': 1, '分发队友每人': 1},
+                })
+        self.assertEqual(catalog.get_bihami_cake_scaling(2, 'half_hs')['combat_bonus'], 20)
+
+        for star in (2, 3):
+            with self.subTest(star=star):
+                _, higher_spells = self._load_y8_spells(star, 'half_hs')
+                self.assertEqual(higher_spells[4]['effects'][1]['制造个数'], 3)
+                self.assertIn(7, higher_spells)
+
+        half_wiki = catalog.build_unit_wiki('Y8', 'half_hs')
+        standard_wiki = catalog.build_unit_wiki('Y8', 'standard')
+        self.assertTrue(any(note.startswith('1★ 解锁弱化恢复款待') for note in half_wiki['tuning_notes']))
+        self.assertTrue(any(note.startswith('2★ 解锁恢复款待和进攻款待') for note in standard_wiki['tuning_notes']))
+
     def test_bihami_half_hs_cakes_use_the_bakers_tuning_in_battle_and_wiki(self):
         wiki = catalog.build_unit_wiki('Y8', 'half_hs')
         for star in (1, 2, 3):
@@ -35,7 +87,7 @@ class AutoChessHalfHsTests(unittest.TestCase):
                 metadata = {'sourceUserId': 'baker', 'sourceTeam': 'Y'}
                 eng.add_item_to_inventory('ally', '蛋糕HP', 1, metadata=metadata)
                 eng.add_item_to_inventory('ally', '蛋糕MP', 1, metadata=metadata)
-                with patch('battle_engine.roll_dice', side_effect=lambda value, **_rng_context: 0 if str(value) == '0' else 10):
+                with patch('combat.battle_engine.roll_dice', side_effect=lambda value, **_rng_context: 0 if str(value) == '0' else 10):
                     for item in ('蛋糕HP', '蛋糕MP'):
                         self.assertTrue(eng._eat_cake('ally', 'ally', item_name=item, source='personal')[1])
                 self.assertEqual(eng._get_combat_hp('ally'), 10 + int(10 * mult))

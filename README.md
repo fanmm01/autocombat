@@ -1,6 +1,6 @@
 # autocombat · 星序战术平台
 
-> **当前版本**：`v0.6.0.4.4` ｜ **开源协议**：[MIT License](LICENSE)
+> **当前版本**：`v0.6.0.4.5` ｜ **开源协议**：[MIT License](LICENSE)
 
 基于 **CoC 7 版（Call of Cthulhu）** 规则构建的魔法少女半自动战斗引擎与多模式战术平台。项目以单一战斗引擎与统一角色数据源（`backend/characters_data.py`）为核心，同时提供 **浏览器战术室（WebUI）**、**星序自走棋**、**WebGAL 剧情创作与播放系统**、**多进程 AI 模拟／训练／锦标赛**、**SealDice（海豹骰）插件** 以及 **微信小游戏客户端**。
 
@@ -499,3 +499,8 @@ autocombat/
 
 - 本项目源码采用 [MIT License](LICENSE) 开源（Copyright © 2026 `@fanmm01`）。
 - 剧情模式内置的修改版 **WebGAL** 引擎遵循 Mozilla Public License 2.0，其余第三方依赖与媒体资源授权详见 [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md)。
+
+
+## 源码目录整理
+
+后端业务实现按 combat、application、characters、ai、story、web 等二级包归置；旧命令和导入入口保留。网页与微信小游戏也按现有职责归置，不调整功能和规则。详见 [代码目录与迁移说明](docs/代码目录与迁移说明.md)及[角色机制归属](docs/角色机制归属.md)。

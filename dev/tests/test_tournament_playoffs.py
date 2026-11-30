@@ -4,10 +4,9 @@ from collections import Counter
 import random
 import unittest
 
-from combat_defaults import DEFAULTS
-from tournament_playoffs import (DEFAULT_CONFIG, FORMATS, build, finished, group_tables,
-                                 participant, qualifiers, settle_reset, validate_config)
-from ui_tournaments import bracket, ready
+from config.combat_defaults import DEFAULTS
+from simulation.tournament_playoffs import DEFAULT_CONFIG, FORMATS, build, finished, group_tables, participant, qualifiers, settle_reset, validate_config
+from web.ui_tournaments import bracket, ready
 
 
 def fixture(fmt, seed=1, draw='ranked', reset=False):

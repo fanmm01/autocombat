@@ -10,12 +10,12 @@ import threading
 import unittest
 from unittest.mock import patch
 
-from autochess_auth import AutoChessAuthService, KIND_ACCOUNT, KIND_TOKEN, _hash_password
-from autochess_match import AutoChessMatch
-from story_workspace import Workspaces
-from story_models import StoryError
-from ui_store import Store
-from ui_entity_cache import EntityRegistry
+from accounts.autochess_auth import AutoChessAuthService, KIND_ACCOUNT, KIND_TOKEN, _hash_password
+from autochess.autochess_match import AutoChessMatch
+from story.story_workspace import Workspaces
+from story.story_models import StoryError
+from infrastructure.ui_store import Store
+from infrastructure.ui_entity_cache import EntityRegistry
 
 
 class ReviewFixTests(unittest.TestCase):
@@ -202,7 +202,7 @@ class ReviewFixTests(unittest.TestCase):
         self.assertFalse((creative / 'server.py').exists())
 
     def test_story_programs_need_explicit_host_approval(self):
-        from story_rules import execute_rule
+        from story.story_rules import execute_rule
         import sys
 
         rule = dict(
@@ -212,7 +212,7 @@ class ReviewFixTests(unittest.TestCase):
         )
         with (
             patch.dict(os.environ, {'AUTOCOMBAT_STORY_EXEC_ALLOWLIST': '[]'}),
-            patch('story_rules.subprocess.Popen') as process,
+            patch('story.story_rules.subprocess.Popen') as process,
         ):
             with self.assertRaises(StoryError):
                 execute_rule(rule, {}, 'unapproved-program')
@@ -238,8 +238,8 @@ class ReviewFixTests(unittest.TestCase):
 
     def test_plugin_auth_and_process_output_are_isolated(self):
         from flask import Flask
-        from legacy_api import register_plugin_auth, run_simulation
-        from ui_simulation_queue import SimulationQueue
+        from api.legacy_api import register_plugin_auth, run_simulation
+        from simulation.ui_simulation_queue import SimulationQueue
         import subprocess
         import sys
         from concurrent.futures import ThreadPoolExecutor
@@ -275,7 +275,7 @@ class ReviewFixTests(unittest.TestCase):
             )
 
         with (
-            patch('legacy_api._run_child', side_effect=child),
+            patch('api.legacy_api._run_child', side_effect=child),
             ThreadPoolExecutor(max_workers=2) as pool,
         ):
             responses = list(pool.map(request, [111, 222]))
@@ -334,7 +334,7 @@ class ReviewFixTests(unittest.TestCase):
             registry.admit()
 
     def test_simulation_timeout_terminates_owned_process(self):
-        from legacy_api import _run_child
+        from api.legacy_api import _run_child
         import subprocess
         import sys
 
@@ -348,7 +348,7 @@ class ReviewFixTests(unittest.TestCase):
                 self.addCleanup(lambda: process.poll() is None and process.kill())
             return process
 
-        with patch('legacy_api.subprocess.Popen', side_effect=spawn):
+        with patch('api.legacy_api.subprocess.Popen', side_effect=spawn):
             with self.assertRaises(subprocess.TimeoutExpired):
                 _run_child(command, self.root, dict(os.environ), timeout=0.1)
         self.assertEqual(len(owned), 1)

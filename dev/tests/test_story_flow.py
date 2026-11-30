@@ -1,7 +1,7 @@
 import unittest
-from story_flow import parse_flow,parse_entry_header,build_graph,apply_graph_edit,resolve_target
-from story_expression import value,parse_expression
-from story_models import StoryError
+from story.story_flow import parse_flow, parse_entry_header, build_graph, apply_graph_edit, resolve_target
+from story.story_expression import value, parse_expression
+from story.story_models import StoryError
 
 
 class StoryFlowTests(unittest.TestCase):

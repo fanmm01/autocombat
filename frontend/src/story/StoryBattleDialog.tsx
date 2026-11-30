@@ -1,5 +1,5 @@
 import type {ReactNode} from 'react';
-import type {Character} from '../types';
+import type {Character} from '../shared/types';
 import type {StoryRun} from './types';
 import {Swords,ArrowRight,Heart} from 'lucide-react';
 export function StoryBattleDialog({run,catalog,busy,onStart,renderCharacter}:{run:StoryRun;catalog:Character[];busy:boolean;onStart:()=>void;renderCharacter:(c:Character)=>ReactNode}) {

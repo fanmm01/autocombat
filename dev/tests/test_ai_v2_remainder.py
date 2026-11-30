@@ -119,7 +119,7 @@ class TrainingBoundaryTests(unittest.TestCase):
                 def predict(model, row, head='actor'):
                     return 0.3 if head == 'critic' else 0.0
 
-                with (patch('ai_environment.CombatEnvironment', Environment),
+                with (patch('ai.v2.ai_environment.CombatEnvironment', Environment),
                       patch.object(training, '_potential', side_effect=[0.2, 0.6]) as potential,
                       patch.object(training, 'predict', side_effect=predict)):
                     episode = training.collect_episode(

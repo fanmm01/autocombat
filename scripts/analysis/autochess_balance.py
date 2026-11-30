@@ -22,14 +22,14 @@ _BACKEND = os.path.join(_ROOT, 'backend')
 if _BACKEND not in sys.path:
     sys.path.insert(0, _BACKEND)
 
-from ai_battle import AIController, BattleEngine, DisplayLevel
-from ai_trainer import affordable_actions, get_available_actions
-from ai_tactics import plan_formation
-from arena_presets import build_arena_map
-from autochess_ai import run_commander_prep
-from autochess_catalog import CHAR_DATA_BY_SERIAL, POOL_COUNTS, UNIT_CATALOG
-from autochess_match import AutoChessMatch
-from characters_data import load_character_to_engine
+from ai.legacy.ai_battle import AIController, BattleEngine, DisplayLevel
+from ai.legacy.ai_trainer import affordable_actions, get_available_actions
+from ai.legacy.ai_tactics import plan_formation
+from combat.arena_presets import build_arena_map
+from autochess.autochess_ai import run_commander_prep
+from autochess.autochess_catalog import CHAR_DATA_BY_SERIAL, POOL_COUNTS, UNIT_CATALOG
+from autochess.autochess_match import AutoChessMatch
+from catalog.characters_data import load_character_to_engine
 
 
 class _LegacyRuleAI(AIController):

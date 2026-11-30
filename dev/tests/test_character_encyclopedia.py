@@ -6,9 +6,9 @@ import unittest
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-import battle_engine as be
-import characters_data as cd
-from character_encyclopedia import ARTICLES, ARTICLE_ORDER, PROFILES, encyclopedia
+from combat import battle_engine as be
+from catalog import characters_data as cd
+from catalog.character_encyclopedia import ARTICLES, ARTICLE_ORDER, PROFILES, encyclopedia
 from tests.encyclopedia_helpers import resolved_encyclopedia
 
 ROOT = Path(__file__).resolve().parents[2]

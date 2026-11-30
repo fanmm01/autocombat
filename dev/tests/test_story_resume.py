@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-import battle_http_server as backend
+from api import battle_http_server as backend
 
 
 class StoryResumeTests(unittest.TestCase):
@@ -44,15 +44,7 @@ class StoryResumeTests(unittest.TestCase):
                 command('save',{'slot':'pending'})
                 state=service.runtime.lookup(run['id'])
                 cookie_name=service.c['cookie_name'];cookie=client.get_cookie(cookie_name).value
-                program='''import sys,json
-sys.path.insert(0,sys.argv[1])
-import battle_http_server as b
-data=json.load(sys.stdin)
-c=b.app.test_client();c.set_cookie(data['name'],data['cookie'])
-r=c.get('/api/ui/story/runs/'+data['run']);assert r.status_code==200,r.get_json()
-room=c.get('/api/ui/rooms/'+r.get_json()['room']).get_json()
-print('RESULT:'+json.dumps({'running':room['running'],'reaction':room['snapshot']['reaction'],'units':room['snapshot']['units']}))
-'''
+                program="import sys,json\nsys.path.insert(0,sys.argv[1])\nfrom api import battle_http_server as b\ndata=json.load(sys.stdin)\nc=b.app.test_client();c.set_cookie(data['name'],data['cookie'])\nr=c.get('/api/ui/story/runs/'+data['run']);assert r.status_code==200,r.get_json()\nroom=c.get('/api/ui/rooms/'+r.get_json()['room']).get_json()\nprint('RESULT:'+json.dumps({'running':room['running'],'reaction':room['snapshot']['reaction'],'units':room['snapshot']['units']}))\n"
                 result=subprocess.run([sys.executable,'-c',program,str(Path(__file__).resolve().parents[2]/'backend')],input=json.dumps({'run':run['id'],'name':cookie_name,'cookie':cookie}),text=True,encoding='utf-8',capture_output=True,timeout=45,env=dict(os.environ,AUTOCOMBAT_NO_FILE_LOG='1'))
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 restored_summary=json.loads(next(x[7:] for x in result.stdout.splitlines() if x.startswith('RESULT:')))

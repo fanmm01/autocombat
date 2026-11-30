@@ -1,0 +1,71 @@
+{
+  "baseline_commit": "832159b",
+  "date": "2026-11-29",
+  "scope": "Directory and implementation extraction; existing game rules and both AI implementations retained.",
+  "python": {
+    "discovered": 723,
+    "initial_passed": 720,
+    "initial_failures": 2,
+    "initial_skipped": 1,
+    "initial_seconds": 832.127,
+    "failure_reason": "Diagnostic runner did not export PYTHONPATH to cold subprocesses; merge_backend was unavailable in their environment.",
+    "cold_subprocess_rerun": {
+      "command": "python scripts/run_tests.py tests.test_backend_contract.BackendContractTests.test_integrated_import_api_and_policy_adapter tests.test_ui_tournaments.TournamentStartupTests.test_cold_backend_creates_all_formats_and_retires_fast_option -v",
+      "passed": 2
+    },
+    "skipped_case_supplement": {
+      "environment": ".tmpwork/ai-venv/Scripts/python.exe",
+      "passed": 1,
+      "purpose": "PyTorch loss and Adam update equivalence"
+    },
+    "unresolved_failures": 0
+  },
+  "frontend": {
+    "node_tests_passed": 59,
+    "story_tests_passed": 12,
+    "build_passed": true,
+    "css_asset": "index-ckQC4wq-.css",
+    "css_sha256": "3e558689867a0cc076475dda342b8543e1b48f5a522950a605bcfca70fa92007",
+    "css_asset_name_matches_before_move": true
+  },
+  "minigame": {
+    "typecheck_passed": true,
+    "build_passed": true,
+    "game_entry": "dist/game.js"
+  },
+  "browser": {
+    "knowledge_layout_cases": 40,
+    "knowledge_errors": [],
+    "simulation": "passed",
+    "ai_difficulty": "passed",
+    "story_continuation": "passed"
+  },
+  "replay": {
+    "cases": 186,
+    "same_count": true,
+    "differences": [],
+    "baseline_commit": "832159b",
+    "before_sha256": "1f860632fd8a2e6ce95843c26bfd8af201fcf42d37533ab94a5a7a4bfbc25f4b",
+    "after_sha256": "1f860632fd8a2e6ce95843c26bfd8af201fcf42d37533ab94a5a7a4bfbc25f4b"
+  },
+  "checks": {
+    "ruff_lint": "passed",
+    "adopted_python_format": "passed",
+    "frontend_format": "passed",
+    "generated_backend_drift": "passed",
+    "git_diff_whitespace": "passed"
+  },
+  "release": {
+    "path": ".tmpwork/reorganization/releases/autocombat-0.6.0.4.4.zip",
+    "files": 398,
+    "sha256": "cf0f1b0b5fc37af048d780164abdf53627f9a413fd1eaec6f9b253be8fe8015a",
+    "cold_smoke": "passed",
+    "source_asset_files_verified_against_worktree": 349
+  },
+  "compatibility": {
+    "root_aliases_preserved": true,
+    "editable_character_data_kept_at_original_path": true,
+    "weights_unchanged": true,
+    "existing_services_restarted": false
+  }
+}

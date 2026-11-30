@@ -2,7 +2,7 @@
 import copy
 import unittest
 from unittest.mock import patch
-import battle_engine as be
+from combat import battle_engine as be
 from tests.test_y12_summons import setup
 
 

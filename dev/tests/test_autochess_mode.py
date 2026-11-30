@@ -3,12 +3,12 @@ import random
 import unittest
 from unittest.mock import patch
 
-import autochess_catalog as ac_cat
-from autochess_match import AutoChessMatch
-import battle_engine as be
-import battle_http_server as backend
-import characters_data as cd
-import combat_defaults
+from autochess import autochess_catalog as ac_cat
+from autochess.autochess_match import AutoChessMatch
+from combat import battle_engine as be
+from api import battle_http_server as backend
+from catalog import characters_data as cd
+from config import combat_defaults
 
 
 class AutoChessModeTests(unittest.TestCase):
@@ -76,6 +76,25 @@ class AutoChessModeTests(unittest.TestCase):
                     self.assertEqual((buff[effect_key], buff['remainingRounds']), (value, utility_rounds))
                     self.assertFalse(list(eng._ready_shared_cakes('ally', item_name=item)))
                 self.assertEqual(be._calc_net_bp([buff]), 'b')
+
+    def test_y8_half_hs_screen_variants_do_not_touch_standard(self):
+        for variant in ac_cat.Y8_SCREEN_VARIANTS:
+            with self.subTest(variant=variant):
+                ac_cat.Y8_SCREEN_VARIANT = variant
+                try:
+                    eng = be.FullBattleEngine()
+                    team = [{'uid': 'baker', 'serial': 'Y8', 'star': 1},
+                            {'uid': 'ally', 'serial': 'Y4', 'star': 3}]
+                    ac_cat.apply_autochess_modifiers(eng, 'Y', team, {}, ruleset='standard')
+                    cd.load_character_to_engine(eng, ac_cat.CHAR_DATA_BY_SERIAL['Y1'], 'enemy')
+                    eng.setup_battle(['baker', 'ally'], ['enemy'], autochess_mode=True)
+                    spells = {s['index'] for s in eng.load_spells('baker')}
+                    self.assertNotIn(4, spells)
+                    self.assertNotIn(7, spells)
+                    self.assertEqual(
+                        ac_cat.get_bihami_cake_scaling(2, 'standard')['combat_bonus'], 20)
+                finally:
+                    ac_cat.Y8_SCREEN_VARIANT = 'control'
 
     def test_bench_capacity_by_level_and_augment(self):
         match = AutoChessMatch(seed=19)
@@ -311,7 +330,7 @@ class AutoChessModeTests(unittest.TestCase):
             command = next(move_commands, '.i end')
             return command, ''
 
-        with patch('autochess_match.decide_tactical_action', side_effect=decide), patch.object(
+        with patch('autochess.autochess_match.decide_tactical_action', side_effect=decide), patch.object(
             eng, '_execute_ai_command', side_effect=[
                 be.ActionExecutionResult(committed=False),
                 be.ActionExecutionResult(slot='附加'),
@@ -824,7 +843,7 @@ class AutoChessModeTests(unittest.TestCase):
                 ally = eng.get_char('y_y1')
                 eng._set_combat_hp('y_y1', 1)
                 ally.set_attr('魔力', 0)
-                with patch('battle_engine.roll_dice', return_value=4):
+                with patch('combat.battle_engine.roll_dice', return_value=4):
                     eng._execute_spell('y_y7', 'y_y7', zone_sp)
                 self.assertEqual(eng._get_combat_hp('y_y1'), 1 + int(4 * expected_hp_mult))
                 self.assertEqual(ally.get_attr('魔力'), int(4 * expected_mp_mult))

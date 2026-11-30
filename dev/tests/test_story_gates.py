@@ -1,7 +1,7 @@
 import unittest
-from story_workspace import compile_project
-from story_gates import apply_gate_command,flow_state,available_entries,option_enabled,resolve_gate_target
-from story_models import StoryError
+from story.story_workspace import compile_project
+from story.story_gates import apply_gate_command, flow_state, available_entries, option_enabled, resolve_gate_target
+from story.story_models import StoryError
 
 
 def project():

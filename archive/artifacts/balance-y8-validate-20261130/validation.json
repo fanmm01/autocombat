@@ -1,0 +1,264 @@
+{
+  "generated_at": "2026-11-30T10:56:28+08:00",
+  "passed": false,
+  "groups": 864,
+  "bouts": 8640,
+  "timeouts": 4,
+  "checks": {
+    "一星同费差区间完整落在 [−3, +3]": false,
+    "一升二相对同费增益差区间上限 ≤ +6": false,
+    "二星相对 control 区间下限 ≥ −3": true,
+    "三星相对 control 区间下限 ≥ −3": true,
+    "一星较 control 改善场景 ≥ 9/12": true
+  },
+  "metrics": {
+    "replace3": {
+      "control": {
+        "mean": -2.3148148148148144,
+        "low": -7.87037037037037,
+        "high": 3.2407407407407405,
+        "positive": 4,
+        "scene_means": {
+          "autochess_citadel/5": 13.88888888888889,
+          "autochess_compact/5": 16.666666666666668,
+          "autochess_standard/2": -2.7777777777777777,
+          "autochess_citadel/3": -2.7777777777777777,
+          "autochess_citadel/2": -27.77777777777778,
+          "classic_open/3": 0.0,
+          "autochess_compact/3": 0.0,
+          "autochess_standard/5": 8.333333333333334,
+          "classic_open/2": -25.0,
+          "classic_open/5": 30.555555555555557,
+          "autochess_standard/3": -19.444444444444443,
+          "autochess_compact/2": -19.444444444444443
+        }
+      },
+      "feast1": {
+        "mean": -2.3148148148148144,
+        "low": -7.87037037037037,
+        "high": 3.240740740740741,
+        "positive": 4,
+        "scene_means": {
+          "autochess_citadel/5": 13.88888888888889,
+          "autochess_compact/5": 16.666666666666668,
+          "autochess_standard/2": -2.7777777777777777,
+          "autochess_citadel/3": -2.7777777777777777,
+          "autochess_citadel/2": -27.77777777777778,
+          "classic_open/3": 0.0,
+          "autochess_compact/3": 0.0,
+          "autochess_standard/5": 8.333333333333334,
+          "classic_open/2": -25.0,
+          "classic_open/5": 30.555555555555557,
+          "autochess_standard/3": -19.444444444444443,
+          "autochess_compact/2": -19.444444444444443
+        }
+      },
+      "paired": {
+        "mean": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "positive": 0,
+        "scene_means": {
+          "autochess_citadel/5": 0.0,
+          "autochess_compact/5": 0.0,
+          "autochess_standard/2": 0.0,
+          "autochess_citadel/3": 0.0,
+          "autochess_citadel/2": 0.0,
+          "classic_open/3": 0.0,
+          "autochess_compact/3": 0.0,
+          "autochess_standard/5": 0.0,
+          "classic_open/2": 0.0,
+          "classic_open/5": 0.0,
+          "autochess_standard/3": 0.0,
+          "autochess_compact/2": 0.0
+        }
+      }
+    },
+    "replace1": {
+      "control": {
+        "mean": -19.675925925925927,
+        "low": -24.537037037037038,
+        "high": -14.814814814814815,
+        "positive": 1,
+        "scene_means": {
+          "classic_open/2": -11.11111111111111,
+          "autochess_citadel/5": -16.666666666666668,
+          "autochess_standard/3": -13.88888888888889,
+          "autochess_citadel/3": -22.22222222222222,
+          "autochess_standard/2": -27.77777777777778,
+          "autochess_standard/5": -25.0,
+          "classic_open/5": -27.77777777777778,
+          "autochess_citadel/2": -36.111111111111114,
+          "autochess_compact/5": 5.555555555555555,
+          "autochess_compact/3": -13.88888888888889,
+          "autochess_compact/2": -30.555555555555557,
+          "classic_open/3": -16.666666666666668
+        }
+      },
+      "feast1": {
+        "mean": -14.583333333333334,
+        "low": -19.444444444444446,
+        "high": -9.722222222222223,
+        "positive": 1,
+        "scene_means": {
+          "classic_open/2": -5.555555555555555,
+          "autochess_citadel/5": -11.11111111111111,
+          "autochess_standard/3": -11.11111111111111,
+          "autochess_citadel/3": -19.444444444444443,
+          "autochess_standard/2": -22.22222222222222,
+          "autochess_standard/5": -11.11111111111111,
+          "classic_open/5": -27.77777777777778,
+          "autochess_citadel/2": -33.333333333333336,
+          "autochess_compact/5": 8.333333333333334,
+          "autochess_compact/3": -8.333333333333334,
+          "autochess_compact/2": -25.0,
+          "classic_open/3": -8.333333333333334
+        }
+      },
+      "paired": {
+        "mean": 5.092592592592593,
+        "low": 1.8518518518518519,
+        "high": 8.333333333333334,
+        "positive": 11,
+        "scene_means": {
+          "classic_open/2": 5.555555555555555,
+          "autochess_citadel/5": 5.555555555555555,
+          "autochess_standard/3": 2.7777777777777777,
+          "autochess_citadel/3": 2.7777777777777777,
+          "autochess_standard/2": 5.555555555555555,
+          "autochess_standard/5": 13.88888888888889,
+          "classic_open/5": 0.0,
+          "autochess_citadel/2": 2.7777777777777777,
+          "autochess_compact/5": 2.7777777777777777,
+          "autochess_compact/3": 5.555555555555555,
+          "autochess_compact/2": 5.555555555555555,
+          "classic_open/3": 8.333333333333334
+        }
+      }
+    },
+    "upgrade": {
+      "control": {
+        "mean": 20.37037037037037,
+        "low": 13.657407407407407,
+        "high": 27.083333333333332,
+        "positive": 11,
+        "scene_means": {
+          "autochess_citadel/3": 25.0,
+          "autochess_citadel/5": 16.666666666666668,
+          "autochess_standard/3": 27.77777777777778,
+          "autochess_standard/2": 16.666666666666668,
+          "autochess_compact/2": 13.88888888888889,
+          "autochess_compact/5": 30.555555555555557,
+          "classic_open/5": 30.555555555555557,
+          "classic_open/3": 33.333333333333336,
+          "autochess_standard/5": 36.111111111111114,
+          "classic_open/2": 5.555555555555555,
+          "autochess_citadel/2": -16.666666666666668,
+          "autochess_compact/3": 25.0
+        }
+      },
+      "feast1": {
+        "mean": 13.888888888888888,
+        "low": 7.407407407407407,
+        "high": 20.60185185185185,
+        "positive": 10,
+        "scene_means": {
+          "autochess_citadel/3": 22.22222222222222,
+          "autochess_citadel/5": 11.11111111111111,
+          "autochess_standard/3": 16.666666666666668,
+          "autochess_standard/2": 16.666666666666668,
+          "autochess_compact/2": 11.11111111111111,
+          "autochess_compact/5": 30.555555555555557,
+          "classic_open/5": 13.88888888888889,
+          "classic_open/3": 22.22222222222222,
+          "autochess_standard/5": 22.22222222222222,
+          "classic_open/2": -2.7777777777777777,
+          "autochess_citadel/2": -19.444444444444443,
+          "autochess_compact/3": 22.22222222222222
+        }
+      },
+      "paired": {
+        "mean": -6.481481481481481,
+        "low": -9.953703703703704,
+        "high": -3.2407407407407405,
+        "positive": 0,
+        "scene_means": {
+          "autochess_citadel/3": -2.7777777777777777,
+          "autochess_citadel/5": -5.555555555555555,
+          "autochess_standard/3": -11.11111111111111,
+          "autochess_standard/2": 0.0,
+          "autochess_compact/2": -2.7777777777777777,
+          "autochess_compact/5": 0.0,
+          "classic_open/5": -16.666666666666668,
+          "classic_open/3": -11.11111111111111,
+          "autochess_standard/5": -13.88888888888889,
+          "classic_open/2": -8.333333333333334,
+          "autochess_citadel/2": -2.7777777777777777,
+          "autochess_compact/3": -2.7777777777777777
+        }
+      }
+    },
+    "replace2": {
+      "control": {
+        "mean": -0.9259259259259262,
+        "low": -6.481481481481482,
+        "high": 4.861111111111112,
+        "positive": 6,
+        "scene_means": {
+          "classic_open/3": -8.333333333333334,
+          "autochess_standard/2": 8.333333333333334,
+          "autochess_citadel/5": 11.11111111111111,
+          "autochess_standard/3": -11.11111111111111,
+          "autochess_compact/3": -5.555555555555555,
+          "autochess_citadel/2": -2.7777777777777777,
+          "autochess_compact/2": -16.666666666666668,
+          "classic_open/2": -36.111111111111114,
+          "autochess_compact/5": 8.333333333333334,
+          "classic_open/5": 22.22222222222222,
+          "autochess_citadel/3": 5.555555555555555,
+          "autochess_standard/5": 13.88888888888889
+        }
+      },
+      "feast1": {
+        "mean": -0.9259259259259262,
+        "low": -6.712962962962963,
+        "high": 4.861111111111112,
+        "positive": 6,
+        "scene_means": {
+          "classic_open/3": -8.333333333333334,
+          "autochess_standard/2": 8.333333333333334,
+          "autochess_citadel/5": 11.11111111111111,
+          "autochess_standard/3": -11.11111111111111,
+          "autochess_compact/3": -5.555555555555555,
+          "autochess_citadel/2": -2.7777777777777777,
+          "autochess_compact/2": -16.666666666666668,
+          "classic_open/2": -36.111111111111114,
+          "autochess_compact/5": 8.333333333333334,
+          "classic_open/5": 22.22222222222222,
+          "autochess_citadel/3": 5.555555555555555,
+          "autochess_standard/5": 13.88888888888889
+        }
+      },
+      "paired": {
+        "mean": 0.0,
+        "low": 0.0,
+        "high": 0.0,
+        "positive": 0,
+        "scene_means": {
+          "classic_open/3": 0.0,
+          "autochess_standard/2": 0.0,
+          "autochess_citadel/5": 0.0,
+          "autochess_standard/3": 0.0,
+          "autochess_compact/3": 0.0,
+          "autochess_citadel/2": 0.0,
+          "autochess_compact/2": 0.0,
+          "classic_open/2": 0.0,
+          "autochess_compact/5": 0.0,
+          "classic_open/5": 0.0,
+          "autochess_citadel/3": 0.0,
+          "autochess_standard/5": 0.0
+        }
+      }
+    }
+  }
+}

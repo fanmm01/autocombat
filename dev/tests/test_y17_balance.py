@@ -10,15 +10,16 @@ import ast
 from pathlib import Path
 from unittest.mock import patch
 
-import ai_trainer as trainer
-import battle_engine as be
-import characters_data as cd
-from ui_effects import EffectComments, runtime_character
+from ai.legacy import ai_trainer as trainer
+from combat import battle_engine as be
+from catalog import characters_data as cd
+from web.ui_effects import EffectComments, runtime_character
 
 
 def _enabled_y17():
     # Rules tests use the complete kit even when the browser has disabled skills.
-    source = Path(cd.__file__).read_text(encoding='utf-8-sig')
+    from catalog.character_source import read_character_source
+    source = read_character_source(Path(cd.__file__).parent).decode('utf-8')
     assignment = next(node for node in ast.parse(source).body
                       if isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name)
                       and node.targets[0].id == 'YEZHAOMING')
@@ -91,7 +92,7 @@ class Y17BattleStateTests(unittest.TestCase):
                                 self.assertEqual(engine._y17_spell_kind('blood', spell), expected_kind)
 
     def test_disabled_arcana_keeps_spear_identity_and_main_action(self):
-        from ai_battle import AIController
+        from ai.legacy.ai_battle import AIController
         for cls in (be.FullBattleEngine, be.FastBattleEngine):
             with self.subTest(engine=cls.__name__):
                 data = copy.deepcopy(cd.YEZHAOMING)
@@ -149,7 +150,7 @@ class Y17BattleStateTests(unittest.TestCase):
 
     def test_pvp_attempt_spends_spear_use_once_after_range_check(self):
         with patch.object(logging.handlers, "RotatingFileHandler", return_value=logging.NullHandler()):
-            import battle_http_server as server
+            from api import battle_http_server as server
         engine = _setup(server.PvPFullBattleEngine)
         engine._execute_spell("blood", "blood", _spell(engine, 12))
         engine._player_controllers = {"enemy": ["human"]}
@@ -490,7 +491,7 @@ class Y17BattleStateTests(unittest.TestCase):
 
     def test_pvp_loader_includes_blood_rules_and_chant_costs(self):
         with patch.object(logging.handlers, 'RotatingFileHandler', return_value=logging.NullHandler()):
-            import battle_http_server as server
+            from api import battle_http_server as server
         engine = server.PvPFullBattleEngine()
         server.merge_character(engine, 'blood', {'name': '夜诏明', 'serial': 'Y17', 'attrs': {}})
         self.assertEqual(engine.get_char('blood').get_attr('储血ml'), 2000)
@@ -499,7 +500,7 @@ class Y17BattleStateTests(unittest.TestCase):
 
     def test_pvp_multislash_resumes_with_one_cost_and_one_material_payment(self):
         with patch.object(logging.handlers, 'RotatingFileHandler', return_value=logging.NullHandler()):
-            import battle_http_server as server
+            from api import battle_http_server as server
         engine = _setup(server.PvPFullBattleEngine)
         engine._execute_spell('blood', 'blood', _spell(engine, 5))
         engine._player_controllers = {'enemy': ['human']}

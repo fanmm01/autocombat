@@ -15,68 +15,7 @@ class TournamentStartupTests(unittest.TestCase):
         # in the integrated backend's synthetic battle_engine module.
         for backend in ('battle_http_server', 'autocombat_backend'):
             with self.subTest(backend=backend):
-                script = r'''
-import importlib
-import logging
-import logging.handlers
-from pathlib import Path
-import tempfile
-from unittest.mock import patch
-
-with patch.object(logging.handlers, 'RotatingFileHandler', return_value=logging.NullHandler()):
-    if BACKEND == 'autocombat_backend':
-        import types, sys, merge_backend
-        srv = types.ModuleType(BACKEND)
-        srv.__file__ = str(Path(merge_backend.BASE) / 'autocombat_backend.py')
-        sys.modules[BACKEND] = srv
-        exec(compile(merge_backend.render_backend(), srv.__file__, 'exec'), srv.__dict__)
-    else:
-        srv = importlib.import_module(BACKEND)
-from ui_store import Store
-from combat_settings import snapshot
-
-ext = srv.app.extensions['combat_ui']
-client = srv.app.test_client()
-assert client.post('/api/ui/session', json={'name': 'regression'}).status_code == 200
-service = ext['tournaments']
-with tempfile.TemporaryDirectory() as tmp:
-    service.store = Store(Path(tmp) / 'test.sqlite3')
-    with patch.object(service.management, 'snapshot_task'):
-        for fmt in ('1v1', '2v2', '3v3'):
-            response = client.post('/api/ui/tournaments', json={'format': fmt, 'seed': 77})
-            assert response.status_code == 200, response.get_data(as_text=True)
-            t = response.get_json()
-            assert t['format'] == fmt and t['status'] == 'paused'
-            assert len(t['teams']) >= 4 and t['schedule']
-            assert all(0 <= m['a'] < len(t['teams']) and 0 <= m['b'] < len(t['teams'])
-                       and m['a'] != m['b'] for m in t['schedule'])
-            cfg = snapshot()
-            if fmt != '1v1':
-                count = len(t['teams'])
-                assert len(t['schedule']) == count * cfg['TARGET_TEAM_MATCHES'] // 2
-                appearances = [0] * count
-                for match in t['schedule']:
-                    appearances[match['a']] += 1
-                    appearances[match['b']] += 1
-                assert appearances == [cfg['TARGET_TEAM_MATCHES']] * count
-            repeat = client.post('/api/ui/tournaments', json={'format': fmt, 'seed': 77}).get_json()
-            assert repeat['schedule'] == t['schedule']
-            response = client.post('/api/ui/tournaments/' + t['id'] + '/advance',
-                json={'op': 'fast', 'fast': True, 'revision': t['revision'], 'request_id': 'old-page'})
-            assert response.status_code == 400
-            assert not service.store.get('tournament', t['id']).get('fast')
-            t['owner'] = service.store.get('tournament', t['id'])['owner']
-            t['fast'] = True
-            service.store.put('tournament', t)
-        # Previously saved tournaments must not retain the retired setting.
-        from flask import Blueprint
-        from ui_tournaments import Tournaments
-        Tournaments(Blueprint('restart_test', __name__), service.c, service.management, service.store)
-        assert all('fast' not in t for t in service.store.list('tournament'))
-
-params = ext['tasks'].params({'mode': 'verbose', 'team_a': ['Y1'], 'team_b': ['Y2'], 'fast': True})
-assert params['fast'] is False
-'''
+                script = "\nimport importlib\nimport logging\nimport logging.handlers\nfrom pathlib import Path\nimport tempfile\nfrom unittest.mock import patch\n\nwith patch.object(logging.handlers, 'RotatingFileHandler', return_value=logging.NullHandler()):\n    if BACKEND == 'autocombat_backend':\n        import types, sys, merge_backend\n        srv = types.ModuleType(BACKEND)\n        srv.__file__ = str(Path(merge_backend.BASE) / 'autocombat_backend.py')\n        sys.modules[BACKEND] = srv\n        exec(compile(merge_backend.render_backend(), srv.__file__, 'exec'), srv.__dict__)\n    else:\n        srv = importlib.import_module(BACKEND)\nfrom infrastructure.ui_store import Store\nfrom config.combat_settings import snapshot\n\next = srv.app.extensions['combat_ui']\nclient = srv.app.test_client()\nassert client.post('/api/ui/session', json={'name': 'regression'}).status_code == 200\nservice = ext['tournaments']\nwith tempfile.TemporaryDirectory() as tmp:\n    service.store = Store(Path(tmp) / 'test.sqlite3')\n    with patch.object(service.management, 'snapshot_task'):\n        for fmt in ('1v1', '2v2', '3v3'):\n            response = client.post('/api/ui/tournaments', json={'format': fmt, 'seed': 77})\n            assert response.status_code == 200, response.get_data(as_text=True)\n            t = response.get_json()\n            assert t['format'] == fmt and t['status'] == 'paused'\n            assert len(t['teams']) >= 4 and t['schedule']\n            assert all(0 <= m['a'] < len(t['teams']) and 0 <= m['b'] < len(t['teams'])\n                       and m['a'] != m['b'] for m in t['schedule'])\n            cfg = snapshot()\n            if fmt != '1v1':\n                count = len(t['teams'])\n                assert len(t['schedule']) == count * cfg['TARGET_TEAM_MATCHES'] // 2\n                appearances = [0] * count\n                for match in t['schedule']:\n                    appearances[match['a']] += 1\n                    appearances[match['b']] += 1\n                assert appearances == [cfg['TARGET_TEAM_MATCHES']] * count\n            repeat = client.post('/api/ui/tournaments', json={'format': fmt, 'seed': 77}).get_json()\n            assert repeat['schedule'] == t['schedule']\n            response = client.post('/api/ui/tournaments/' + t['id'] + '/advance',\n                json={'op': 'fast', 'fast': True, 'revision': t['revision'], 'request_id': 'old-page'})\n            assert response.status_code == 400\n            assert not service.store.get('tournament', t['id']).get('fast')\n            t['owner'] = service.store.get('tournament', t['id'])['owner']\n            t['fast'] = True\n            service.store.put('tournament', t)\n        # Previously saved tournaments must not retain the retired setting.\n        from flask import Blueprint\n        from web.ui_tournaments import Tournaments\n        Tournaments(Blueprint('restart_test', __name__), service.c, service.management, service.store)\n        assert all('fast' not in t for t in service.store.list('tournament'))\n\nparams = ext['tasks'].params({'mode': 'verbose', 'team_a': ['Y1'], 'team_b': ['Y2'], 'fast': True})\nassert params['fast'] is False\n"
                 result = subprocess.run(
                     [sys.executable, '-c', 'BACKEND = ' + repr(backend) + '\n' + script],
                     cwd=ROOT, capture_output=True, text=True, encoding='utf-8', timeout=60,

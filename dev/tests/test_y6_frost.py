@@ -5,9 +5,9 @@ import random
 import unittest
 from unittest.mock import patch
 
-import battle_engine as be
-import characters_data as cd
-import ai_trainer as tr
+from combat import battle_engine as be
+from catalog import characters_data as cd
+from ai.legacy import ai_trainer as tr
 
 
 def setup(cls=be.FullBattleEngine):
@@ -296,7 +296,7 @@ class FrostTests(unittest.TestCase):
             self.assertTrue(any(e.get('type') == 'frostRegen' and e['targetUserId'] == 'snow' for e in eng._get_effects()))
 
     def test_pvp_reaction_resume_and_dodge(self):
-        import battle_http_server as http
+        from api import battle_http_server as http
         for reaction_roll, expected in ((100, 1), (1, 0)):
             eng = setup(http.PvPFullBattleEngine)
             with patch.object(http, 'roll_d100', return_value=(20, '20')):

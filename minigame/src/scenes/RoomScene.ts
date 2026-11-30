@@ -11,7 +11,7 @@ import {
   type AutoChessRoomSummary,
 } from '../net/autochessApi';
 import { LongPoller } from '../net/poller';
-import { ApiError } from '../net/transport';
+import { ApiError } from '../platform/wechat/transport';
 import {
   PALETTE,
   Stage,
@@ -22,7 +22,7 @@ import {
   fillRoundRect,
   promptInput,
   strokeRoundRect,
-} from '../engine/ui';
+} from '../rendering/ui';
 
 function isRoomMissingError(err: unknown): boolean {
   if (err instanceof ApiError) {

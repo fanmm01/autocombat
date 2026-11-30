@@ -5,9 +5,9 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier, Lock
 from unittest.mock import patch
 from pathlib import Path
-from ui_store import Store
-from story_workspace import Workspaces,compile_project
-from story_models import StoryError
+from infrastructure.ui_store import Store
+from story.story_workspace import Workspaces, compile_project
+from story.story_models import StoryError
 
 
 class StoryWorkspaceTests(unittest.TestCase):

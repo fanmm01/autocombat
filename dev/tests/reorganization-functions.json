@@ -1,0 +1,138 @@
+{
+  "backend/characters/character_rules_seasons.py": {
+    "_end_season_bindings": "826ee766e42275e64234ed5b4210720dd55a93ed30cdb9d4ce5bf874616805b8",
+    "_season_zone": "6a16af5d130c3c893b8d5895ddf66a94530acd70758e0d48c4d5f62820c4b53b",
+    "_season_targets": "ae1f1fe371e763e863f1812427b8d12fecff9598cc8351543ba66308d0193191",
+    "_season_preflight": "54130c1ca501482c94a9e1723112e23b646d002458469c31c06001518c6cc59f",
+    "_season_damage": "bb5fa23415ea6018131f634cc83c3c43b20124d3c4eb30223b8357ad9c348fe8",
+    "_season_round_start": "8b76b5695892e405b7ea70f7fece7e8dad3cdfd5d9660cef09961ae6c8c1cfbb"
+  },
+  "backend/characters/character_rules_y14.py": {
+    "_y14_preflight": "ac15afde701cba68366cf8ae78264cc0c51ec528e23c90131b3eb91e059dee10",
+    "_y14_start_cooldown": "f8a0540cd66f4565b1125ac1cf9af378fc52161c941c71f68543ac82251d6fe1",
+    "_y14_event": "7b823cf14a8a5dd720184926fdbb7740785ca18d69d620616cced8116f984c6e",
+    "_y14_damage": "67cb4199511a9d7b0a18493cda53abb2d031e4892d9dd864a7b5c2f900c8f127",
+    "_y14_set_mode": "773364dfc107af5d642a29f2f96805eaafa64550470f188dc6bf3b40cfd8037c",
+    "_y14_initialize_phase": "fa095b51e37998d1f50e13a16d4c6a73c8b9ab4bff85e1f34bb8e1914fbe2f3c",
+    "_y14_attack_profile": "8cabbd7c14a7fa3e2c4bfd6c813442f69304b1483d508bba1bb1b6b37e4861c8"
+  },
+  "backend/characters/character_rules_y15.py": {
+    "_cloak_damage": "a5dad7f85a807e53fb0127fbb85c66789b2ef417a203cb8c348d7dbe34e016fe",
+    "_hp_loss_reaction": "641a0566ebbcec69d73d9fd19af7ecf047cf80995f0eaafc246980b1b4f87e41"
+  },
+  "backend/characters/character_rules_y16.py": {
+    "_phantom_rank_bonus": "4e33cf80d455a5d9079e1a6073bd3c11824ecbd978b69b475fa036a1be6a6e72",
+    "_y16_resource_state": "a60943174748e9996afe7bbce7a3e7c36f72e7958e23e8965f2840e6fe75c9eb",
+    "_y16_preflight": "3ae0bf0239eee8bfd07e6dc19ee64e35300415392a1ec9a06c212617190b9509",
+    "_y16_prepare_spell": "373c00daf218398406bf5dec59c5f31ab0a6428f3e1f3eebb872356f3826afea",
+    "_note_inspiration_event": "f85ae2087e20038cf879881ae051c912e87b91d6c448e12708c1e1c1e7cc8522",
+    "_settle_inspiration": "b5bf2b8b9b5d641c3df515fd53ec299d30523ba1ece3da0cf98bb18e86be187a",
+    "_phantom_spell_adjustment": "05ebbed73d58b7a1d942bb0ad58dbd13a9f83e80d0b528e186209d26b7085d86",
+    "_roll_phantom_bonus": "9a4f5ee699740f66dbaa9a22fb117612cd3c83a59dc3b470ac0d12f2a715c556",
+    "_charge_heal_overflow": "65ab85fa9f8c4cbe3d32f4a33d04f27475fc22c0a34456cfdc2d5b87c0c829f9",
+    "_charge_moon_energy": "0b0443653d60a737b57bf3c52715e76384c84500e1f99d819f0bd6ebefeb4f3a"
+  },
+  "backend/characters/character_rules_y17.py": {
+    "_y17_rules": "16f104ba220b73b4d6368bc9b5ef068c8a92ee356991637a8b6bbedacbef752c",
+    "_y17_flag": "808c3e727040a62d698914a851948e899817066478f515105eb081e20c747deb",
+    "_y17_disabled": "f8baf343a79917b85bc93ac0e96df97d9256296c3bb0877d49d4cef0860104f7",
+    "_y17_chant": "1ccfbe9e19d7360e5e8e643981f4c368e8811952897fc3e2701aea9f58085ad7",
+    "_y17_spears": "027d0b646b40b78f8ba0d7e327399773a68d94e2273a535b7a83c4bade0f9905",
+    "_y17_blade": "71941995d92781c72fc9adf4134588dddbdf59e060cf8214aebd39965974ae51",
+    "_y17_attack_profile": "eb175064de3f8f20b790bdfebcea7db07edd2374d7eb3ab6ba646340ed736c02",
+    "_y17_ranged": "d9944b1bf95692ab30bb2c486b718fd9150b01debf47913d0440ee79daf43f73",
+    "_y17_note": "f42520b82bbb8624d028f015ce8449a93f1d2f0f14f9a44b34f540e47ea0c4de",
+    "_y17_weapon_used": "11d05206c7e8665d94572e5119e3805d3c3b5068b4288e3a1eced208e070bc38",
+    "_reset_blood_battle_state": "440490394a87771b874d05ff9a4ffdae7bd5a215c04c104af61af10a0d09b7dc",
+    "_y17_options": "3bb41ea63b8d527e881d3eeb1ce5c301eb6471eefe58a2594a6197cf196e87d8",
+    "_y17_spell_kind": "4aaefa0866c8d10bc73c0f2036d3c004eb1a465538f6b8b16543326d29939bc6",
+    "_y17_heal_target": "c1785b1e9a7a51cab957bd592dbdf3c812ec66c91b55b02e9b74e2d3e8c5a86c",
+    "_y17_geometry": "215b4283be47782d95ef5859d1fdd2818d0e23741ece67ee95bbbcc51b79165e",
+    "_y17_plan": "ff7f6ecdb8f6f7887d41e77dcd193d6b8d55894063a792b2a12ffd31a39a3561",
+    "_y17_rescuer": "91cb4bf2847ebd0673d93cbd168d4a02a4fb8a0b3f0bde69a7046f831f19d671",
+    "_y17_preflight": "697d624fb63f4fd08893b82bfc56f539b4b03b12112eaf17e13adee699c6c27d",
+    "_y17_execute": "30d7384269dd4ca3a7ef31ff328c1a780a7a6afd0fba50866e473f4fa4903cf5",
+    "_y17_continue_chant": "39a10a140accf805da5574b943107cc5d2086039334a42c59d36ecd7b4138af5",
+    "_y17_release": "6360d4f354fc47cfd4c0feb2dcc459142239526dd4c788247a78767bf0d5900e",
+    "_y17_collect_hit": "63e6fad9df3fefe9b0424107a74331917808eb8a5109368fffa8c58d27b13526",
+    "_y17_harvest": "41ecd97be3026a08b86181c93b613fc0dd526c59e57022697e353f1d40eee25e",
+    "_y17_war_kill": "83fa23f9b681bbbf5a655e2691f50fc7887b706c6f8ffda8a7a4e2f65fc69470",
+    "_y17_death": "808741041a9a728252888458aadd4eb686144a14a4a071f919427901f72e6172",
+    "_get_blood": "23a0808ec151aaaea0fdea549d8b49fe7166b1cd3b2c7df9d2ba784372118e5d",
+    "_add_blood": "036618033743cd33108c3a6589ca990a9acbbce9c82fc9ec6facba384141b675",
+    "_consume_blood": "3eee2cd78f4045e4f34aace3ce6ab2faa7d19ca00db6efeb5dc440ea8b3d09f0"
+  },
+  "backend/characters/character_rules_y18.py": {
+    "_begin_portal_hit": "89ea4fc15e38dad70afaa2a792679cd2ea86265f7c332290175a26a925650a46",
+    "_portal_escape": "95f8fca6c3ed7e091df8b20cf4d88a444c15a8b4ab2ce834a966ab990d5d63b4"
+  },
+  "backend/characters/character_rules_y19.py": {
+    "_spear_landing": "75c2dc33d9fe47f9d1e7e2566b5cff9f97aaf0f0e0d5d0d635a664bb89edb4cc",
+    "_leaf_marks": "2f462501dca80d61a62a0e1be575a23e49f458a181703bea7cee3e9ee516a2ac",
+    "_leaf_hit": "c8532e4aa656127b0d9d0bdf15b8a6603494fa9c150f7830594046b9bb0dff8b",
+    "_sunset_round_start": "92d0486084948beefed17e0b9c7d3cf9e135cf9729cf905218dfc2e183d195a0"
+  },
+  "backend/characters/character_rules_y6.py": {
+    "_frost_owner": "36b517d59b1de650f729a9fba4a87ae451e53977a57c71f1b0fa2bd718b872ea",
+    "_frost_views": "80e3e0fc8feefc61c22ef09c223960cf350f357b5ba81d225cc0af0efd0caa41",
+    "_frost_frozen": "d2130b218627c1e0e0f11ef323ac11c3ab08d890ff19e928cf847be9db224b0e",
+    "_frost_heal": "4e62c38e8a9bc04016b7695d8b8b5d0dbe8d7c4f447dffc787506d256111770b",
+    "_add_frost": "7da3acc3b21bc2451262d3ecca31394103adddfa24e4cf89853c302732ba942a",
+    "_frost_on_hit": "666188a6be632f8961302065c5bc5c7bee248d9bc3c985030ccebc8e012eff70",
+    "_frost_round_start": "0169cb335c3ae6f4a95b987ee86448800791c6f979e72528f2168743512e8c40",
+    "_frost_tick_damage": "0a4100bf3e97dd378e59f8ea39eb1ba2e0384fae709c02999c62bc75a61c02f4",
+    "_snow_summon_template": "7ba32efcb8f6539b44e60a336609a4ac311ec14c5a74110bcd0d8fb7863ed738",
+    "_snow_summon_action": "5f264678a919223ec277087857efa36fe5bc0b045fb7284ccf967df1679f1b76"
+  },
+  "backend/application/battle_characters.py": {
+    "_find_chdata_by_serial": "5c2dc8998f8ba57320b987ba7e09984ce082d9475fa053e7ae3aec9643a45037",
+    "_find_chdata_by_mgid": "c7e619694da7c2d98690805063a3af93fc5e69261e8ad82df87a3ed51148d1ea",
+    "_load_spells_from_chdata": "67d63a764930a98b4673d645585fe50954dd457de8f168399518f6ea37eec9b0",
+    "merge_character": "cb5151fc997508a59aed9f12324049e47d25f359354b23a750814cdc13736e46"
+  },
+  "backend/application/battle_commands.py": {
+    "_command_preparation": "2bbbd2bf53cf2bde8704668ba53f5cd5a67b32775a1c435884d28e5488711256",
+    "_command_end_effect": "b2d03663ebda59f3135a40799efef103cf5b40081c54d27eb94608aa2dcc125c",
+    "_command_end_turn": "1a031dca8299afcf4626a8b1d99b56d52c678ef767e215576380b83c2e78f45b",
+    "_command_item": "7dad846f6dde8be46c68f97f4758a24b486ddec860ee54cf3a707a875ada47de"
+  },
+  "backend/application/battle_commands_additional.py": {
+    "_command_additional": "fe30410b673b0034f1aaccbcb6dbbb64faad13e2b4b855fa44770522719d12e1"
+  },
+  "backend/application/battle_commands_attack.py": {
+    "_command_basic_attack": "3b29c27bf9d08d35947576c5e3036ddbdcce4c4982ce366b1280813af7426500"
+  },
+  "backend/application/battle_commands_spell.py": {
+    "_command_skill": "1f475df0d30e252ab863d243073b10312582add1b91d459341cc950f78f28ff6"
+  },
+  "backend/application/battle_presentation.py": {
+    "_char_summary": "98b7106296e9ab9b27d225d1aa9bcb37c40024c7e79bedb1d7816664723282ef",
+    "_get_all_human_player_ids": "92e7d8461264886801e58519cac284ce58036adf960e7dd5fd53a88d2ff63861",
+    "_is_human_controlled": "64b8584f5e383df037b06f24588afbc76bbebebfd32c9a4544934ff73acbbcb7",
+    "_get_player_controlled_characters": "16b1fb40e362132829c1105f919031d3a64b2e75d6cffecfd934463d5d3e000b",
+    "_serialize_battle_state": "8b28ed59acad212a8054c60cc6e3bf59bf3864aad751d16e7bd7c92f99c67669",
+    "_format_zone_summary": "479730ca24a8ebc664a26331118eb837c334bccc9faa7a8e60eca3ee34213465",
+    "_extract_summon_damage_info": "bf846f2026e713c05a84404a18e6ce4d944a6aea5cc78554039498b6345f1c40",
+    "_format_summon_attack_block": "0477594663225e886711f42ea2b8d0017aca61a5bff8bbf2ca15236b9945a34f",
+    "_build_reaction_prompt": "5f399bd47cedc9dc3a330bbb2d5fd37372502a96cd04467cead845db5a8555d8",
+    "_build_global_list": "fbec9150403c3516988ddbb8e7ec9ea4fb8b75348d2ecaf4fcba5f004ecaff38",
+    "_fmt_char_name": "31212cccdf1dcd786ba5caec864e337f7daa50355546eb062b80fd618c72476c",
+    "_initiative_list_text": "e32c3080c3973548368f34d77b5ca31b5884b87c142383acdddc3e7fd9f7cbe9",
+    "_ally_list_text": "98f2c6016195d79dd5edea9f2166036db4668e1171eb22b08d93f048faadd86a",
+    "_enemy_list_text": "f8f3e346cd9524cf14108f446f015e5a45feadd49b0b2131cce57595adcdc458",
+    "_build_turn_announcement": "634f32c00f56344c1768391acb5f17cd88a15675a3483c577549541d51f3bdd3",
+    "_resolve_global_index": "8c7f46e082e4c414c84b00d505dd4721d52ae2324e5c38e35b641bb1c304b19a",
+    "_resolve_enemy_index": "42e9f93ae0065efc6cc1d1830550b7d9785012ec86128096c9da847366b600c3",
+    "_parse_target_index": "30965ccfb9a52fc9451de5d4382ad9f2860fc1ad5dc70ba5479a8082c31e5329",
+    "_resolve_graveyard_target": "b6d6a1a68ac2c059dd5897dbe16513fce37cf5a1c1e8e08db37af0cfead39186",
+    "_revive_target_arg": "1224a4af27e9a6fa0d97acdb2d638849007ae909e588ba76015ac4cbf1d3320c",
+    "_resolve_target_by_serial": "49bbab47136f26a07d1a4d470e0b2260738a8ffd494e4e0377a9c5021f9fff03"
+  },
+  "backend/ai/adapters/battle_ai_adapter.py": {
+    "_is_override_action_available": "f9371923e0e15437679b6f58542969fccc8d8589074909858928da65b30c0aef",
+    "_resolve_override_main": "002699a9f92d37c6a40aa80c3a6a6f7aa76974f85d753161a4b498f51c4d2624",
+    "_override_action_to_cmd": "e8aa4185f16e92da346fb5b08469c80edb3f99a1b7d707ba3450a2394dc50ad9",
+    "_resolve_ai_reaction_choice": "88796fdb67d807c2745e860a405146d86444d545d382d654054f196aee15da15",
+    "_ai_decide_action": "71c062cf567862d8fb8e20a2090201b925367fdcc951776a368e735455ad281f"
+  }
+}

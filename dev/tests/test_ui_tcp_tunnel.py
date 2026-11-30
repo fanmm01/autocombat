@@ -4,7 +4,7 @@ import socketserver
 import threading
 import unittest
 
-from ui_tcp_tunnel import start_tcp_forwarder
+from infrastructure.ui_tcp_tunnel import start_tcp_forwarder
 
 
 def _recv_exact(sock, size):

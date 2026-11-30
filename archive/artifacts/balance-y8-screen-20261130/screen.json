@@ -1,0 +1,249 @@
+{
+  "generated_at": "2026-11-30 03:39:56",
+  "ruleset": "half_hs",
+  "role": "Y8",
+  "variants": [
+    "control",
+    "feast1",
+    "nerf2"
+  ],
+  "peers": [
+    "Y13",
+    "Y2",
+    "Y7"
+  ],
+  "primary_tasks": 48,
+  "primary": {
+    "control": {
+      "groups": 48,
+      "mean": -19.791666666666668,
+      "scene_means": {
+        "autochess_standard/2": -12.5,
+        "autochess_standard/3": 0.0,
+        "autochess_standard/5": -37.5,
+        "autochess_compact/2": 0.0,
+        "autochess_compact/3": 0.0,
+        "autochess_compact/5": -37.5,
+        "autochess_citadel/2": -25.0,
+        "autochess_citadel/3": -25.0,
+        "autochess_citadel/5": -25.0,
+        "classic_open/2": -25.0,
+        "classic_open/3": -37.5,
+        "classic_open/5": -12.5
+      },
+      "completed_scenes": 12,
+      "ci": [
+        -28.125,
+        -11.458333333333334
+      ]
+    },
+    "feast1": {
+      "groups": 48,
+      "mean": -10.416666666666666,
+      "scene_means": {
+        "autochess_standard/2": 0.0,
+        "autochess_standard/3": 0.0,
+        "autochess_standard/5": -25.0,
+        "autochess_compact/2": 12.5,
+        "autochess_compact/3": 0.0,
+        "autochess_compact/5": -25.0,
+        "autochess_citadel/2": -25.0,
+        "autochess_citadel/3": 0.0,
+        "autochess_citadel/5": -12.5,
+        "classic_open/2": -12.5,
+        "classic_open/3": -12.5,
+        "classic_open/5": -25.0
+      },
+      "completed_scenes": 12,
+      "ci": [
+        -16.666666666666668,
+        -3.125
+      ]
+    },
+    "nerf2": {
+      "groups": 48,
+      "mean": -19.791666666666668,
+      "scene_means": {
+        "autochess_standard/2": -12.5,
+        "autochess_standard/3": 0.0,
+        "autochess_standard/5": -37.5,
+        "autochess_compact/2": 0.0,
+        "autochess_compact/3": 0.0,
+        "autochess_compact/5": -37.5,
+        "autochess_citadel/2": -25.0,
+        "autochess_citadel/3": -25.0,
+        "autochess_citadel/5": -25.0,
+        "classic_open/2": -25.0,
+        "classic_open/3": -37.5,
+        "classic_open/5": -12.5
+      },
+      "completed_scenes": 12,
+      "ci": [
+        -28.125,
+        -11.458333333333334
+      ]
+    }
+  },
+  "best": "feast1",
+  "regression": {
+    "control": {
+      "upgrade": {
+        "groups": 24,
+        "mean": 4.166666666666667,
+        "scene_means": {
+          "autochess_standard/2": -25.0,
+          "autochess_standard/3": 25.0,
+          "autochess_standard/5": 25.0,
+          "autochess_compact/2": 0.0,
+          "autochess_compact/3": 0.0,
+          "autochess_compact/5": 25.0,
+          "autochess_citadel/2": 0.0,
+          "autochess_citadel/3": 25.0,
+          "autochess_citadel/5": -25.0,
+          "classic_open/2": 50.0,
+          "classic_open/3": -50.0,
+          "classic_open/5": 0.0
+        },
+        "completed_scenes": 12,
+        "ci": [
+          -10.416666666666666,
+          18.75
+        ]
+      },
+      "replace2": {
+        "groups": 24,
+        "mean": 0.0,
+        "scene_means": {
+          "autochess_standard/2": 25.0,
+          "autochess_standard/3": 0.0,
+          "autochess_standard/5": 25.0,
+          "autochess_compact/2": 25.0,
+          "autochess_compact/3": 50.0,
+          "autochess_compact/5": -25.0,
+          "autochess_citadel/2": -25.0,
+          "autochess_citadel/3": -50.0,
+          "autochess_citadel/5": 0.0,
+          "classic_open/2": -25.0,
+          "classic_open/3": 0.0,
+          "classic_open/5": 0.0
+        },
+        "completed_scenes": 12,
+        "ci": [
+          -14.583333333333334,
+          14.583333333333334
+        ]
+      },
+      "replace3": {
+        "groups": 24,
+        "mean": 2.0833333333333335,
+        "scene_means": {
+          "autochess_standard/2": 25.0,
+          "autochess_standard/3": 0.0,
+          "autochess_standard/5": 25.0,
+          "autochess_compact/2": -75.0,
+          "autochess_compact/3": -25.0,
+          "autochess_compact/5": 25.0,
+          "autochess_citadel/2": 25.0,
+          "autochess_citadel/3": 50.0,
+          "autochess_citadel/5": 50.0,
+          "classic_open/2": -50.0,
+          "classic_open/3": -25.0,
+          "classic_open/5": 0.0
+        },
+        "completed_scenes": 12,
+        "ci": [
+          -20.833333333333332,
+          22.916666666666668
+        ]
+      }
+    },
+    "candidates": {
+      "upgrade": {
+        "feast1": {
+          "groups": 24,
+          "mean": 6.25,
+          "scene_means": {
+            "autochess_standard/2": -25.0,
+            "autochess_standard/3": 25.0,
+            "autochess_standard/5": 25.0,
+            "autochess_compact/2": 25.0,
+            "autochess_compact/3": 0.0,
+            "autochess_compact/5": 0.0,
+            "autochess_citadel/2": 0.0,
+            "autochess_citadel/3": 25.0,
+            "autochess_citadel/5": -25.0,
+            "classic_open/2": 50.0,
+            "classic_open/3": -25.0,
+            "classic_open/5": 0.0
+          },
+          "completed_scenes": 12,
+          "ci": [
+            -6.25,
+            18.75
+          ]
+        }
+      },
+      "replace2": {
+        "feast1": {
+          "groups": 24,
+          "mean": 0.0,
+          "scene_means": {
+            "autochess_standard/2": 25.0,
+            "autochess_standard/3": 0.0,
+            "autochess_standard/5": 25.0,
+            "autochess_compact/2": 25.0,
+            "autochess_compact/3": 50.0,
+            "autochess_compact/5": -25.0,
+            "autochess_citadel/2": -25.0,
+            "autochess_citadel/3": -50.0,
+            "autochess_citadel/5": 0.0,
+            "classic_open/2": -25.0,
+            "classic_open/3": 0.0,
+            "classic_open/5": 0.0
+          },
+          "completed_scenes": 12,
+          "ci": [
+            -14.583333333333334,
+            14.583333333333334
+          ]
+        }
+      },
+      "replace3": {
+        "feast1": {
+          "groups": 24,
+          "mean": 2.0833333333333335,
+          "scene_means": {
+            "autochess_standard/2": 25.0,
+            "autochess_standard/3": 0.0,
+            "autochess_standard/5": 25.0,
+            "autochess_compact/2": -75.0,
+            "autochess_compact/3": -25.0,
+            "autochess_compact/5": 25.0,
+            "autochess_citadel/2": 25.0,
+            "autochess_citadel/3": 50.0,
+            "autochess_citadel/5": 50.0,
+            "classic_open/2": -50.0,
+            "classic_open/3": -25.0,
+            "classic_open/5": 0.0
+          },
+          "completed_scenes": 12,
+          "ci": [
+            -20.833333333333332,
+            22.916666666666668
+          ]
+        }
+      }
+    }
+  },
+  "decision": {
+    "status": "进入独立种子完整验证",
+    "reason": "主指标改善达到 +8，且至少 8/12 场景同向，回归项未超过 -3。",
+    "improvement": 9.375000000000002,
+    "direction": 8,
+    "regressions": {
+      "upgrade": 2.083333333333333,
+      "replace2": 0.0,
+      "replace3": 0.0
+    }
+  }
+}

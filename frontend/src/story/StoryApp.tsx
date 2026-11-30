@@ -1,8 +1,8 @@
 import pageCopy from '../data/pageCopy.json';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
-import type {Character,Room} from '../types';
-import {api} from '../types';
-import {PermissionGatePanel,hasPermission} from '../AccountUI';
+import type {Character,Room} from '../shared/types';
+import {api} from '../shared/types';
+import {PermissionGatePanel,hasPermission} from '../account/AccountUI';
 import type {AutoChessAccount} from '../autochess/types';
 import {storyApi} from './api';
 import type {Project,StoryRun,Chapter} from './types';

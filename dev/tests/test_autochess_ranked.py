@@ -2,11 +2,11 @@ import random
 import secrets
 import unittest
 
-import battle_http_server as backend
-from autochess_ai import RANKED_AI_ARCHETYPES, generate_ranked_bots
-import autochess_catalog as ac_cat
-from autochess_match import AutoChessMatch
-import autochess_ranked as rk
+from api import battle_http_server as backend
+from autochess.autochess_ai import RANKED_AI_ARCHETYPES, generate_ranked_bots
+from autochess import autochess_catalog as ac_cat
+from autochess.autochess_match import AutoChessMatch
+from autochess import autochess_ranked as rk
 
 
 class AutoChessRankedTests(unittest.TestCase):

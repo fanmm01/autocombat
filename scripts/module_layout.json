@@ -1,0 +1,19 @@
+{
+  "merge_backend.py": "build/merge_backend.py",
+  "build_frontends.cjs": "build/build_frontends.cjs",
+  "build_release.py": "build/build_release.py",
+  "run_tests.py": "testing/run_tests.py",
+  "run_browser_tests.py": "testing/run_browser_tests.py",
+  "test_story.py": "testing/test_story.py",
+  "check_quality.py": "testing/check_quality.py",
+  "test_frontend.cjs": "testing/test_frontend.cjs",
+  "build_minigame_assets.py": "assets/build_minigame_assets.py",
+  "generate_library_icons.py": "assets/generate_library_icons.py",
+  "generate_story_demo_assets.py": "assets/generate_story_demo_assets.py",
+  "generate_story_demo_video.cjs": "assets/generate_story_demo_video.cjs",
+  "train_ai_v2.py": "training/train_ai_v2.py",
+  "calibrate_ranked_ai.py": "training/calibrate_ranked_ai.py",
+  "import_autochess_lore.py": "operations/import_autochess_lore.py",
+  "cleanup_runtime_credentials.py": "operations/cleanup_runtime_credentials.py",
+  "temp_char_tournament.py": "operations/temp_char_tournament.py"
+}

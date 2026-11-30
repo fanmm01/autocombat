@@ -35,8 +35,8 @@ if _BACKEND not in sys.path:
 if __name__ == '__main__':
     os.environ.setdefault('AUTOCOMBAT_NO_FILE_LOG', '1')
 
-import autochess_catalog as ac
-from autochess_match import AutoChessMatch
+from autochess import autochess_catalog as ac
+from autochess.autochess_match import AutoChessMatch
 
 PRESETS = ('autochess_standard', 'autochess_compact', 'autochess_citadel')
 TEAM_SIZES = (2, 3, 5)

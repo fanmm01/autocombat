@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ApiError } from '../types';
+import { ApiError } from '../shared/types';
 import { loginAccount, logoutAccount, registerAccount, updateProfile } from './api';
 import type { AutoChessAccount, AutoChessRuleset } from './types';
 

@@ -16,7 +16,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'backend'))
 sys.path.insert(0, str(ROOT / 'scripts'))
-from ai_policy import AI_VERSION, engine_fingerprint, calibration_policy_fingerprint
+from ai.ai_policy import AI_VERSION, engine_fingerprint, calibration_policy_fingerprint
 
 
 def bounded_interval(values, alpha=0.05, bounds=(0.0, 1.0)):
@@ -61,9 +61,9 @@ def fit_plackett_luce(rankings, iterations=200):
 
 
 def run_combat_block(task):
-    from ai_combat import choose_combat_action
-    from ai_environment import CombatEnvironment
-    from ai_policy import BattleAction
+    from ai.v2.ai_combat import choose_combat_action
+    from ai.v2.ai_environment import CombatEnvironment
+    from ai.ai_policy import BattleAction
 
     (
         domain,
@@ -79,7 +79,7 @@ def run_combat_block(task):
         search_ms,
         search_nodes,
     ) = task
-    from ai_model import load_model
+    from ai.v2.ai_model import load_model
 
     if candidate == 'network-v2':
         load_model(model_path, domain, ruleset if domain == 'autochess' else None)
@@ -127,7 +127,7 @@ def run_combat_block(task):
             index = next((i for i, row in enumerate(env.rows) if row[1] == action), None)
             if index is None:
                 # All policies must use the same public candidate interface.
-                from ai_policy import step
+                from ai.ai_policy import step
 
                 outcome = step(env.engine, env.uid, action)
                 env.steps += 1
@@ -170,12 +170,8 @@ def run_combat_block(task):
 
 
 def run_commander_seat(task, seat):
-    from autochess_ai import (
-        RANKED_AI_ARCHETYPES,
-        build_legacy_ranked_ai_profile,
-        build_ranked_ai_profile,
-    )
-    from autochess_match import AutoChessMatch
+    from autochess.autochess_ai import RANKED_AI_ARCHETYPES, build_legacy_ranked_ai_profile, build_ranked_ai_profile
+    from autochess.autochess_match import AutoChessMatch
 
     (
         seed,
@@ -188,7 +184,7 @@ def run_commander_seat(task, seat):
         model_path,
         baseline_model_path,
     ) = task
-    from ai_model import load_model
+    from ai.v2.ai_model import load_model
 
     if candidate_policy == 'network-v2':
         load_model(model_path, 'commander', ruleset)
@@ -443,7 +439,7 @@ def main():
             or not 0 <= args.reference_strength <= 100
         ):
             parser.error('强度必须在 0–100 之间，且不得重复')
-    from ai_snapshot import run_in_snapshot
+    from ai.ai_snapshot import run_in_snapshot
 
     # Model paths are server-side CLI inputs and must survive changing cwd.
     if args.model_path:
@@ -463,7 +459,7 @@ def main():
     output = Path(args.output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     from train_ai_v2 import source_manifest
-    from ai_battle import AIController
+    from ai.legacy.ai_battle import AIController
 
     AIController.load_q_table()
     rulesets = ['standard', 'half_hs'] if args.ruleset == 'both' else [args.ruleset]

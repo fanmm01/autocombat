@@ -7,9 +7,9 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from story_rules import execute_rule,validate_rule,validate_input,cancel_execution
-from story_game import parse_game
-from story_models import StoryError
+from story.story_rules import execute_rule, validate_rule, validate_input, cancel_execution
+from story.story_game import parse_game
+from story.story_models import StoryError
 
 
 class StoryRulesTests(unittest.TestCase):

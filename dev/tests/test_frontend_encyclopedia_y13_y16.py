@@ -16,7 +16,7 @@ class FrontendEncyclopediaY13Y16Tests(unittest.TestCase):
         cls.profiles = resolved_encyclopedia()
         cls.cards = {}
         # Inspect literal cards without loading engines or touching their logs.
-        tree = ast.parse((ROOT / 'characters_data.py').read_text(encoding='utf-8-sig'))
+        tree = ast.parse(__import__('catalog.character_source', fromlist=['read_character_source']).read_character_source(ROOT).decode('utf-8'))
         for node in tree.body:
             if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Dict):
                 continue

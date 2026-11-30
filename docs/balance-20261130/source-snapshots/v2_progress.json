@@ -1,0 +1,12 @@
+{
+  "epoch": 1796008312.488075,
+  "family": [
+    "uniform",
+    "half_hs",
+    3
+  ],
+  "groups": 24283,
+  "bouts": 98148,
+  "failures": 0,
+  "elapsed_seconds": 631.9135568141937
+}

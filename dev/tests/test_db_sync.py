@@ -12,18 +12,11 @@ from unittest import mock
 from flask import Blueprint, Flask, request
 from werkzeug.serving import make_server
 
-import battle_http_server as backend
-from autochess_auth import (
-    AutoChessAuthService,
-    KIND_ACCOUNT,
-    KIND_TOKEN,
-    KIND_WX_BIND,
-    PRIMARY_ADMIN_DEFAULT_PASSWORD,
-    PRIMARY_ADMIN_ID,
-)
-from ui_autochess import AutoChessUI
-from ui_db_sync import DatabaseSync
-from ui_store import Store
+from api import battle_http_server as backend
+from accounts.autochess_auth import AutoChessAuthService, KIND_ACCOUNT, KIND_TOKEN, KIND_WX_BIND, PRIMARY_ADMIN_DEFAULT_PASSWORD, PRIMARY_ADMIN_ID
+from web.ui_autochess import AutoChessUI
+from infrastructure.ui_db_sync import DatabaseSync
+from infrastructure.ui_store import Store
 
 
 class _TestClientHttpResponse:
@@ -184,7 +177,7 @@ class DatabaseSyncTests(unittest.TestCase):
                 },
             }
             if not legacy_admin['password_hash']:
-                from autochess_auth import _hash_password
+                from accounts.autochess_auth import _hash_password
                 legacy_admin['password_hash'] = _hash_password('custom-prod-pw', legacy_admin['password_salt'])
             legacy_match = {
                 'id': 'ac_legacy_01',

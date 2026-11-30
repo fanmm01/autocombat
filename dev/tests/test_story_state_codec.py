@@ -4,9 +4,9 @@ import math
 import random
 import unittest
 from collections import defaultdict,OrderedDict
-from battle_engine import Character
-from story_state_codec import encode_value,decode_value,capture_room,restore_room_state
-from story_models import StoryError
+from combat.battle_engine import Character
+from story.story_state_codec import encode_value, decode_value, capture_room, restore_room_state
+from story.story_models import StoryError
 
 
 class StoryCodecTests(unittest.TestCase):

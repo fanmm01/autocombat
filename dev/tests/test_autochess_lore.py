@@ -1,8 +1,8 @@
 import json
 import unittest
 
-import battle_http_server as backend
-import autochess_lore as ac_lore
+from api import battle_http_server as backend
+from autochess import autochess_lore as ac_lore
 
 
 class AutoChessLoreTests(unittest.TestCase):

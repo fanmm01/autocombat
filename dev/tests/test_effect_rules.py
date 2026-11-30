@@ -5,8 +5,8 @@ import random
 import sys
 import unittest
 
-import battle_engine as be
-import characters_data as cd
+from combat import battle_engine as be
+from catalog import characters_data as cd
 
 be._SUMMON_TEMPLATES = cd.SUMMON_TEMPLATES
 
@@ -446,7 +446,7 @@ class ZoneActionBudgetTests(unittest.TestCase):
 
 class PvpPlanTests(unittest.TestCase):
     def test_reaction_penalty_merges_with_fog(self):
-        import battle_http_server as srv
+        from api import battle_http_server as srv
         random.seed(5)
         eng = srv.PvPFullBattleEngine()
         for ser, u in (('Y11', 'LAN'), ('Y1', 'E1'), ('Y3', 'ALLY')):
@@ -473,7 +473,7 @@ class PvpPlanTests(unittest.TestCase):
         self.assertEqual(eng.get_char('LAN').get_attr('魔力'), mp_before)
 
     def test_multi_effect_plan_resumes(self):
-        import battle_http_server as srv
+        from api import battle_http_server as srv
         random.seed(5)
         eng = srv.PvPFullBattleEngine()
         for ser, u in (('Y11', 'LAN'), ('Y1', 'E1'), ('Y3', 'ALLY')):

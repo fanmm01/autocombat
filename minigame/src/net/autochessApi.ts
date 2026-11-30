@@ -12,8 +12,13 @@ import type {
   AutoChessStoryDetail,
   AutoChessStoryIndexItem,
 } from '@shared/autochess/types';
-import { MG_CONFIG } from '../config';
-import { apiRequest, getSavedPlayerName, setAuthToken, withSession } from './transport';
+import { MG_CONFIG } from '../config/config';
+import {
+  apiRequest,
+  getSavedPlayerName,
+  setAuthToken,
+  withSession,
+} from '../platform/wechat/transport';
 
 export type {
   AutoChessAccount,

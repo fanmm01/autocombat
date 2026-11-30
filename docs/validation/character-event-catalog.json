@@ -1,0 +1,872 @@
+[
+  {
+    "event": "effect.lifecycle.on_combatengine_get_buff_dmg_mult_effect_1",
+    "owner": "Y6",
+    "handler": "characters.y6.on_combatengine_get_buff_dmg_mult_effect_1"
+  },
+  {
+    "event": "effect.lifecycle.on_combatengine_tick_down_effects_impl_effect_1",
+    "owner": "Y6",
+    "handler": "characters.y6.on_combatengine_tick_down_effects_impl_effect_1"
+  },
+  {
+    "event": "effect.resolve.11",
+    "owner": "Y7",
+    "handler": "characters.y7.on_effect_11"
+  },
+  {
+    "event": "feature.battle_spirit_turn_boundary",
+    "owner": "Y7",
+    "handler": "characters.y7._battle_spirit_turn_boundary"
+  },
+  {
+    "event": "feature.battle_spirit_character_views",
+    "owner": "Y7",
+    "handler": "characters.y7._battle_spirit_character_views"
+  },
+  {
+    "event": "feature.process_battle_spirit",
+    "owner": "Y7",
+    "handler": "characters.y7._process_battle_spirit"
+  },
+  {
+    "event": "feature.battle_spirit_config",
+    "owner": "Y7",
+    "handler": "characters.y7._battle_spirit_config"
+  },
+  {
+    "event": "feature.withdraw_summon_group",
+    "owner": "Y7",
+    "handler": "characters.y7._withdraw_summon_group"
+  },
+  {
+    "event": "effect.lifecycle.on_combatengine_tick_down_effects_impl_effect_3",
+    "owner": "Y7",
+    "handler": "characters.y7.on_combatengine_tick_down_effects_impl_effect_3"
+  },
+  {
+    "event": "effect.resolve.9",
+    "owner": "Y9",
+    "handler": "characters.y9.on_effect_9"
+  },
+  {
+    "event": "feature.ignite_summons",
+    "owner": "Y9",
+    "handler": "characters.y9._ignite_summons"
+  },
+  {
+    "event": "feature.ignite_member",
+    "owner": "Y9",
+    "handler": "characters.y9._ignite_member"
+  },
+  {
+    "event": "feature.check_hp_triggers",
+    "owner": "Y9",
+    "handler": "characters.y9._check_hp_triggers"
+  },
+  {
+    "event": "effect.lifecycle.on_combatengine_tick_down_effects_impl_effect_2",
+    "owner": "Y9",
+    "handler": "characters.y9.on_combatengine_tick_down_effects_impl_effect_2"
+  },
+  {
+    "event": "feature.simultaneous_limit",
+    "owner": "Y12",
+    "handler": "characters.y12.simultaneous_limit"
+  },
+  {
+    "event": "feature.random_summon_candidates",
+    "owner": "Y12",
+    "handler": "characters.y12._random_summon_candidates"
+  },
+  {
+    "event": "feature.check_trinity_merge",
+    "owner": "Y12",
+    "handler": "characters.y12._check_trinity_merge"
+  },
+  {
+    "event": "effect.lifecycle.on_combatengine_register_summon_member_state_effect_2",
+    "owner": "Y12",
+    "handler": "characters.y12.on_combatengine_register_summon_member_state_effect_2"
+  },
+  {
+    "event": "hp.before_commit.conversion",
+    "owner": "Y13",
+    "handler": "characters.y13.on_hp_conversion"
+  },
+  {
+    "event": "query.query_execute_spell_defer_counters",
+    "owner": "Y14",
+    "handler": "characters.y14.query_execute_spell_defer_counters"
+  },
+  {
+    "event": "query.allow_on_ally_dying",
+    "owner": "Y14",
+    "handler": "characters.y14.allow_on_ally_dying"
+  },
+  {
+    "event": "query.allow_enter_dying_or_die",
+    "owner": "Y14",
+    "handler": "characters.y14.allow_enter_dying_or_die"
+  },
+  {
+    "event": "query.query_fastbattleengine_fast_basic_attack_2",
+    "owner": "Y14",
+    "handler": "characters.y14.query_fastbattleengine_fast_basic_attack_2"
+  },
+  {
+    "event": "query.query_fastbattleengine_fast_basic_attack_1",
+    "owner": "Y14",
+    "handler": "characters.y14.query_fastbattleengine_fast_basic_attack_1"
+  },
+  {
+    "event": "query.query_fastbattleengine_fast_coc7_attack_1",
+    "owner": "Y14",
+    "handler": "characters.y14.query_fastbattleengine_fast_coc7_attack_1"
+  },
+  {
+    "event": "query.query_fullbattleengine_basic_attack_1",
+    "owner": "Y14",
+    "handler": "characters.y14.query_fullbattleengine_basic_attack_1"
+  },
+  {
+    "event": "query.query_fullbattleengine_coc7_attack_4",
+    "owner": "Y14",
+    "handler": "characters.y14.query_fullbattleengine_coc7_attack_4"
+  },
+  {
+    "event": "query.query_fullbattleengine_coc7_attack_3",
+    "owner": "Y14",
+    "handler": "characters.y14.query_fullbattleengine_coc7_attack_3"
+  },
+  {
+    "event": "query.query_fullbattleengine_coc7_attack_1",
+    "owner": "Y14",
+    "handler": "characters.y14.query_fullbattleengine_coc7_attack_1"
+  },
+  {
+    "event": "effect.resolve.18",
+    "owner": "Y14",
+    "handler": "characters.y14.on_effect_18"
+  },
+  {
+    "event": "effect.resolve.14",
+    "owner": "Y14",
+    "handler": "characters.y14.on_effect_14"
+  },
+  {
+    "event": "effect.resolve.13",
+    "owner": "Y14",
+    "handler": "characters.y14.on_effect_13"
+  },
+  {
+    "event": "query.query_combatengine_reset_round_actions_1",
+    "owner": "Y14",
+    "handler": "characters.y14.query_combatengine_reset_round_actions_1"
+  },
+  {
+    "event": "CombatEngine.basic_attack_profile.1",
+    "owner": "Y14",
+    "handler": "characters.y14.on_basic_attack_profile_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.set_combat_hp.4",
+    "owner": "Y14",
+    "handler": "characters.y14.on_set_combat_hp_4_combatengine"
+  },
+  {
+    "event": "CombatEngine.enter_dying_or_die.1",
+    "owner": "Y14",
+    "handler": "characters.y14.on_enter_dying_or_die_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.consume_move_power.1",
+    "owner": "Y14",
+    "handler": "characters.y14.on_consume_move_power_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.3",
+    "owner": "Y14",
+    "handler": "characters.y14.on_execute_spell_3_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.9",
+    "owner": "Y14",
+    "handler": "characters.y14.on_execute_spell_9_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.10",
+    "owner": "Y14",
+    "handler": "characters.y14.on_execute_spell_10_combatengine"
+  },
+  {
+    "event": "CombatEngine.transition_phase.1",
+    "owner": "Y14",
+    "handler": "characters.y14.on_transition_phase_1_combatengine"
+  },
+  {
+    "event": "FullBattleEngine.setup_battle.1",
+    "owner": "Y14",
+    "handler": "characters.y14.on_setup_battle_1_fullbattleengine"
+  },
+  {
+    "event": "FastBattleEngine.setup_battle.1",
+    "owner": "Y14",
+    "handler": "characters.y14.on_setup_battle_1_fastbattleengine"
+  },
+  {
+    "event": "effect.resolve.12",
+    "owner": "Y15",
+    "handler": "characters.y15.on_effect_12"
+  },
+  {
+    "event": "effect.lifecycle.on_combatengine_apply_spell_damage_effect_1",
+    "owner": "Y15",
+    "handler": "characters.y15.on_combatengine_apply_spell_damage_effect_1"
+  },
+  {
+    "event": "effect.lifecycle.on_fullbattleengine_coc7_attack_effect_1",
+    "owner": "Y15",
+    "handler": "characters.y15.on_fullbattleengine_coc7_attack_effect_1"
+  },
+  {
+    "event": "effect.lifecycle.on_fastbattleengine_fast_coc7_attack_effect_1",
+    "owner": "Y15",
+    "handler": "characters.y15.on_fastbattleengine_fast_coc7_attack_effect_1"
+  },
+  {
+    "event": "effect.lifecycle.on_fastbattleengine_fast_basic_attack_effect_1",
+    "owner": "Y15",
+    "handler": "characters.y15.on_fastbattleengine_fast_basic_attack_effect_1"
+  },
+  {
+    "event": "effect.lifecycle.on_combatengine_passive_rules_effect_1",
+    "owner": "Y16",
+    "handler": "characters.y16.on_combatengine_passive_rules_effect_1"
+  },
+  {
+    "event": "effect.lifecycle.on_combatengine_register_summon_member_state_effect_1",
+    "owner": "Y16",
+    "handler": "characters.y16.on_combatengine_register_summon_member_state_effect_1"
+  },
+  {
+    "event": "effect.lifecycle.on_combatengine_load_spells_effect_1",
+    "owner": "Y16",
+    "handler": "characters.y16.on_combatengine_load_spells_effect_1"
+  },
+  {
+    "event": "effect.lifecycle.on_fullbattleengine_create_summon_effect_1",
+    "owner": "Y16",
+    "handler": "characters.y16.on_fullbattleengine_create_summon_effect_1"
+  },
+  {
+    "event": "effect.lifecycle.on_fullbattleengine_create_summon_effect_2",
+    "owner": "Y16",
+    "handler": "characters.y16.on_fullbattleengine_create_summon_effect_2"
+  },
+  {
+    "event": "effect.lifecycle.on_fullbattleengine_create_summon_effect_3",
+    "owner": "Y16",
+    "handler": "characters.y16.on_fullbattleengine_create_summon_effect_3"
+  },
+  {
+    "event": "query.query_smart_target_has_dmg",
+    "owner": "Y17",
+    "handler": "characters.y17.query_smart_target_has_dmg"
+  },
+  {
+    "event": "query.query_fullbattleengine_coc7_attack_2",
+    "owner": "Y17",
+    "handler": "characters.y17.query_fullbattleengine_coc7_attack_2"
+  },
+  {
+    "event": "query.query_combatengine_process_command_1",
+    "owner": "Y17",
+    "handler": "characters.y17.query_combatengine_process_command_1"
+  },
+  {
+    "event": "CombatEngine.set_combat_hp.2",
+    "owner": "Y17",
+    "handler": "characters.y17.on_set_combat_hp_2_combatengine"
+  },
+  {
+    "event": "CombatEngine.set_combat_hp.3",
+    "owner": "Y17",
+    "handler": "characters.y17.on_set_combat_hp_3_combatengine"
+  },
+  {
+    "event": "CombatEngine.use_skill.1",
+    "owner": "Y17",
+    "handler": "characters.y17.on_use_skill_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.additional_action.1",
+    "owner": "Y17",
+    "handler": "characters.y17.on_additional_action_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.additional_action.2",
+    "owner": "Y17",
+    "handler": "characters.y17.on_additional_action_2_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.2",
+    "owner": "Y17",
+    "handler": "characters.y17.on_execute_spell_2_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.4",
+    "owner": "Y17",
+    "handler": "characters.y17.on_execute_spell_4_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.11",
+    "owner": "Y17",
+    "handler": "characters.y17.on_execute_spell_11_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.12",
+    "owner": "Y17",
+    "handler": "characters.y17.on_execute_spell_12_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.13",
+    "owner": "Y17",
+    "handler": "characters.y17.on_execute_spell_13_combatengine"
+  },
+  {
+    "event": "CombatEngine.apply_spell_damage.1",
+    "owner": "Y17",
+    "handler": "characters.y17.on_apply_spell_damage_1_combatengine"
+  },
+  {
+    "event": "FullBattleEngine.use_skill.1",
+    "owner": "Y17",
+    "handler": "characters.y17.on_use_skill_1_fullbattleengine"
+  },
+  {
+    "event": "FullBattleEngine.additional_action.1",
+    "owner": "Y17",
+    "handler": "characters.y17.on_additional_action_1_fullbattleengine"
+  },
+  {
+    "event": "effect.lifecycle.on_combatengine_end_skill_effects_effect_1",
+    "owner": "Y17",
+    "handler": "characters.y17.on_combatengine_end_skill_effects_effect_1"
+  },
+  {
+    "event": "effect.lifecycle.on_combatengine_execute_spell_plan_effect_1",
+    "owner": "Y17",
+    "handler": "characters.y17.on_combatengine_execute_spell_plan_effect_1"
+  },
+  {
+    "event": "effect.lifecycle.on_combatengine_tick_down_effects_impl_effect_4",
+    "owner": "Y17",
+    "handler": "characters.y17.on_combatengine_tick_down_effects_impl_effect_4"
+  },
+  {
+    "event": "CombatEngine.execute_spell.6",
+    "owner": "Y18",
+    "handler": "characters.y18.on_execute_spell_6_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.7",
+    "owner": "Y18",
+    "handler": "characters.y18.on_execute_spell_7_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_misc_effect.3",
+    "owner": "Y18",
+    "handler": "characters.y18.on_execute_misc_effect_3_combatengine"
+  },
+  {
+    "event": "query.query_check_con_save_bloom",
+    "owner": "Y19",
+    "handler": "characters.y19.query_check_con_save_bloom"
+  },
+  {
+    "event": "CombatEngine.apply_autochess_damage_mods.1",
+    "owner": "Y19",
+    "handler": "characters.y19.on_apply_autochess_damage_mods_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.setup_battle_board.1",
+    "owner": "Y19",
+    "handler": "characters.y19.on_setup_battle_board_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.set_combat_hp.1",
+    "owner": "Y19",
+    "handler": "characters.y19.on_set_combat_hp_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.5",
+    "owner": "Y19",
+    "handler": "characters.y19.on_execute_spell_5_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.8",
+    "owner": "Y19",
+    "handler": "characters.y19.on_execute_spell_8_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_misc_effect.2",
+    "owner": "Y19",
+    "handler": "characters.y19.on_execute_misc_effect_2_combatengine"
+  },
+  {
+    "event": "CombatEngine.apply_spell_damage.2",
+    "owner": "Y19",
+    "handler": "characters.y19.on_apply_spell_damage_2_combatengine"
+  },
+  {
+    "event": "CombatEngine.get_attack_range.1",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_events_seasons.on_get_attack_range_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.set_combat_hp.5",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_events_seasons.on_set_combat_hp_5_combatengine"
+  },
+  {
+    "event": "CombatEngine.apply_target_effect.1",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_events_seasons.on_apply_target_effect_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_spell.1",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_events_seasons.on_execute_spell_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_misc_effect.1",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_events_seasons.on_execute_misc_effect_1_combatengine"
+  },
+  {
+    "event": "CombatEngine.execute_misc_effect.4",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_events_seasons.on_execute_misc_effect_4_combatengine"
+  },
+  {
+    "event": "method._frost_owner",
+    "owner": "Y6",
+    "handler": "characters.y6._frost_owner"
+  },
+  {
+    "event": "method._frost_components",
+    "owner": "Y6",
+    "handler": "characters.y6._frost_components"
+  },
+  {
+    "event": "method._frost_views",
+    "owner": "Y6",
+    "handler": "characters.y6._frost_views"
+  },
+  {
+    "event": "method._frost_frozen",
+    "owner": "Y6",
+    "handler": "characters.y6._frost_frozen"
+  },
+  {
+    "event": "method._frost_heal",
+    "owner": "Y6",
+    "handler": "characters.y6._frost_heal"
+  },
+  {
+    "event": "method._add_frost",
+    "owner": "Y6",
+    "handler": "characters.y6._add_frost"
+  },
+  {
+    "event": "method._frost_on_hit",
+    "owner": "Y6",
+    "handler": "characters.y6._frost_on_hit"
+  },
+  {
+    "event": "method._frost_round_start",
+    "owner": "Y6",
+    "handler": "characters.y6._frost_round_start"
+  },
+  {
+    "event": "method._frost_tick_damage",
+    "owner": "Y6",
+    "handler": "characters.y6._frost_tick_damage"
+  },
+  {
+    "event": "method._snow_summon_template",
+    "owner": "Y6",
+    "handler": "characters.y6._snow_summon_template"
+  },
+  {
+    "event": "method._snow_summon_action",
+    "owner": "Y6",
+    "handler": "characters.y6._snow_summon_action"
+  },
+  {
+    "event": "method._battle_spirit_turn_boundary",
+    "owner": "Y7",
+    "handler": "characters.y7._battle_spirit_turn_boundary"
+  },
+  {
+    "event": "method._battle_spirit_character_views",
+    "owner": "Y7",
+    "handler": "characters.y7._battle_spirit_character_views"
+  },
+  {
+    "event": "method._process_battle_spirit",
+    "owner": "Y7",
+    "handler": "characters.y7._process_battle_spirit"
+  },
+  {
+    "event": "method._battle_spirit_config",
+    "owner": "Y7",
+    "handler": "characters.y7._battle_spirit_config"
+  },
+  {
+    "event": "method._withdraw_summon_group",
+    "owner": "Y7",
+    "handler": "characters.y7._withdraw_summon_group"
+  },
+  {
+    "event": "method._check_hp_triggers",
+    "owner": "Y9",
+    "handler": "characters.y9._check_hp_triggers"
+  },
+  {
+    "event": "method._ignite_member",
+    "owner": "Y9",
+    "handler": "characters.y9._ignite_member"
+  },
+  {
+    "event": "method._ignite_summons",
+    "owner": "Y9",
+    "handler": "characters.y9._ignite_summons"
+  },
+  {
+    "event": "method._random_summon_candidates",
+    "owner": "Y12",
+    "handler": "characters.y12._random_summon_candidates"
+  },
+  {
+    "event": "method._check_trinity_merge",
+    "owner": "Y12",
+    "handler": "characters.y12._check_trinity_merge"
+  },
+  {
+    "event": "method._y14_preflight",
+    "owner": "Y14",
+    "handler": "characters.y14._y14_preflight"
+  },
+  {
+    "event": "method._y14_start_cooldown",
+    "owner": "Y14",
+    "handler": "characters.y14._y14_start_cooldown"
+  },
+  {
+    "event": "method._y14_event",
+    "owner": "Y14",
+    "handler": "characters.y14._y14_event"
+  },
+  {
+    "event": "method._y14_damage",
+    "owner": "Y14",
+    "handler": "characters.y14._y14_damage"
+  },
+  {
+    "event": "method._y14_set_mode",
+    "owner": "Y14",
+    "handler": "characters.y14._y14_set_mode"
+  },
+  {
+    "event": "method._y14_initialize_phase",
+    "owner": "Y14",
+    "handler": "characters.y14._y14_initialize_phase"
+  },
+  {
+    "event": "method._y14_attack_profile",
+    "owner": "Y14",
+    "handler": "characters.y14._y14_attack_profile"
+  },
+  {
+    "event": "method._is_y14",
+    "owner": "Y14",
+    "handler": "characters.y14._is_y14"
+  },
+  {
+    "event": "method._cloak_damage",
+    "owner": "Y15",
+    "handler": "characters.y15._cloak_damage"
+  },
+  {
+    "event": "method._hp_loss_reaction",
+    "owner": "Y15",
+    "handler": "characters.y15._hp_loss_reaction"
+  },
+  {
+    "event": "method._phantom_rank_bonus",
+    "owner": "Y16",
+    "handler": "characters.y16._phantom_rank_bonus"
+  },
+  {
+    "event": "method._y16_resource_state",
+    "owner": "Y16",
+    "handler": "characters.y16._y16_resource_state"
+  },
+  {
+    "event": "method._y16_preflight",
+    "owner": "Y16",
+    "handler": "characters.y16._y16_preflight"
+  },
+  {
+    "event": "method._y16_prepare_spell",
+    "owner": "Y16",
+    "handler": "characters.y16._y16_prepare_spell"
+  },
+  {
+    "event": "method._note_inspiration_event",
+    "owner": "Y16",
+    "handler": "characters.y16._note_inspiration_event"
+  },
+  {
+    "event": "method._settle_inspiration",
+    "owner": "Y16",
+    "handler": "characters.y16._settle_inspiration"
+  },
+  {
+    "event": "method._phantom_spell_adjustment",
+    "owner": "Y16",
+    "handler": "characters.y16._phantom_spell_adjustment"
+  },
+  {
+    "event": "method._roll_phantom_bonus",
+    "owner": "Y16",
+    "handler": "characters.y16._roll_phantom_bonus"
+  },
+  {
+    "event": "method._charge_heal_overflow",
+    "owner": "Y16",
+    "handler": "characters.y16._charge_heal_overflow"
+  },
+  {
+    "event": "method._charge_moon_energy",
+    "owner": "Y16",
+    "handler": "characters.y16._charge_moon_energy"
+  },
+  {
+    "event": "method._is_y16",
+    "owner": "Y16",
+    "handler": "characters.y16._is_y16"
+  },
+  {
+    "event": "method._y17_rules",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_rules"
+  },
+  {
+    "event": "method._y17_flag",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_flag"
+  },
+  {
+    "event": "method._y17_disabled",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_disabled"
+  },
+  {
+    "event": "method._y17_chant",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_chant"
+  },
+  {
+    "event": "method._y17_spears",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_spears"
+  },
+  {
+    "event": "method._y17_blade",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_blade"
+  },
+  {
+    "event": "method._y17_attack_profile",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_attack_profile"
+  },
+  {
+    "event": "method._y17_ranged",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_ranged"
+  },
+  {
+    "event": "method._y17_note",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_note"
+  },
+  {
+    "event": "method._y17_weapon_used",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_weapon_used"
+  },
+  {
+    "event": "method._reset_blood_battle_state",
+    "owner": "Y17",
+    "handler": "characters.y17._reset_blood_battle_state"
+  },
+  {
+    "event": "method._y17_options",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_options"
+  },
+  {
+    "event": "method._y17_spell_kind",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_spell_kind"
+  },
+  {
+    "event": "method._y17_heal_target",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_heal_target"
+  },
+  {
+    "event": "method._y17_geometry",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_geometry"
+  },
+  {
+    "event": "method._y17_plan",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_plan"
+  },
+  {
+    "event": "method._y17_rescuer",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_rescuer"
+  },
+  {
+    "event": "method._y17_preflight",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_preflight"
+  },
+  {
+    "event": "method._y17_execute",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_execute"
+  },
+  {
+    "event": "method._y17_continue_chant",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_continue_chant"
+  },
+  {
+    "event": "method._y17_release",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_release"
+  },
+  {
+    "event": "method._y17_collect_hit",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_collect_hit"
+  },
+  {
+    "event": "method._y17_harvest",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_harvest"
+  },
+  {
+    "event": "method._y17_war_kill",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_war_kill"
+  },
+  {
+    "event": "method._y17_death",
+    "owner": "Y17",
+    "handler": "characters.y17._y17_death"
+  },
+  {
+    "event": "method._get_blood",
+    "owner": "Y17",
+    "handler": "characters.y17._get_blood"
+  },
+  {
+    "event": "method._add_blood",
+    "owner": "Y17",
+    "handler": "characters.y17._add_blood"
+  },
+  {
+    "event": "method._consume_blood",
+    "owner": "Y17",
+    "handler": "characters.y17._consume_blood"
+  },
+  {
+    "event": "method._check_chant_interrupt",
+    "owner": "Y17",
+    "handler": "characters.y17._check_chant_interrupt"
+  },
+  {
+    "event": "method._is_y17",
+    "owner": "Y17",
+    "handler": "characters.y17._is_y17"
+  },
+  {
+    "event": "method._begin_portal_hit",
+    "owner": "Y18",
+    "handler": "characters.y18._begin_portal_hit"
+  },
+  {
+    "event": "method._portal_escape",
+    "owner": "Y18",
+    "handler": "characters.y18._portal_escape"
+  },
+  {
+    "event": "method._spear_landing",
+    "owner": "Y19",
+    "handler": "characters.y19._spear_landing"
+  },
+  {
+    "event": "method._leaf_marks",
+    "owner": "Y19",
+    "handler": "characters.y19._leaf_marks"
+  },
+  {
+    "event": "method._leaf_hit",
+    "owner": "Y19",
+    "handler": "characters.y19._leaf_hit"
+  },
+  {
+    "event": "method._sunset_round_start",
+    "owner": "Y19",
+    "handler": "characters.y19._sunset_round_start"
+  },
+  {
+    "event": "method._end_season_bindings",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_rules_seasons._end_season_bindings"
+  },
+  {
+    "event": "method._season_zone",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_rules_seasons._season_zone"
+  },
+  {
+    "event": "method._season_targets",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_rules_seasons._season_targets"
+  },
+  {
+    "event": "method._season_preflight",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_rules_seasons._season_preflight"
+  },
+  {
+    "event": "method._season_damage",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_rules_seasons._season_damage"
+  },
+  {
+    "event": "method._season_round_start",
+    "owner": "Y18/Y19",
+    "handler": "characters.character_rules_seasons._season_round_start"
+  }
+]

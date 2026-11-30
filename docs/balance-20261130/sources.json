@@ -1,0 +1,58 @@
+{
+  "generated_at_singapore": "2026-11-30T11:12:56+08:00",
+  "captured_at_singapore": "2026-11-30T11:12:56+08:00",
+  "source_thread": "codex://threads/01a227ce-170b-7131-82a5-131702fe5720",
+  "scope": "旧规则全池评分 + 已合入 Y8 补丁独立验证；不生成新全池评分",
+  "sources": {
+    "scores": {
+      "path": "archive/artifacts/rating-v3-targeted-20261129-night/legacy-delivery/legacy-scores.csv",
+      "snapshot": "source-snapshots/scores.csv",
+      "sha256": "7b435b24c953ddbe64a41fc2adc9f4b88a9f855363e4cf4905e4f628bbcbf2be"
+    },
+    "legacy_report": {
+      "path": "archive/artifacts/rating-v3-targeted-20261129-night/legacy-delivery/legacy-report.md",
+      "snapshot": "source-snapshots/legacy_report.md",
+      "sha256": "9b1c0b360e75f0b4ca1440826768160f76e27a2c8f61d85fbe513764b4b2e108"
+    },
+    "paired": {
+      "path": "archive/artifacts/rating-v3-targeted-20261129-night/paired-delivery/paired-comparison.json",
+      "snapshot": "source-snapshots/paired.json",
+      "sha256": "dcc05d414ca2afdb5c205b9f22ba3174ca73a2bd992a14986db0556f5db4de92"
+    },
+    "paired_report": {
+      "path": "archive/artifacts/rating-v3-targeted-20261129-night/paired-delivery/README.md",
+      "snapshot": "source-snapshots/paired_report.md",
+      "sha256": "91e896550e3e8dede765f146d86c71e6a8ea6c10ad7b583f295e4271f4b86c11"
+    },
+    "v2_report": {
+      "path": "archive/artifacts/rating-v3-targeted-20261129-night/heuristic-v2/report.json",
+      "snapshot": "source-snapshots/v2_report.json",
+      "sha256": "b06924a93c3ca6603996b189c5b28ef7bf0488c7a1fe4ce0b458324d2a07b104"
+    },
+    "v2_progress": {
+      "path": "archive/artifacts/rating-v3-targeted-20261129-night/heuristic-v2/progress.json",
+      "snapshot": "source-snapshots/v2_progress.json",
+      "sha256": "6b76bf95607f920086328006336aed739e60f63923813c4f64f8db19bf4fbea8"
+    },
+    "targeted": {
+      "path": "archive/artifacts/rating-v3-legacy-targeted-Y8-Y12-Y11-20261130/summary.json",
+      "snapshot": "source-snapshots/targeted.json",
+      "sha256": "f1596b3eba50e9bf0191cb6176f95fe17481a7ec5c9e5c73d7a153b212afbe0c"
+    },
+    "y8": {
+      "path": "archive/artifacts/balance-y8-validate-20261130/validation.json",
+      "snapshot": "source-snapshots/y8.json",
+      "sha256": "c2845d17e9adb514570487afec476df2c4d38433743f29fa290872d49b45d691"
+    },
+    "decision": {
+      "path": "docs/平衡性调整方案_v3_20261130.md",
+      "snapshot": "source-snapshots/decision.md",
+      "sha256": "e940d6d4b31b1fc18a500d773c339e36c4f7639cda5f79971aa1bdc2717cebc4"
+    },
+    "current_rule": {
+      "path": "backend/autochess/autochess_catalog.py",
+      "snapshot": "source-snapshots/current_rule.py",
+      "sha256": "e20a805a8ecd8037d6f2b33f8ba2c72426c9812ac3a9ac220972dd0ea52a0006"
+    }
+  }
+}

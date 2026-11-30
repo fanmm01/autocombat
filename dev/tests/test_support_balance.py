@@ -5,8 +5,8 @@ import random
 import unittest
 from unittest.mock import patch
 
-import battle_engine as be
-import characters_data as cd
+from combat import battle_engine as be
+from catalog import characters_data as cd
 
 be._SUMMON_TEMPLATES = cd.SUMMON_TEMPLATES
 
@@ -318,7 +318,7 @@ class BattleSpiritGroupTests(unittest.TestCase):
 
 class ActionBudgetTests(unittest.TestCase):
     def test_dual_timing_skill_prefers_additional_slot(self):
-        import ai_trainer
+        from ai.legacy import ai_trainer
         eng = setup([('cake', 'Y8'), ('ally', 'Y1')], [('enemy', 'Y11')])
         eng._set_actions({'cake': {'主动': 2, '附加': 1}, 'ally': {'主动': 2, '附加': 3}})
         self.assertEqual(ai_trainer.action_slot_for(eng, 'cake', 'SKILL_5__T0'), '附加')
@@ -327,7 +327,7 @@ class ActionBudgetTests(unittest.TestCase):
         self.assertEqual(ai_trainer.action_slot_for(eng, 'cake', 'EAT_CAKE__SELF'), '附加')
 
     def test_execute_action_uses_additional_action_while_available(self):
-        import ai_trainer
+        from ai.legacy import ai_trainer
         eng = setup([('cake', 'Y8'), ('ally', 'Y1')], [('enemy', 'Y11')])
         eng._set_actions({'cake': {'主动': 2, '附加': 1}})
         calls = []
@@ -340,7 +340,7 @@ class ActionBudgetTests(unittest.TestCase):
         self.assertEqual(calls, [('cake', 's5')])
 
     def test_affordable_actions_filters_exhausted_slots(self):
-        import ai_trainer
+        from ai.legacy import ai_trainer
         eng = setup([('cake', 'Y8'), ('ally', 'Y1')], [('enemy', 'Y11')])
         eng._set_actions({'cake': {'主动': 0, '附加': 1}})
         acts = [('SKILL_5__T0', '轻盈蛋糕'), ('BASIC_ATTACK__T0', '普攻')]

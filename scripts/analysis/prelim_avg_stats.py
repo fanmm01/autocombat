@@ -23,8 +23,8 @@ import os, sys, time, argparse, threading
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../..'))
 sys.path.insert(0, os.path.join(ROOT, 'backend'))
 
-import ai_battle
-from characters_data import ALL_CHARACTERS
+from ai.legacy import ai_battle
+from catalog.characters_data import ALL_CHARACTERS
 
 # ── 预赛配置（速度优先） ──
 ai_battle.DELAY_STANDINGS_DISPLAY = 0

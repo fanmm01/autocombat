@@ -1,7 +1,7 @@
 import unittest
 
-import arena_presets as ap
-import grid_nav as gn
+from combat import arena_presets as ap
+from combat import grid_nav as gn
 
 
 class GridNavTests(unittest.TestCase):

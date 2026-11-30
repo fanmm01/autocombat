@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
-const compiled = ts.transpileModule(fs.readFileSync(path.resolve(__dirname, '../../frontend/src/characterStats.ts'), 'utf8'), {
+const compiled = ts.transpileModule(fs.readFileSync(path.resolve(__dirname, '../../frontend/src/encyclopedia/characterStats.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS },
 }).outputText;
 const loaded = { exports: {} };

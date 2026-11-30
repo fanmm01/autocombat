@@ -6,8 +6,8 @@ import unittest
 from unittest.mock import patch
 import copy
 
-import battle_engine as be
-import characters_data as cd
+from combat import battle_engine as be
+from catalog import characters_data as cd
 
 
 def setup(cls, healers=1, initial=5):

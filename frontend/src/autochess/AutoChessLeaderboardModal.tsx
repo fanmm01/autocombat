@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Award, Coins, Crown, Flame, RefreshCw, Shield, Trophy, X } from 'lucide-react';
-import { ApiError } from '../types';
+import { ApiError } from '../shared/types';
 import { fetchRankedLeaderboard } from './api';
 import type { AutoChessAccount, AutoChessLeaderboardResponse, AutoChessRuleset } from './types';
 

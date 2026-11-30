@@ -2,9 +2,9 @@
 import unittest
 from unittest.mock import patch
 
-import battle_engine as be
-from characters_data import MULUO, MULUO_FENQIU, ZHANGSHIYAO, load_character_to_engine
-from autochess_catalog import apply_autochess_modifiers, build_unit_wiki
+from combat import battle_engine as be
+from catalog.characters_data import MULUO, MULUO_FENQIU, ZHANGSHIYAO, load_character_to_engine
+from autochess.autochess_catalog import apply_autochess_modifiers, build_unit_wiki
 
 
 def battles():
@@ -32,8 +32,8 @@ def advance(engine, rnd):
 
 class SeasonalCombatTests(unittest.TestCase):
     def test_search_can_compare_seasonal_moves_without_changing_the_greedy_choice(self):
-        from ai_combat import legal_actions
-        from ai_tactics import decide_tactical_action
+        from ai.v2.ai_combat import legal_actions
+        from ai.legacy.ai_tactics import decide_tactical_action
 
         engine = next(battles())
         engine._ai_config = {'combat_policy': 'heuristic-v2'}
@@ -218,7 +218,7 @@ class SeasonalCombatTests(unittest.TestCase):
                     self.assertLess(engine._hp_safe('ally'), ally_before)
 
     def test_y19_ai_holds_sunset_until_low_hp(self):
-        from ai_tactics import decide_tactical_action
+        from ai.legacy.ai_tactics import decide_tactical_action
 
         engine = be.FastBattleEngine()
         for uid, card in [('leaf', MULUO_FENQIU), ('enemy', MULUO)]:

@@ -1,3 +1,5 @@
+from catalog.character_source import read_character_source
+from infrastructure.source_manifest import backend_sources
 """Source roundtrip, backups and independent tournament advancement."""
 import ast
 import copy
@@ -12,23 +14,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 from flask import Flask, Blueprint, request
-from autochess_auth import (
-    ALL_PERMISSIONS,
-    AutoChessAuthService,
-    PERM_CHARACTER_MANAGE,
-    PERM_PLAYER_MANAGE,
-    PERM_SERVER_MANAGE,
-    PERM_STORY_MANAGE,
-    PRIMARY_ADMIN_DEFAULT_PASSWORD,
-    PRIMARY_ADMIN_USERNAME,
-    ROLE_ADMIN,
-    ROLE_SUPER_ADMIN,
-    ROLE_USER,
-)
-from ui_management import Management, digest
-from ui_store import Store
-from ui_effects import START
-from ui_tournaments import Tournaments, bracket, participant
+from accounts.autochess_auth import ALL_PERMISSIONS, AutoChessAuthService, PERM_CHARACTER_MANAGE, PERM_PLAYER_MANAGE, PERM_SERVER_MANAGE, PERM_STORY_MANAGE, PRIMARY_ADMIN_DEFAULT_PASSWORD, PRIMARY_ADMIN_USERNAME, ROLE_ADMIN, ROLE_SUPER_ADMIN, ROLE_USER
+from web.ui_management import Management, digest
+from infrastructure.ui_store import Store
+from web.ui_effects import START
+from web.ui_tournaments import Tournaments, bracket, participant
 
 ROOT = (Path(__file__).resolve().parents[2] / 'backend')
 
@@ -38,7 +28,7 @@ class ManagementTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         for name in ('characters_data.py', 'team_tables.py'):
-            shutil.copy2(ROOT/name, self.root/name)
+            (self.root/name).write_bytes(read_character_source(ROOT)) if name == 'characters_data.py' else shutil.copy2(ROOT/name, self.root/name)
         # Exercise the original enable/disable scenarios independently of the
         # user's current browser-edited roster (which may already enable Y13).
         data_path = self.root/'characters_data.py'
@@ -232,9 +222,9 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(latest[1:], spells[1:])
 
     def test_all_disabled_effects_are_empty_in_engine_and_excluded_from_training(self):
-        import ai_trainer
-        import characters_data
-        from battle_engine import FullBattleEngine
+        from ai.legacy import ai_trainer
+        from catalog import characters_data
+        from combat.battle_engine import FullBattleEngine
         data = self.client.get('/api/ui/data').get_json()
         summon = next(ch for ch in data['characters'] if ch['serial'] == 'Y2')
         index = next(i for i, s in enumerate(summon['spells']) if any(e.get('召唤物模板') == '使魔' for e in s['effects']))
@@ -262,7 +252,7 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/ui/data/save', json=saved).status_code, 400)
 
     def test_skill_identities_survive_disable_reorder_and_reenable_for_all_characters(self):
-        from battle_engine import FullBattleEngine
+        from combat.battle_engine import FullBattleEngine
         data = self.client.get('/api/ui/data').get_json()
         expected = {ch['serial']: {s['skill_id']: s['skill_index'] for s in ch['spells']} for ch in data['characters']}
         for ch in data['characters']:
@@ -357,7 +347,7 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(set(primary_doc['permissions']), set(ALL_PERMISSIONS))
 
         # Re-registering primary admin fails; password check rejects wrong password
-        from autochess_auth import AuthError
+        from accounts.autochess_auth import AuthError
         with self.assertRaises(AuthError):
             self.auth.register(PRIMARY_ADMIN_USERNAME, 'another_pw')
         with self.assertRaises(AuthError):
@@ -497,9 +487,9 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(guest.get('/api/ui/data', environ_overrides={'REMOTE_ADDR': '192.168.1.10'}).status_code, 403)
 
     def test_legacy_data_star_import_uses_the_canonical_registry(self):
-        import characters_data
+        from catalog import characters_data
         namespace = {}
-        exec('from characters_data_pvp import *', namespace)
+        exec('from catalog.characters_data_pvp import *', namespace)
         self.assertIs(namespace['ALL_CHARACTERS'], characters_data.ALL_CHARACTERS)
         self.assertIs(namespace['SUMMON_TEMPLATES'], characters_data.SUMMON_TEMPLATES)
 
@@ -519,7 +509,7 @@ class ManagementTests(unittest.TestCase):
     def test_single_game_and_series_are_bounded_and_requests_idempotent(self):
         t = self.tournament()
         other = self.tournament('2v2')
-        with patch('ui_tournaments.threading.Thread'):
+        with patch('web.ui_tournaments.threading.Thread'):
             response = self.client.post(f'/api/ui/tournaments/{t["id"]}/advance', json=dict(op='game', series='SF1', revision=t['revision'], request_id='one'))
             self.assertEqual(response.status_code, 200)
         with patch.object(self.tournaments, 'simulate', return_value={'winner': 'Y', 'rounds': 3}):
@@ -531,7 +521,7 @@ class ManagementTests(unittest.TestCase):
         repeat = self.client.post(f'/api/ui/tournaments/{t["id"]}/advance', json=dict(op='game', series='SF1', revision=0, request_id='one'))
         self.assertEqual(repeat.status_code, 200)
         self.assertEqual(repeat.get_json()['series'][0]['score'], [1, 0])
-        with patch('ui_tournaments.threading.Thread'):
+        with patch('web.ui_tournaments.threading.Thread'):
             response = self.client.post(f'/api/ui/tournaments/{t["id"]}/advance', json=dict(op='series', series='SF1', revision=state['revision'], request_id='series'))
             self.assertEqual(response.status_code, 200)
         with patch.object(self.tournaments, 'simulate', return_value={'winner': 'Y', 'rounds': 3}):
@@ -547,7 +537,7 @@ class ManagementTests(unittest.TestCase):
         self.tournaments.save(t)
         self.tournaments.threads.add(t['id'])
         try:
-            with patch('ui_tournaments.threading.Thread') as thread:
+            with patch('web.ui_tournaments.threading.Thread') as thread:
                 response = self.client.post(f'/api/ui/tournaments/{t["id"]}/advance',
                     json=dict(op='speed', speed=4, request_id='speed-up'))
                 self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
@@ -574,7 +564,7 @@ class ManagementTests(unittest.TestCase):
             json.dumps({'result': {'winner': 'Y', 'rounds': 2}, 'replay': ['round 1', 'round 2']}) + '\n',
         ])
         try:
-            with patch('ui_tournaments.subprocess.Popen', return_value=proc), patch('ui_tournaments.time.sleep') as sleep:
+            with patch('web.ui_tournaments.subprocess.Popen', return_value=proc), patch('web.ui_tournaments.time.sleep') as sleep:
                 self.tournaments.simulate(t['id'], t, dict(a=0, b=1, map_size='10x10', seed=1), verbose=True)
             self.assertEqual([call.args[0] for call in sleep.call_args_list], [.65 / 4, .65 / 4])
         finally:
@@ -635,7 +625,7 @@ class ManagementTests(unittest.TestCase):
             with patch.dict(self.c, session_id=lambda: outsider):
                 self.assertEqual(self.client.get(f'/api/ui/tournaments/{t["id"]}').status_code, 200)
                 for operation in ('game', 'speed', 'pause', 'resume'):
-                    with patch('ui_tournaments.threading.Thread') as thread:
+                    with patch('web.ui_tournaments.threading.Thread') as thread:
                         response = self.client.post(f'/api/ui/tournaments/{t["id"]}/advance', json=dict(
                             op=operation, series='SF1', speed=2, revision=original_revision, request_id=operation))
                         self.assertEqual(response.status_code, 404)
@@ -648,9 +638,11 @@ class ManagementTests(unittest.TestCase):
         self.assertEqual(detailed['logs'], ['D100 attack result'])
 
     def test_real_direct_and_step_games_publish_different_live_payloads(self):
-        for path in ROOT.glob('*.py'):
+        for path in backend_sources(ROOT):
             if path.name != 'autocombat_backend.py':
-                shutil.copy2(path, self.root/path.name)
+                target = self.root/path.relative_to(ROOT)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, target)
         for operation in ('game', 'turn_game'):
             with self.subTest(operation=operation):
                 t = self.tournament(season=50)
@@ -668,7 +660,7 @@ class ManagementTests(unittest.TestCase):
                 from types import SimpleNamespace
                 ticks = iter(range(0, 10000, 2))
                 test_clock = SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda _: None)
-                with patch.object(self.store, 'put', side_effect=capture), patch('ui_tournaments.time', test_clock):
+                with patch.object(self.store, 'put', side_effect=capture), patch('web.ui_tournaments.time', test_clock):
                     self.tournaments.run(t['id'])
                 saved = self.store.get('tournament', t['id'])
                 self.assertEqual(saved['series'][0]['score'][0] + saved['series'][0]['score'][1], 1, saved.get('message'))

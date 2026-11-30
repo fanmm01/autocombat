@@ -99,7 +99,7 @@ def _settings(folder):
     if not path.exists():
         return None
     try:
-        from combat_settings import READONLY
+        from config.combat_settings import READONLY
     except Exception:
         READONLY = set()
     raw = json.loads(path.read_text(encoding='utf-8'))

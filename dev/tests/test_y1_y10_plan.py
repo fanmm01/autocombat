@@ -4,9 +4,9 @@ import json
 import unittest
 from unittest.mock import patch
 
-import battle_engine as be
-import characters_data as cd
-from battle_http_server import PvPFullBattleEngine
+from combat import battle_engine as be
+from catalog import characters_data as cd
+from api.battle_http_server import PvPFullBattleEngine
 
 
 def setup(cls, serial='Y7'):

@@ -1,8 +1,8 @@
 import random
 import unittest
 
-from ai_battle import Tournament
-from combat_settings import snapshot
+from ai.legacy.ai_battle import Tournament
+from config.combat_settings import snapshot
 
 
 class TeamMatchTargetTests(unittest.TestCase):

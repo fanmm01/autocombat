@@ -1,7 +1,7 @@
 import unittest
 
-import characters_data as cd
-import battle_engine as be
+from catalog import characters_data as cd
+from combat import battle_engine as be
 
 
 class GiantFlightTests(unittest.TestCase):

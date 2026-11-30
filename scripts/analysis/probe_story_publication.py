@@ -25,8 +25,8 @@ def main():
         root = Path(folder).resolve()
         assert root.name.startswith('publication-probe-')
         os.environ.update(AUTOCOMBAT_RUNTIME_DIR=str(root / 'runtime'), AUTOCOMBAT_NO_FILE_LOG='1')
-        from story_workspace import Workspaces
-        from ui_store import Store
+        from story.story_workspace import Workspaces
+        from infrastructure.ui_store import Store
 
         source = root / 'source'
         source.mkdir()

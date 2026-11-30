@@ -448,7 +448,7 @@ def main():
         row['name'] = names.get(row['serial'], '')
     current_hashes = {
         path.name: hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in (ROOT / 'backend').glob('*.py')
+        for path in (ROOT / 'backend').rglob('*.py')
         if path.name != 'autocombat_backend.py'
     }
     data['late_backend_changes'] = sorted(

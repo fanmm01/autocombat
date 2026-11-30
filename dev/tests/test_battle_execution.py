@@ -7,9 +7,9 @@ import sys
 import unittest
 from unittest.mock import patch
 
-import battle_engine as be
-import characters_data as cd
-import ai_trainer as trainer
+from combat import battle_engine as be
+from catalog import characters_data as cd
+from ai.legacy import ai_trainer as trainer
 from tests.test_summon_groups import battle_classes
 
 
@@ -41,7 +41,7 @@ def setup(cls=be.FullBattleEngine):
 def http_module():
     original = sys.modules.get('characters_data')
     with patch.object(logging.handlers, 'RotatingFileHandler', return_value=logging.NullHandler()):
-        import battle_http_server as srv
+        from api import battle_http_server as srv
     sys.modules['characters_data'] = original
     return srv
 

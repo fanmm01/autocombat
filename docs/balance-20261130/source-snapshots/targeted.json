@@ -1,0 +1,3393 @@
+{
+  "battle": {
+    "done": 3840,
+    "target": 3840,
+    "errors": {},
+    "bouts": 18816,
+    "timeouts": 27,
+    "metrics": [
+      {
+        "key": [
+          "Y11",
+          "half_hs",
+          1,
+          "same_role",
+          "replacement"
+        ],
+        "result": {
+          "mean": 0.4629629629629628,
+          "low": -4.398148148148148,
+          "high": 5.555555555555555,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 6,
+          "negative": 4,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_compact', 2)": 0.0,
+            "('autochess_standard', 2)": 11.11111111111111,
+            "('classic_open', 3)": 0.0,
+            "('autochess_citadel', 2)": 5.555555555555555,
+            "('classic_open', 5)": 5.555555555555555,
+            "('autochess_compact', 3)": -8.333333333333334,
+            "('classic_open', 2)": -8.333333333333334,
+            "('autochess_citadel', 3)": 5.555555555555555,
+            "('autochess_compact', 5)": 2.7777777777777777,
+            "('autochess_standard', 3)": -2.7777777777777777,
+            "('autochess_citadel', 5)": 5.555555555555555,
+            "('autochess_standard', 5)": -11.11111111111111
+          }
+        },
+        "completed": {
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 5)": 18
+        },
+        "planned": {
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 5)": 18
+        }
+      },
+      {
+        "key": [
+          "Y11",
+          "half_hs",
+          1,
+          "uniform",
+          "replacement"
+        ],
+        "result": {
+          "mean": 2.546296296296296,
+          "low": -2.3148148148148153,
+          "high": 7.638888888888889,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 6,
+          "negative": 5,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_compact', 5)": -16.666666666666668,
+            "('autochess_citadel', 5)": 2.7777777777777777,
+            "('autochess_citadel', 2)": 0.0,
+            "('autochess_compact', 2)": 11.11111111111111,
+            "('autochess_standard', 5)": -2.7777777777777777,
+            "('classic_open', 2)": 11.11111111111111,
+            "('autochess_citadel', 3)": 25.0,
+            "('autochess_compact', 3)": 11.11111111111111,
+            "('classic_open', 3)": -8.333333333333334,
+            "('autochess_standard', 2)": -5.555555555555555,
+            "('classic_open', 5)": -2.7777777777777777,
+            "('autochess_standard', 3)": 5.555555555555555
+          }
+        },
+        "completed": {
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_standard', 3)": 18
+        },
+        "planned": {
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_standard', 3)": 18
+        }
+      },
+      {
+        "key": [
+          "Y11",
+          "half_hs",
+          2,
+          "same_role",
+          "replacement"
+        ],
+        "result": {
+          "mean": -3.7037037037037037,
+          "low": -9.027777777777779,
+          "high": 1.388888888888889,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 4,
+          "negative": 7,
+          "strata": 12,
+          "scene_means": {
+            "('classic_open', 5)": 16.666666666666668,
+            "('autochess_standard', 5)": -8.333333333333334,
+            "('autochess_compact', 5)": 2.7777777777777777,
+            "('autochess_compact', 2)": 0.0,
+            "('autochess_compact', 3)": -8.333333333333334,
+            "('autochess_standard', 2)": -11.11111111111111,
+            "('autochess_citadel', 2)": 5.555555555555555,
+            "('autochess_citadel', 3)": -13.88888888888889,
+            "('classic_open', 3)": -5.555555555555555,
+            "('autochess_standard', 3)": 2.7777777777777777,
+            "('classic_open', 2)": -8.333333333333334,
+            "('autochess_citadel', 5)": -16.666666666666668
+          }
+        },
+        "completed": {
+          "('classic_open', 5)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_standard', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 5)": 18
+        },
+        "planned": {
+          "('classic_open', 5)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_standard', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 5)": 18
+        }
+      },
+      {
+        "key": [
+          "Y11",
+          "half_hs",
+          2,
+          "uniform",
+          "replacement"
+        ],
+        "result": {
+          "mean": -0.6944444444444442,
+          "low": -6.25,
+          "high": 4.398148148148149,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 4,
+          "negative": 6,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_citadel', 3)": 0.0,
+            "('classic_open', 3)": 8.333333333333334,
+            "('autochess_standard', 3)": 8.333333333333334,
+            "('autochess_compact', 3)": -2.7777777777777777,
+            "('autochess_standard', 2)": -13.88888888888889,
+            "('classic_open', 5)": -5.555555555555555,
+            "('classic_open', 2)": 0.0,
+            "('autochess_citadel', 5)": 8.333333333333334,
+            "('autochess_compact', 2)": -11.11111111111111,
+            "('autochess_standard', 5)": 16.666666666666668,
+            "('autochess_citadel', 2)": -13.88888888888889,
+            "('autochess_compact', 5)": -2.7777777777777777
+          }
+        },
+        "completed": {
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 5)": 18
+        },
+        "planned": {
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 5)": 18
+        }
+      },
+      {
+        "key": [
+          "Y11",
+          "half_hs",
+          3,
+          "same_role",
+          "replacement"
+        ],
+        "result": {
+          "mean": -0.6944444444444448,
+          "low": -5.787037037037037,
+          "high": 4.62962962962963,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 6,
+          "negative": 6,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_standard', 2)": 11.11111111111111,
+            "('classic_open', 5)": -8.333333333333334,
+            "('autochess_citadel', 3)": 11.11111111111111,
+            "('autochess_standard', 3)": -16.666666666666668,
+            "('autochess_standard', 5)": -5.555555555555555,
+            "('autochess_compact', 5)": -5.555555555555555,
+            "('autochess_compact', 2)": 2.7777777777777777,
+            "('classic_open', 3)": 11.11111111111111,
+            "('autochess_citadel', 5)": 5.555555555555555,
+            "('classic_open', 2)": 5.555555555555555,
+            "('autochess_compact', 3)": -8.333333333333334,
+            "('autochess_citadel', 2)": -11.11111111111111
+          }
+        },
+        "completed": {
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18
+        },
+        "planned": {
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y11",
+          "half_hs",
+          3,
+          "uniform",
+          "replacement"
+        ],
+        "result": {
+          "mean": 2.7777777777777777,
+          "low": -3.0092592592592595,
+          "high": 8.333333333333332,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 5,
+          "negative": 6,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_citadel', 2)": -8.333333333333334,
+            "('autochess_citadel', 5)": -5.555555555555555,
+            "('autochess_compact', 5)": 16.666666666666668,
+            "('autochess_compact', 2)": 11.11111111111111,
+            "('classic_open', 2)": -5.555555555555555,
+            "('classic_open', 3)": 25.0,
+            "('autochess_citadel', 3)": -2.7777777777777777,
+            "('autochess_standard', 2)": 16.666666666666668,
+            "('autochess_standard', 3)": -2.7777777777777777,
+            "('autochess_standard', 5)": 0.0,
+            "('autochess_compact', 3)": 2.7777777777777777,
+            "('classic_open', 5)": -13.88888888888889
+          }
+        },
+        "completed": {
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 5)": 18
+        },
+        "planned": {
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 5)": 18
+        }
+      },
+      {
+        "key": [
+          "Y11",
+          "standard",
+          1,
+          "same_role",
+          "replacement"
+        ],
+        "result": {
+          "mean": 3.472222222222222,
+          "low": -2.3148148148148153,
+          "high": 9.722222222222221,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 7,
+          "negative": 5,
+          "strata": 12,
+          "scene_means": {
+            "('classic_open', 5)": -8.333333333333334,
+            "('autochess_standard', 2)": 5.555555555555555,
+            "('classic_open', 3)": -11.11111111111111,
+            "('autochess_citadel', 5)": 5.555555555555555,
+            "('autochess_compact', 2)": 13.88888888888889,
+            "('autochess_standard', 3)": 22.22222222222222,
+            "('autochess_compact', 3)": -5.555555555555555,
+            "('autochess_citadel', 3)": 11.11111111111111,
+            "('autochess_compact', 5)": 2.7777777777777777,
+            "('classic_open', 2)": 19.444444444444443,
+            "('autochess_standard', 5)": -2.7777777777777777,
+            "('autochess_citadel', 2)": -11.11111111111111
+          }
+        },
+        "completed": {
+          "('classic_open', 5)": 18,
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_citadel', 2)": 18
+        },
+        "planned": {
+          "('classic_open', 5)": 18,
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_citadel', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y11",
+          "standard",
+          1,
+          "uniform",
+          "replacement"
+        ],
+        "result": {
+          "mean": -2.5462962962962967,
+          "low": -7.638888888888888,
+          "high": 2.7777777777777772,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 4,
+          "negative": 6,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_standard', 5)": 0.0,
+            "('autochess_standard', 3)": 2.7777777777777777,
+            "('classic_open', 2)": 5.555555555555555,
+            "('classic_open', 5)": -8.333333333333334,
+            "('autochess_citadel', 5)": -13.88888888888889,
+            "('autochess_compact', 2)": 5.555555555555555,
+            "('autochess_compact', 5)": 0.0,
+            "('autochess_citadel', 3)": -8.333333333333334,
+            "('autochess_standard', 2)": -2.7777777777777777,
+            "('autochess_citadel', 2)": 11.11111111111111,
+            "('classic_open', 3)": -13.88888888888889,
+            "('autochess_compact', 3)": -8.333333333333334
+          }
+        },
+        "completed": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_compact', 3)": 18
+        },
+        "planned": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_compact', 3)": 18
+        }
+      },
+      {
+        "key": [
+          "Y11",
+          "standard",
+          2,
+          "same_role",
+          "replacement"
+        ],
+        "result": {
+          "mean": -4.398148148148148,
+          "low": -9.953703703703704,
+          "high": 0.9259259259259262,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 3,
+          "negative": 9,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_citadel', 3)": 2.7777777777777777,
+            "('autochess_compact', 2)": 16.666666666666668,
+            "('autochess_standard', 3)": -16.666666666666668,
+            "('autochess_standard', 5)": -11.11111111111111,
+            "('classic_open', 5)": -5.555555555555555,
+            "('autochess_compact', 5)": -2.7777777777777777,
+            "('autochess_citadel', 2)": 16.666666666666668,
+            "('autochess_compact', 3)": -2.7777777777777777,
+            "('classic_open', 3)": -11.11111111111111,
+            "('classic_open', 2)": -5.555555555555555,
+            "('autochess_citadel', 5)": -5.555555555555555,
+            "('autochess_standard', 2)": -27.77777777777778
+          }
+        },
+        "completed": {
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 2)": 18
+        },
+        "planned": {
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y11",
+          "standard",
+          2,
+          "uniform",
+          "replacement"
+        ],
+        "result": {
+          "mean": -6.25,
+          "low": -11.574074074074074,
+          "high": -0.6944444444444445,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 2,
+          "negative": 9,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_compact', 5)": -8.333333333333334,
+            "('autochess_standard', 2)": 5.555555555555555,
+            "('classic_open', 3)": -11.11111111111111,
+            "('autochess_citadel', 5)": 0.0,
+            "('autochess_standard', 5)": -5.555555555555555,
+            "('autochess_compact', 3)": -19.444444444444443,
+            "('autochess_standard', 3)": -13.88888888888889,
+            "('autochess_citadel', 2)": -11.11111111111111,
+            "('classic_open', 5)": -2.7777777777777777,
+            "('autochess_citadel', 3)": -8.333333333333334,
+            "('autochess_compact', 2)": -5.555555555555555,
+            "('classic_open', 2)": 5.555555555555555
+          }
+        },
+        "completed": {
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 2)": 18
+        },
+        "planned": {
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 2)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y11",
+          "standard",
+          3,
+          "same_role",
+          "replacement"
+        ],
+        "result": {
+          "mean": -8.796296296296296,
+          "low": -14.12037037037037,
+          "high": -3.4722222222222223,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 2,
+          "negative": 9,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_compact', 3)": -11.11111111111111,
+            "('autochess_standard', 5)": 0.0,
+            "('classic_open', 3)": -13.88888888888889,
+            "('autochess_citadel', 5)": -11.11111111111111,
+            "('autochess_standard', 3)": -13.88888888888889,
+            "('autochess_compact', 2)": -11.11111111111111,
+            "('classic_open', 5)": -13.88888888888889,
+            "('autochess_citadel', 2)": -19.444444444444443,
+            "('classic_open', 2)": 5.555555555555555,
+            "('autochess_citadel', 3)": -16.666666666666668,
+            "('autochess_compact', 5)": -2.7777777777777777,
+            "('autochess_standard', 2)": 2.7777777777777777
+          }
+        },
+        "completed": {
+          "('autochess_compact', 3)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 2)": 18
+        },
+        "planned": {
+          "('autochess_compact', 3)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y11",
+          "standard",
+          3,
+          "uniform",
+          "replacement"
+        ],
+        "result": {
+          "mean": -8.564814814814815,
+          "low": -14.583333333333334,
+          "high": -2.5462962962962967,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 3,
+          "negative": 8,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_standard', 5)": -33.333333333333336,
+            "('autochess_standard', 2)": -5.555555555555555,
+            "('autochess_compact', 2)": -8.333333333333334,
+            "('autochess_standard', 3)": 2.7777777777777777,
+            "('autochess_citadel', 3)": 2.7777777777777777,
+            "('autochess_compact', 3)": -16.666666666666668,
+            "('autochess_citadel', 2)": 2.7777777777777777,
+            "('classic_open', 5)": -13.88888888888889,
+            "('autochess_citadel', 5)": -19.444444444444443,
+            "('autochess_compact', 5)": -2.7777777777777777,
+            "('classic_open', 2)": 0.0,
+            "('classic_open', 3)": -11.11111111111111
+          }
+        },
+        "completed": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('classic_open', 3)": 18
+        },
+        "planned": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('classic_open', 3)": 18
+        }
+      },
+      {
+        "key": [
+          "Y12",
+          "half_hs",
+          1,
+          "uniform",
+          "upgrade"
+        ],
+        "result": {
+          "mean": 6.770833333333333,
+          "low": 3.3854166666666665,
+          "high": 10.416666666666666,
+          "done": 192,
+          "target": 192,
+          "eligible": true,
+          "positive": 9,
+          "negative": 2,
+          "strata": 12,
+          "scene_means": {
+            "('classic_open', 2)": 12.5,
+            "('autochess_citadel', 2)": -3.125,
+            "('autochess_citadel', 5)": 0.0,
+            "('autochess_compact', 3)": 6.25,
+            "('autochess_compact', 2)": 6.25,
+            "('autochess_standard', 5)": 12.5,
+            "('autochess_compact', 5)": 3.125,
+            "('autochess_standard', 2)": 12.5,
+            "('autochess_citadel', 3)": 9.375,
+            "('classic_open', 5)": 12.5,
+            "('classic_open', 3)": -6.25,
+            "('autochess_standard', 3)": 15.625
+          }
+        },
+        "completed": {
+          "('classic_open', 2)": 16,
+          "('autochess_citadel', 2)": 16,
+          "('autochess_citadel', 5)": 16,
+          "('autochess_compact', 3)": 16,
+          "('autochess_compact', 2)": 16,
+          "('autochess_standard', 5)": 16,
+          "('autochess_compact', 5)": 16,
+          "('autochess_standard', 2)": 16,
+          "('autochess_citadel', 3)": 16,
+          "('classic_open', 5)": 16,
+          "('classic_open', 3)": 16,
+          "('autochess_standard', 3)": 16
+        },
+        "planned": {
+          "('classic_open', 2)": 16,
+          "('autochess_citadel', 2)": 16,
+          "('autochess_citadel', 5)": 16,
+          "('autochess_compact', 3)": 16,
+          "('autochess_compact', 2)": 16,
+          "('autochess_standard', 5)": 16,
+          "('autochess_compact', 5)": 16,
+          "('autochess_standard', 2)": 16,
+          "('autochess_citadel', 3)": 16,
+          "('classic_open', 5)": 16,
+          "('classic_open', 3)": 16,
+          "('autochess_standard', 3)": 16
+        }
+      },
+      {
+        "key": [
+          "Y12",
+          "half_hs",
+          2,
+          "uniform",
+          "upgrade"
+        ],
+        "result": {
+          "mean": 8.072916666666666,
+          "low": 4.427083333333333,
+          "high": 11.71875,
+          "done": 192,
+          "target": 192,
+          "eligible": true,
+          "positive": 10,
+          "negative": 0,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_compact', 3)": 3.125,
+            "('autochess_compact', 5)": 3.125,
+            "('autochess_compact', 2)": 12.5,
+            "('autochess_standard', 5)": 9.375,
+            "('classic_open', 2)": 18.75,
+            "('autochess_standard', 3)": 18.75,
+            "('autochess_citadel', 3)": 0.0,
+            "('autochess_citadel', 2)": 12.5,
+            "('autochess_standard', 2)": 3.125,
+            "('classic_open', 3)": 12.5,
+            "('autochess_citadel', 5)": 3.125,
+            "('classic_open', 5)": 0.0
+          }
+        },
+        "completed": {
+          "('autochess_compact', 3)": 16,
+          "('autochess_compact', 5)": 16,
+          "('autochess_compact', 2)": 16,
+          "('autochess_standard', 5)": 16,
+          "('classic_open', 2)": 16,
+          "('autochess_standard', 3)": 16,
+          "('autochess_citadel', 3)": 16,
+          "('autochess_citadel', 2)": 16,
+          "('autochess_standard', 2)": 16,
+          "('classic_open', 3)": 16,
+          "('autochess_citadel', 5)": 16,
+          "('classic_open', 5)": 16
+        },
+        "planned": {
+          "('autochess_compact', 3)": 16,
+          "('autochess_compact', 5)": 16,
+          "('autochess_compact', 2)": 16,
+          "('autochess_standard', 5)": 16,
+          "('classic_open', 2)": 16,
+          "('autochess_standard', 3)": 16,
+          "('autochess_citadel', 3)": 16,
+          "('autochess_citadel', 2)": 16,
+          "('autochess_standard', 2)": 16,
+          "('classic_open', 3)": 16,
+          "('autochess_citadel', 5)": 16,
+          "('classic_open', 5)": 16
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "half_hs",
+          1,
+          "uniform",
+          "excess_upgrade"
+        ],
+        "result": {
+          "mean": 20.37037037037037,
+          "low": 13.88888888888889,
+          "high": 27.083333333333332,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 10,
+          "negative": 1,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_compact', 2)": 5.555555555555555,
+            "('autochess_citadel', 2)": 19.444444444444443,
+            "('autochess_standard', 5)": 38.888888888888886,
+            "('classic_open', 2)": 19.444444444444443,
+            "('autochess_standard', 2)": 30.555555555555557,
+            "('autochess_standard', 3)": -2.7777777777777777,
+            "('autochess_citadel', 3)": 16.666666666666668,
+            "('autochess_compact', 3)": 36.111111111111114,
+            "('classic_open', 5)": 41.666666666666664,
+            "('classic_open', 3)": 5.555555555555555,
+            "('autochess_citadel', 5)": 33.333333333333336,
+            "('autochess_compact', 5)": 0.0
+          }
+        },
+        "completed": {
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18
+        },
+        "planned": {
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "half_hs",
+          1,
+          "uniform",
+          "one_star_vs_peer"
+        ],
+        "result": {
+          "mean": -15.972222222222223,
+          "low": -20.833333333333336,
+          "high": -11.11111111111111,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 1,
+          "negative": 11,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_compact', 2)": -11.11111111111111,
+            "('autochess_citadel', 2)": -30.555555555555557,
+            "('autochess_standard', 5)": -16.666666666666668,
+            "('classic_open', 2)": -19.444444444444443,
+            "('autochess_standard', 2)": -36.111111111111114,
+            "('autochess_standard', 3)": -5.555555555555555,
+            "('autochess_citadel', 3)": -11.11111111111111,
+            "('autochess_compact', 3)": -16.666666666666668,
+            "('classic_open', 5)": -19.444444444444443,
+            "('classic_open', 3)": -13.88888888888889,
+            "('autochess_citadel', 5)": -13.88888888888889,
+            "('autochess_compact', 5)": 2.7777777777777777
+          }
+        },
+        "completed": {
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18
+        },
+        "planned": {
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "half_hs",
+          1,
+          "uniform",
+          "peer_upgrade"
+        ],
+        "result": {
+          "mean": 11.805555555555555,
+          "low": 6.944444444444445,
+          "high": 16.666666666666668,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 9,
+          "negative": 3,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_compact', 2)": 22.22222222222222,
+            "('autochess_citadel', 2)": 13.88888888888889,
+            "('autochess_standard', 5)": -2.7777777777777777,
+            "('classic_open', 2)": 11.11111111111111,
+            "('autochess_standard', 2)": 8.333333333333334,
+            "('autochess_standard', 3)": 30.555555555555557,
+            "('autochess_citadel', 3)": 22.22222222222222,
+            "('autochess_compact', 3)": 5.555555555555555,
+            "('classic_open', 5)": -8.333333333333334,
+            "('classic_open', 3)": 19.444444444444443,
+            "('autochess_citadel', 5)": -2.7777777777777777,
+            "('autochess_compact', 5)": 22.22222222222222
+          }
+        },
+        "completed": {
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18
+        },
+        "planned": {
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "half_hs",
+          1,
+          "uniform",
+          "upgrade"
+        ],
+        "result": {
+          "mean": 32.175925925925924,
+          "low": 27.546296296296298,
+          "high": 36.80555555555556,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 12,
+          "negative": 0,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_compact', 2)": 27.77777777777778,
+            "('autochess_citadel', 2)": 33.333333333333336,
+            "('autochess_standard', 5)": 36.111111111111114,
+            "('classic_open', 2)": 30.555555555555557,
+            "('autochess_standard', 2)": 38.888888888888886,
+            "('autochess_standard', 3)": 27.77777777777778,
+            "('autochess_citadel', 3)": 38.888888888888886,
+            "('autochess_compact', 3)": 41.666666666666664,
+            "('classic_open', 5)": 33.333333333333336,
+            "('classic_open', 3)": 25.0,
+            "('autochess_citadel', 5)": 30.555555555555557,
+            "('autochess_compact', 5)": 22.22222222222222
+          }
+        },
+        "completed": {
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18
+        },
+        "planned": {
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_standard', 5)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "half_hs",
+          2,
+          "uniform",
+          "excess_upgrade"
+        ],
+        "result": {
+          "mean": -2.220446049250313e-16,
+          "low": -6.25,
+          "high": 6.25,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 6,
+          "negative": 5,
+          "strata": 12,
+          "scene_means": {
+            "('classic_open', 5)": 5.555555555555555,
+            "('autochess_citadel', 3)": 2.7777777777777777,
+            "('autochess_standard', 2)": -8.333333333333334,
+            "('autochess_citadel', 5)": 0.0,
+            "('autochess_standard', 5)": 16.666666666666668,
+            "('autochess_compact', 5)": 22.22222222222222,
+            "('autochess_standard', 3)": 2.7777777777777777,
+            "('autochess_compact', 2)": -16.666666666666668,
+            "('autochess_compact', 3)": -16.666666666666668,
+            "('classic_open', 3)": -5.555555555555555,
+            "('classic_open', 2)": 2.7777777777777777,
+            "('autochess_citadel', 2)": -5.555555555555555
+          }
+        },
+        "completed": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 2)": 18
+        },
+        "planned": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "half_hs",
+          2,
+          "uniform",
+          "peer_upgrade"
+        ],
+        "result": {
+          "mean": 16.435185185185187,
+          "low": 12.5,
+          "high": 20.60185185185185,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 11,
+          "negative": 0,
+          "strata": 12,
+          "scene_means": {
+            "('classic_open', 5)": 8.333333333333334,
+            "('autochess_citadel', 3)": 13.88888888888889,
+            "('autochess_standard', 2)": 25.0,
+            "('autochess_citadel', 5)": 8.333333333333334,
+            "('autochess_standard', 5)": 8.333333333333334,
+            "('autochess_compact', 5)": 0.0,
+            "('autochess_standard', 3)": 13.88888888888889,
+            "('autochess_compact', 2)": 19.444444444444443,
+            "('autochess_compact', 3)": 30.555555555555557,
+            "('classic_open', 3)": 19.444444444444443,
+            "('classic_open', 2)": 27.77777777777778,
+            "('autochess_citadel', 2)": 22.22222222222222
+          }
+        },
+        "completed": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 2)": 18
+        },
+        "planned": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "half_hs",
+          2,
+          "uniform",
+          "upgrade"
+        ],
+        "result": {
+          "mean": 16.435185185185187,
+          "low": 11.805555555555555,
+          "high": 21.064814814814817,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 12,
+          "negative": 0,
+          "strata": 12,
+          "scene_means": {
+            "('classic_open', 5)": 13.88888888888889,
+            "('autochess_citadel', 3)": 16.666666666666668,
+            "('autochess_standard', 2)": 16.666666666666668,
+            "('autochess_citadel', 5)": 8.333333333333334,
+            "('autochess_standard', 5)": 25.0,
+            "('autochess_compact', 5)": 22.22222222222222,
+            "('autochess_standard', 3)": 16.666666666666668,
+            "('autochess_compact', 2)": 2.7777777777777777,
+            "('autochess_compact', 3)": 13.88888888888889,
+            "('classic_open', 3)": 13.88888888888889,
+            "('classic_open', 2)": 30.555555555555557,
+            "('autochess_citadel', 2)": 16.666666666666668
+          }
+        },
+        "completed": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 2)": 18
+        },
+        "planned": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_citadel', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "standard",
+          1,
+          "uniform",
+          "excess_upgrade"
+        ],
+        "result": {
+          "mean": 15.972222222222223,
+          "low": 9.953703703703704,
+          "high": 22.22222222222222,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 12,
+          "negative": 0,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_standard', 5)": 19.444444444444443,
+            "('autochess_compact', 2)": 13.88888888888889,
+            "('classic_open', 5)": 30.555555555555557,
+            "('classic_open', 3)": 30.555555555555557,
+            "('autochess_citadel', 5)": 13.88888888888889,
+            "('autochess_compact', 5)": 8.333333333333334,
+            "('autochess_standard', 3)": 13.88888888888889,
+            "('autochess_compact', 3)": 27.77777777777778,
+            "('autochess_citadel', 2)": 2.7777777777777777,
+            "('autochess_citadel', 3)": 13.88888888888889,
+            "('classic_open', 2)": 11.11111111111111,
+            "('autochess_standard', 2)": 5.555555555555555
+          }
+        },
+        "completed": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18
+        },
+        "planned": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "standard",
+          1,
+          "uniform",
+          "one_star_vs_peer"
+        ],
+        "result": {
+          "mean": -2.314814814814815,
+          "low": -7.87037037037037,
+          "high": 3.0092592592592595,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 2,
+          "negative": 7,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_standard', 5)": -2.7777777777777777,
+            "('autochess_compact', 2)": -5.555555555555555,
+            "('classic_open', 5)": -2.7777777777777777,
+            "('classic_open', 3)": -13.88888888888889,
+            "('autochess_citadel', 5)": 16.666666666666668,
+            "('autochess_compact', 5)": 5.555555555555555,
+            "('autochess_standard', 3)": 0.0,
+            "('autochess_compact', 3)": -8.333333333333334,
+            "('autochess_citadel', 2)": 0.0,
+            "('autochess_citadel', 3)": 0.0,
+            "('classic_open', 2)": -13.88888888888889,
+            "('autochess_standard', 2)": -2.7777777777777777
+          }
+        },
+        "completed": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18
+        },
+        "planned": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "standard",
+          1,
+          "uniform",
+          "peer_upgrade"
+        ],
+        "result": {
+          "mean": 5.787037037037037,
+          "low": 1.851851851851852,
+          "high": 9.722222222222223,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 8,
+          "negative": 2,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_standard', 5)": 0.0,
+            "('autochess_compact', 2)": 2.7777777777777777,
+            "('classic_open', 5)": -5.555555555555555,
+            "('classic_open', 3)": -2.7777777777777777,
+            "('autochess_citadel', 5)": 13.88888888888889,
+            "('autochess_compact', 5)": 2.7777777777777777,
+            "('autochess_standard', 3)": 8.333333333333334,
+            "('autochess_compact', 3)": 11.11111111111111,
+            "('autochess_citadel', 2)": 19.444444444444443,
+            "('autochess_citadel', 3)": 0.0,
+            "('classic_open', 2)": 11.11111111111111,
+            "('autochess_standard', 2)": 8.333333333333334
+          }
+        },
+        "completed": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18
+        },
+        "planned": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "standard",
+          1,
+          "uniform",
+          "upgrade"
+        ],
+        "result": {
+          "mean": 21.75925925925926,
+          "low": 16.435185185185187,
+          "high": 27.083333333333332,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 12,
+          "negative": 0,
+          "strata": 12,
+          "scene_means": {
+            "('autochess_standard', 5)": 19.444444444444443,
+            "('autochess_compact', 2)": 16.666666666666668,
+            "('classic_open', 5)": 25.0,
+            "('classic_open', 3)": 27.77777777777778,
+            "('autochess_citadel', 5)": 27.77777777777778,
+            "('autochess_compact', 5)": 11.11111111111111,
+            "('autochess_standard', 3)": 22.22222222222222,
+            "('autochess_compact', 3)": 38.888888888888886,
+            "('autochess_citadel', 2)": 22.22222222222222,
+            "('autochess_citadel', 3)": 13.88888888888889,
+            "('classic_open', 2)": 22.22222222222222,
+            "('autochess_standard', 2)": 13.88888888888889
+          }
+        },
+        "completed": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18
+        },
+        "planned": {
+          "('autochess_standard', 5)": 18,
+          "('autochess_compact', 2)": 18,
+          "('classic_open', 5)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 3)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "standard",
+          2,
+          "uniform",
+          "excess_upgrade"
+        ],
+        "result": {
+          "mean": 0.6944444444444441,
+          "low": -5.092592592592593,
+          "high": 6.712962962962964,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 6,
+          "negative": 5,
+          "strata": 12,
+          "scene_means": {
+            "('classic_open', 5)": 19.444444444444443,
+            "('autochess_citadel', 5)": -5.555555555555555,
+            "('autochess_standard', 3)": 11.11111111111111,
+            "('autochess_compact', 2)": 2.7777777777777777,
+            "('autochess_citadel', 2)": -16.666666666666668,
+            "('autochess_compact', 3)": 5.555555555555555,
+            "('classic_open', 3)": 2.7777777777777777,
+            "('autochess_compact', 5)": 0.0,
+            "('autochess_citadel', 3)": -5.555555555555555,
+            "('classic_open', 2)": -13.88888888888889,
+            "('autochess_standard', 2)": -2.7777777777777777,
+            "('autochess_standard', 5)": 11.11111111111111
+          }
+        },
+        "completed": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 5)": 18
+        },
+        "planned": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 5)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "standard",
+          2,
+          "uniform",
+          "peer_upgrade"
+        ],
+        "result": {
+          "mean": 10.416666666666666,
+          "low": 6.712962962962963,
+          "high": 14.351851851851851,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 11,
+          "negative": 1,
+          "strata": 12,
+          "scene_means": {
+            "('classic_open', 5)": 2.7777777777777777,
+            "('autochess_citadel', 5)": 8.333333333333334,
+            "('autochess_standard', 3)": -2.7777777777777777,
+            "('autochess_compact', 2)": 25.0,
+            "('autochess_citadel', 2)": 13.88888888888889,
+            "('autochess_compact', 3)": 2.7777777777777777,
+            "('classic_open', 3)": 11.11111111111111,
+            "('autochess_compact', 5)": 11.11111111111111,
+            "('autochess_citadel', 3)": 16.666666666666668,
+            "('classic_open', 2)": 16.666666666666668,
+            "('autochess_standard', 2)": 13.88888888888889,
+            "('autochess_standard', 5)": 5.555555555555555
+          }
+        },
+        "completed": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 5)": 18
+        },
+        "planned": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 5)": 18
+        }
+      },
+      {
+        "key": [
+          "Y8",
+          "standard",
+          2,
+          "uniform",
+          "upgrade"
+        ],
+        "result": {
+          "mean": 11.11111111111111,
+          "low": 6.25,
+          "high": 15.972222222222221,
+          "done": 216,
+          "target": 216,
+          "eligible": true,
+          "positive": 11,
+          "negative": 1,
+          "strata": 12,
+          "scene_means": {
+            "('classic_open', 5)": 22.22222222222222,
+            "('autochess_citadel', 5)": 2.7777777777777777,
+            "('autochess_standard', 3)": 8.333333333333334,
+            "('autochess_compact', 2)": 27.77777777777778,
+            "('autochess_citadel', 2)": -2.7777777777777777,
+            "('autochess_compact', 3)": 8.333333333333334,
+            "('classic_open', 3)": 13.88888888888889,
+            "('autochess_compact', 5)": 11.11111111111111,
+            "('autochess_citadel', 3)": 11.11111111111111,
+            "('classic_open', 2)": 2.7777777777777777,
+            "('autochess_standard', 2)": 11.11111111111111,
+            "('autochess_standard', 5)": 16.666666666666668
+          }
+        },
+        "completed": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 5)": 18
+        },
+        "planned": {
+          "('classic_open', 5)": 18,
+          "('autochess_citadel', 5)": 18,
+          "('autochess_standard', 3)": 18,
+          "('autochess_compact', 2)": 18,
+          "('autochess_citadel', 2)": 18,
+          "('autochess_compact', 3)": 18,
+          "('classic_open', 3)": 18,
+          "('autochess_compact', 5)": 18,
+          "('autochess_citadel', 3)": 18,
+          "('classic_open', 2)": 18,
+          "('autochess_standard', 2)": 18,
+          "('autochess_standard', 5)": 18
+        }
+      }
+    ],
+    "telemetry": [
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "uniform",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 41.2337962962963,
+          "dmg_taken": 33.47222222222222,
+          "heal_done": 7.046296296296297,
+          "shield_absorbed": 5.895833333333333,
+          "tiles_moved": 4.518518518518518,
+          "kills": 0.9884259259259259,
+          "alive": 0.3425925925925926
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "uniform",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 27.555555555555557,
+          "dmg_taken": 31.79861111111111,
+          "heal_done": 27.52777777777778,
+          "shield_absorbed": 10.108796296296296,
+          "tiles_moved": 5.333333333333333,
+          "kills": 0.7013888888888888,
+          "alive": 0.5115740740740741
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "uniform",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 21.708333333333332,
+          "dmg_taken": 15.967592592592593,
+          "heal_done": 2.875,
+          "shield_absorbed": 2.1412037037037037,
+          "tiles_moved": 3.8819444444444446,
+          "kills": 0.9328703703703703,
+          "alive": 0.36342592592592593
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "uniform",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 14.347222222222221,
+          "dmg_taken": 20.185185185185187,
+          "heal_done": 16.83101851851852,
+          "shield_absorbed": 6.4907407407407405,
+          "tiles_moved": 5.136574074074074,
+          "kills": 0.5601851851851852,
+          "alive": 0.4722222222222222
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "uniform",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 105.01157407407408,
+          "dmg_taken": 123.97916666666667,
+          "heal_done": 34.74074074074074,
+          "shield_absorbed": 7.425925925925926,
+          "tiles_moved": 7.326388888888889,
+          "kills": 1.7013888888888888,
+          "alive": 0.44675925925925924
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "uniform",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 89.84027777777777,
+          "dmg_taken": 96.45601851851852,
+          "heal_done": 4.469907407407407,
+          "shield_absorbed": 25.511574074074073,
+          "tiles_moved": 7.5092592592592595,
+          "kills": 1.412037037037037,
+          "alive": 0.44212962962962965
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "uniform",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 65.21296296296296,
+          "dmg_taken": 69.87962962962963,
+          "heal_done": 20.13888888888889,
+          "shield_absorbed": 4.923611111111111,
+          "tiles_moved": 5.988425925925926,
+          "kills": 1.5740740740740742,
+          "alive": 0.4837962962962963
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "uniform",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 46.476851851851855,
+          "dmg_taken": 48.5162037037037,
+          "heal_done": 2.513888888888889,
+          "shield_absorbed": 14.898148148148149,
+          "tiles_moved": 6.203703703703703,
+          "kills": 1.0625,
+          "alive": 0.44212962962962965
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "same_role",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 114.6550925925926,
+          "dmg_taken": 136.6875,
+          "heal_done": 36.030092592592595,
+          "shield_absorbed": 9.606481481481481,
+          "tiles_moved": 6.456018518518518,
+          "kills": 2.099537037037037,
+          "alive": 0.39351851851851855
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "same_role",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 102.1875,
+          "dmg_taken": 105.88888888888889,
+          "heal_done": 4.831018518518518,
+          "shield_absorbed": 27.01388888888889,
+          "tiles_moved": 6.414351851851852,
+          "kills": 1.6990740740740742,
+          "alive": 0.4351851851851852
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "same_role",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 24.747685185185187,
+          "dmg_taken": 18.52777777777778,
+          "heal_done": 4.238425925925926,
+          "shield_absorbed": 3.011574074074074,
+          "tiles_moved": 3.824074074074074,
+          "kills": 1.1990740740740742,
+          "alive": 0.375
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "same_role",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 17.78009259259259,
+          "dmg_taken": 22.770833333333332,
+          "heal_done": 16.854166666666668,
+          "shield_absorbed": 8.42361111111111,
+          "tiles_moved": 4.967592592592593,
+          "kills": 0.7685185185185185,
+          "alive": 0.45601851851851855
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "same_role",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 62.66203703703704,
+          "dmg_taken": 86,
+          "heal_done": 21.91435185185185,
+          "shield_absorbed": 6.902777777777778,
+          "tiles_moved": 5.104166666666667,
+          "kills": 1.7986111111111112,
+          "alive": 0.34953703703703703
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "same_role",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 46.56018518518518,
+          "dmg_taken": 61.12731481481482,
+          "heal_done": 4.905092592592593,
+          "shield_absorbed": 15.270833333333334,
+          "tiles_moved": 5.310185185185185,
+          "kills": 1.4328703703703705,
+          "alive": 0.3541666666666667
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "uniform",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 11.074074074074074,
+          "dmg_taken": 9.61111111111111,
+          "heal_done": 1.7106481481481481,
+          "shield_absorbed": 1.2384259259259258,
+          "tiles_moved": 3.675925925925926,
+          "kills": 0.7800925925925926,
+          "alive": 0.3958333333333333
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "uniform",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 6.976851851851852,
+          "dmg_taken": 11.469907407407407,
+          "heal_done": 4.962962962962963,
+          "shield_absorbed": 4.574074074074074,
+          "tiles_moved": 4.673611111111111,
+          "kills": 0.4212962962962963,
+          "alive": 0.45601851851851855
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "same_role",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 229.85416666666666,
+          "dmg_taken": 250.55092592592592,
+          "heal_done": 80.68518518518519,
+          "shield_absorbed": 19.93287037037037,
+          "tiles_moved": 8.458333333333334,
+          "kills": 2.5578703703703702,
+          "alive": 0.49537037037037035
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "same_role",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 175.24537037037038,
+          "dmg_taken": 164.71296296296296,
+          "heal_done": 9.752314814814815,
+          "shield_absorbed": 40.21296296296296,
+          "tiles_moved": 7.638888888888889,
+          "kills": 2.1087962962962963,
+          "alive": 0.4861111111111111
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "uniform",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 195.36574074074073,
+          "dmg_taken": 219.94675925925927,
+          "heal_done": 70.33333333333333,
+          "shield_absorbed": 18.25462962962963,
+          "tiles_moved": 9.597222222222221,
+          "kills": 2.1018518518518516,
+          "alive": 0.47453703703703703
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "uniform",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 150.39583333333334,
+          "dmg_taken": 148.0439814814815,
+          "heal_done": 8.645833333333334,
+          "shield_absorbed": 38.682870370370374,
+          "tiles_moved": 9.212962962962964,
+          "kills": 1.8425925925925926,
+          "alive": 0.4513888888888889
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "same_role",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 14.57175925925926,
+          "dmg_taken": 11.094907407407407,
+          "heal_done": 2.1064814814814814,
+          "shield_absorbed": 2.0069444444444446,
+          "tiles_moved": 3.675925925925926,
+          "kills": 1.1365740740740742,
+          "alive": 0.2962962962962963
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "same_role",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 8.949074074074074,
+          "dmg_taken": 13.472222222222221,
+          "heal_done": 5.456018518518518,
+          "shield_absorbed": 7.2592592592592595,
+          "tiles_moved": 4.856481481481482,
+          "kills": 0.6388888888888888,
+          "alive": 0.36574074074074076
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "same_role",
+          0
+        ],
+        "means": {
+          "dmg_dealt": 45.335648148148145,
+          "dmg_taken": 34.79398148148148,
+          "heal_done": 8.087962962962964,
+          "shield_absorbed": 5.775462962962963,
+          "tiles_moved": 4.136574074074074,
+          "kills": 1.2546296296296295,
+          "alive": 0.41203703703703703
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "same_role",
+          1
+        ],
+        "means": {
+          "dmg_dealt": 29.5,
+          "dmg_taken": 32.53703703703704,
+          "heal_done": 27.837962962962962,
+          "shield_absorbed": 9.685185185185185,
+          "tiles_moved": 5.0717592592592595,
+          "kills": 0.7615740740740741,
+          "alive": 0.5486111111111112
+        }
+      }
+    ],
+    "skills": [
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "uniform",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 922,
+          "s0": 2
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 2.134259259259259,
+          "s0": 0.004629629629629629
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "uniform",
+          "Y8"
+        ],
+        "counts": {
+          "s4": 124,
+          "s7": 126,
+          "s0": 371
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s4": 0.8611111111111112,
+          "s7": 0.875,
+          "s0": 2.576388888888889
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "uniform",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 707
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 1.6365740740740742
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "uniform",
+          "Y8"
+        ],
+        "counts": {
+          "s4": 107,
+          "s7": 110,
+          "s0": 205
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s4": 0.7430555555555556,
+          "s7": 0.7638888888888888,
+          "s0": 1.4236111111111112
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "uniform",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 2560,
+          "s0": 8
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 5.925925925925926,
+          "s0": 0.018518518518518517
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "uniform",
+          "Y10"
+        ],
+        "counts": {
+          "s3": 214,
+          "s0": 226,
+          "s1": 678,
+          "s4": 123
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s3": 1.4861111111111112,
+          "s0": 1.5694444444444444,
+          "s1": 4.708333333333333,
+          "s4": 0.8541666666666666
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "uniform",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 1948,
+          "s0": 4
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 4.5092592592592595,
+          "s0": 0.009259259259259259
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "uniform",
+          "Y10"
+        ],
+        "counts": {
+          "s3": 216,
+          "s4": 97,
+          "s1": 472,
+          "s0": 196,
+          "s2": 1
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s3": 1.5,
+          "s4": 0.6736111111111112,
+          "s1": 3.2777777777777777,
+          "s0": 1.3611111111111112,
+          "s2": 0.006944444444444444
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "same_role",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 2420,
+          "s0": 16
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 5.601851851851852,
+          "s0": 0.037037037037037035
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "same_role",
+          "Y17"
+        ],
+        "counts": {
+          "s3": 123,
+          "s5": 138,
+          "s11": 239,
+          "s0": 356,
+          "s2": 212,
+          "s7": 25,
+          "s4": 27,
+          "s6": 51,
+          "s12": 1
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s3": 0.8541666666666666,
+          "s5": 0.9583333333333334,
+          "s11": 1.6597222222222223,
+          "s0": 2.4722222222222223,
+          "s2": 1.4722222222222223,
+          "s7": 0.1736111111111111,
+          "s4": 0.1875,
+          "s6": 0.3541666666666667,
+          "s12": 0.006944444444444444
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "same_role",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 715,
+          "s0": 1
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 1.6550925925925926,
+          "s0": 0.0023148148148148147
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "same_role",
+          "Y10"
+        ],
+        "counts": {
+          "s1": 187,
+          "s3": 188,
+          "s0": 62,
+          "s4": 35
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s1": 1.2986111111111112,
+          "s3": 1.3055555555555556,
+          "s0": 0.4305555555555556,
+          "s4": 0.24305555555555555
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "uniform",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 699
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 4.854166666666667
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "uniform",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 399
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 2.7708333333333335
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "same_role",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 1623
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 3.7569444444444446
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "same_role",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 584
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 4.055555555555555
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "same_role",
+          "Y17"
+        ],
+        "counts": {
+          "s3": 117,
+          "s5": 132,
+          "s11": 217,
+          "s7": 18,
+          "s0": 241,
+          "s4": 33,
+          "s2": 51,
+          "s6": 54
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s3": 0.8125,
+          "s5": 0.9166666666666666,
+          "s11": 1.5069444444444444,
+          "s7": 0.125,
+          "s0": 1.6736111111111112,
+          "s4": 0.22916666666666666,
+          "s2": 0.3541666666666667,
+          "s6": 0.375
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "uniform",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 551
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 1.275462962962963
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "uniform",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 262
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 1.8194444444444444
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "same_role",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 3672,
+          "s0": 16
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 8.5,
+          "s0": 0.037037037037037035
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "same_role",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 1134
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 7.875
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "same_role",
+          "Y10"
+        ],
+        "counts": {
+          "s1": 660,
+          "s0": 153,
+          "s3": 169,
+          "s4": 56
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s1": 4.583333333333333,
+          "s0": 1.0625,
+          "s3": 1.1736111111111112,
+          "s4": 0.3888888888888889
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "uniform",
+          "Y17"
+        ],
+        "counts": {
+          "s3": 135,
+          "s5": 147,
+          "s11": 270,
+          "s2": 286,
+          "s0": 328,
+          "s7": 25,
+          "s6": 68,
+          "s4": 21,
+          "s12": 4
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s3": 0.9375,
+          "s5": 1.0208333333333333,
+          "s11": 1.875,
+          "s2": 1.9861111111111112,
+          "s0": 2.2777777777777777,
+          "s7": 0.1736111111111111,
+          "s6": 0.4722222222222222,
+          "s4": 0.14583333333333334,
+          "s12": 0.027777777777777776
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "uniform",
+          "Y17"
+        ],
+        "counts": {
+          "s3": 120,
+          "s5": 132,
+          "s11": 230,
+          "s6": 51,
+          "s2": 93,
+          "s4": 19,
+          "s0": 250,
+          "s7": 16
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s3": 0.8333333333333334,
+          "s5": 0.9166666666666666,
+          "s11": 1.5972222222222223,
+          "s6": 0.3541666666666667,
+          "s2": 0.6458333333333334,
+          "s4": 0.13194444444444445,
+          "s0": 1.7361111111111112,
+          "s7": 0.1111111111111111
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "uniform",
+          "Y8"
+        ],
+        "counts": {
+          "s0": 116
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 0.8055555555555556
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "same_role",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 314
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 2.1805555555555554
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "uniform",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 326
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 2.263888888888889
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "same_role",
+          "Y17"
+        ],
+        "counts": {
+          "s7": 76,
+          "s5": 148,
+          "s2": 542,
+          "s0": 409,
+          "s3": 130,
+          "s11": 168,
+          "s4": 42,
+          "s12": 23,
+          "s6": 46
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s7": 0.5277777777777778,
+          "s5": 1.0277777777777777,
+          "s2": 3.763888888888889,
+          "s0": 2.8402777777777777,
+          "s3": 0.9027777777777778,
+          "s11": 1.1666666666666667,
+          "s4": 0.2916666666666667,
+          "s12": 0.1597222222222222,
+          "s6": 0.3194444444444444
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "uniform",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 798
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 5.541666666666667
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          2,
+          "same_role",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 856
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 5.944444444444445
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "uniform",
+          "Y10"
+        ],
+        "counts": {
+          "s3": 172,
+          "s1": 143,
+          "s4": 31,
+          "s0": 54
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s3": 1.1944444444444444,
+          "s1": 0.9930555555555556,
+          "s4": 0.2152777777777778,
+          "s0": 0.375
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "same_role",
+          "Y10"
+        ],
+        "counts": {
+          "s1": 1028,
+          "s0": 277,
+          "s3": 193,
+          "s4": 95
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s1": 7.138888888888889,
+          "s0": 1.9236111111111112,
+          "s3": 1.3402777777777777,
+          "s4": 0.6597222222222222
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "uniform",
+          "Y10"
+        ],
+        "counts": {
+          "s1": 180,
+          "s3": 183,
+          "s4": 41,
+          "s0": 50
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s1": 1.25,
+          "s3": 1.2708333333333333,
+          "s4": 0.2847222222222222,
+          "s0": 0.3472222222222222
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          2,
+          "same_role",
+          "Y8"
+        ],
+        "counts": {
+          "s4": 102,
+          "s7": 104,
+          "s0": 175
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s4": 0.7083333333333334,
+          "s7": 0.7222222222222222,
+          "s0": 1.2152777777777777
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "uniform",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 4007,
+          "s0": 42
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 9.275462962962964,
+          "s0": 0.09722222222222222
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "uniform",
+          "Y10"
+        ],
+        "counts": {
+          "s3": 243,
+          "s1": 1007,
+          "s4": 204,
+          "s0": 287
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s3": 1.6875,
+          "s1": 6.993055555555555,
+          "s4": 1.4166666666666667,
+          "s0": 1.9930555555555556
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "same_role",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 599
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 1.3865740740740742
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "same_role",
+          "Y10"
+        ],
+        "counts": {
+          "s3": 171,
+          "s0": 58,
+          "s4": 35,
+          "s1": 158
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s3": 1.1875,
+          "s0": 0.4027777777777778,
+          "s4": 0.24305555555555555,
+          "s1": 1.0972222222222223
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "uniform",
+          "Y10"
+        ],
+        "counts": {
+          "s1": 302,
+          "s3": 220,
+          "s0": 125,
+          "s4": 102,
+          "s2": 1
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s1": 2.0972222222222223,
+          "s3": 1.5277777777777777,
+          "s0": 0.8680555555555556,
+          "s4": 0.7083333333333334,
+          "s2": 0.006944444444444444
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "uniform",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 1200
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 8.333333333333334
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "same_role",
+          "Y8"
+        ],
+        "counts": {
+          "s0": 140
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 0.9722222222222222
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          3,
+          "uniform",
+          "Y17"
+        ],
+        "counts": {
+          "s3": 134,
+          "s5": 149,
+          "s2": 679,
+          "s11": 175,
+          "s0": 450,
+          "s7": 62,
+          "s6": 83,
+          "s12": 46,
+          "s4": 18,
+          "s10": 1
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s3": 0.9305555555555556,
+          "s5": 1.0347222222222223,
+          "s2": 4.715277777777778,
+          "s11": 1.2152777777777777,
+          "s0": 3.125,
+          "s7": 0.4305555555555556,
+          "s6": 0.5763888888888888,
+          "s12": 0.3194444444444444,
+          "s4": 0.125,
+          "s10": 0.006944444444444444
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          1,
+          "same_role",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 256
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 1.7777777777777777
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "same_role",
+          "Y11"
+        ],
+        "counts": {
+          "s1": 929,
+          "s0": 1
+        },
+        "bouts": 432,
+        "per_bout": {
+          "s1": 2.150462962962963,
+          "s0": 0.0023148148148148147
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "same_role",
+          "Y3"
+        ],
+        "counts": {
+          "s0": 383
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 2.6597222222222223
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "half_hs",
+          1,
+          "same_role",
+          "Y10"
+        ],
+        "counts": {
+          "s0": 141,
+          "s1": 389,
+          "s3": 140,
+          "s4": 41
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s0": 0.9791666666666666,
+          "s1": 2.701388888888889,
+          "s3": 0.9722222222222222,
+          "s4": 0.2847222222222222
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "same_role",
+          "Y10"
+        ],
+        "counts": {
+          "s3": 207,
+          "s0": 112,
+          "s4": 70,
+          "s1": 325
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s3": 1.4375,
+          "s0": 0.7777777777777778,
+          "s4": 0.4861111111111111,
+          "s1": 2.2569444444444446
+        }
+      },
+      {
+        "group": [
+          "Y11",
+          "standard",
+          3,
+          "same_role",
+          "Y8"
+        ],
+        "counts": {
+          "s4": 113,
+          "s7": 117,
+          "s0": 375
+        },
+        "bouts": 144,
+        "per_bout": {
+          "s4": 0.7847222222222222,
+          "s7": 0.8125,
+          "s0": 2.6041666666666665
+        }
+      }
+    ]
+  },
+  "lobby": {
+    "done": 128,
+    "target": 128,
+    "errors": {},
+    "metrics": {
+      "purchase_rate": {
+        "arms": {
+          "5": 0.291015625,
+          "4": 0.3203125
+        },
+        "paired": {
+          "mean": 0.029296875,
+          "low": -0.017578125,
+          "high": 0.07421875,
+          "done": 128,
+          "target": 128,
+          "eligible": true,
+          "positive": 3,
+          "negative": 1,
+          "strata": 4,
+          "scene_means": {
+            "'autochess_citadel'": 0.0625,
+            "'autochess_compact'": 0.03125,
+            "'autochess_standard'": 0.0546875,
+            "'classic_open'": -0.03125
+          }
+        },
+        "comparable_pairs": 128,
+        "conditional": false
+      },
+      "two_star_rate": {
+        "arms": {
+          "5": 0.033203125,
+          "4": 0.056640625
+        },
+        "paired": {
+          "mean": 0.0234375,
+          "low": 0.0,
+          "high": 0.046875,
+          "done": 128,
+          "target": 128,
+          "eligible": true,
+          "positive": 3,
+          "negative": 1,
+          "strata": 4,
+          "scene_means": {
+            "'autochess_citadel'": -0.0078125,
+            "'autochess_compact'": 0.0078125,
+            "'autochess_standard'": 0.0625,
+            "'classic_open'": 0.03125
+          }
+        },
+        "comparable_pairs": 128,
+        "conditional": false
+      },
+      "three_star_rate": {
+        "arms": {
+          "5": 0.0,
+          "4": 0.0
+        },
+        "paired": {
+          "mean": 0.0,
+          "low": -0.028408053443543912,
+          "high": 0.028408053443543912,
+          "done": 128,
+          "target": 128,
+          "eligible": true,
+          "positive": 0,
+          "negative": 0,
+          "strata": 4,
+          "scene_means": {
+            "'autochess_citadel'": 0.0,
+            "'autochess_compact'": 0.0,
+            "'autochess_standard'": 0.0,
+            "'classic_open'": 0.0
+          },
+          "interval_method": "simultaneous zero-event upper bounds"
+        },
+        "comparable_pairs": 128,
+        "conditional": false
+      },
+      "gold": {
+        "arms": {
+          "5": 2.197265625,
+          "4": 2.0546875
+        },
+        "paired": {
+          "mean": -0.142578125,
+          "low": -0.5390625,
+          "high": 0.244140625,
+          "done": 128,
+          "target": 128,
+          "eligible": true,
+          "positive": 1,
+          "negative": 3,
+          "strata": 4,
+          "scene_means": {
+            "'autochess_citadel'": -0.1015625,
+            "'autochess_compact'": -0.2421875,
+            "'autochess_standard'": 0.359375,
+            "'classic_open'": -0.5859375
+          }
+        },
+        "comparable_pairs": 128,
+        "conditional": false
+      },
+      "offers": {
+        "arms": {
+          "5": 1.068359375,
+          "4": 2.283203125
+        },
+        "paired": {
+          "mean": 1.21484375,
+          "low": 1.044921875,
+          "high": 1.380859375,
+          "done": 128,
+          "target": 128,
+          "eligible": true,
+          "positive": 4,
+          "negative": 0,
+          "strata": 4,
+          "scene_means": {
+            "'autochess_citadel'": 1.1953125,
+            "'autochess_compact'": 1.09375,
+            "'autochess_standard'": 1.2890625,
+            "'classic_open'": 1.28125
+          }
+        },
+        "comparable_pairs": 128,
+        "conditional": false
+      },
+      "any_top2_buyer": {
+        "arms": {
+          "5": 0.6875,
+          "4": 0.7578125
+        },
+        "paired": {
+          "mean": 0.0703125,
+          "low": -0.03125,
+          "high": 0.171875,
+          "done": 128,
+          "target": 128,
+          "eligible": true,
+          "positive": 3,
+          "negative": 0,
+          "strata": 4,
+          "scene_means": {
+            "'autochess_citadel'": 0.1875,
+            "'autochess_compact'": 0,
+            "'autochess_standard'": 0.03125,
+            "'classic_open'": 0.0625
+          }
+        },
+        "comparable_pairs": 128,
+        "conditional": false
+      },
+      "buying_seats_top2_fraction": {
+        "arms": {
+          "5": 0.236328125,
+          "4": 0.236328125
+        },
+        "paired": {
+          "mean": 0.0,
+          "low": -0.041015625,
+          "high": 0.04296875,
+          "done": 128,
+          "target": 128,
+          "eligible": true,
+          "positive": 2,
+          "negative": 2,
+          "strata": 4,
+          "scene_means": {
+            "'autochess_citadel'": 0.03125,
+            "'autochess_compact'": 0.015625,
+            "'autochess_standard'": -0.015625,
+            "'classic_open'": -0.03125
+          }
+        },
+        "comparable_pairs": 128,
+        "conditional": false
+      },
+      "first_two_star_round": {
+        "arms": {
+          "5": 13.294117647058824,
+          "4": 12.344827586206897
+        },
+        "paired": {
+          "mean": -2.5,
+          "low": -3.5,
+          "high": -1.5,
+          "done": 3,
+          "target": 3,
+          "eligible": true,
+          "positive": 0,
+          "negative": 2,
+          "strata": 2,
+          "scene_means": {
+            "'autochess_standard'": -3,
+            "'classic_open'": -2
+          }
+        },
+        "comparable_pairs": 3,
+        "conditional": true
+      },
+      "first_three_star_round": {
+        "arms": {
+          "5": null,
+          "4": null
+        },
+        "paired": null,
+        "comparable_pairs": 0,
+        "conditional": true
+      },
+      "buyer_placement": {
+        "arms": {
+          "5": 1.7074829931972788,
+          "4": 1.9075757575757575
+        },
+        "paired": {
+          "mean": 0.22553269496204278,
+          "low": 0.014827035886818492,
+          "high": 0.42535800552104897,
+          "done": 89,
+          "target": 89,
+          "eligible": true,
+          "positive": 4,
+          "negative": 0,
+          "strata": 4,
+          "scene_means": {
+            "'autochess_citadel'": 0.055555555555555546,
+            "'autochess_compact'": 0.24637681159420288,
+            "'autochess_standard'": 0.3541666666666667,
+            "'classic_open'": 0.24603174603174602
+          }
+        },
+        "comparable_pairs": 89,
+        "conditional": true
+      }
+    }
+  }
+}

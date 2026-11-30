@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import characters_data as cd
+from catalog import characters_data as cd
 import merge_backend as merge
 
 
@@ -46,36 +46,7 @@ class BackendContractTests(unittest.TestCase):
 
     def test_integrated_import_api_and_policy_adapter(self):
         # Import in a child process: the generated deployment installs module aliases.
-        result = subprocess.run([sys.executable, '-c', '''
-import types
-import merge_backend
-backend = types.ModuleType('autocombat_backend')
-backend.__file__ = str(__import__('pathlib').Path(merge_backend.BASE) / 'autocombat_backend.py')
-__import__('sys').modules[backend.__name__] = backend
-exec(compile(merge_backend.render_backend(), backend.__file__, 'exec'), backend.__dict__)
-import ai_trainer_pvp as adapter
-from unittest.mock import patch
-assert callable(adapter.encode_state)
-assert callable(adapter.execute_summon_action)
-assert backend.app.test_client().get('/api/characters').status_code == 200
-assert backend.FullBattleEngine()._get_effects() == []
-engine = backend.FullBattleEngine()
-for uid, serial in [('wood', 'Y9'), ('enemy', 'Y1')]:
-    card = next(c for c in backend.ALL_CHARACTERS if c['serial'] == serial)
-    backend.load_character_to_engine(engine, card, uid)
-    engine.process_command(uid, '.hs')
-engine.setup_battle(['wood'], ['enemy'], '12x12', season_status=50)
-actor = engine.get_char('wood')
-mp = actor.get_attr('魔力')
-actor.set_attr('理智', 1)
-engine._set_combat_hp('wood', 1)
-with patch.object(engine._rng, 'randint', side_effect=[99, 99, 99, 100]), patch.object(backend, 'roll_dice', return_value=12):
-    engine._check_hp_triggers()
-assert actor.phase == 2
-assert actor.get_attr('魔力') == mp - 1
-assert actor.get_attr('理智') == 0
-assert len(next(e for e in engine._get_effects() if e.get('type') == 'hpTrigger')['attemptedThresholds']) == 4
-'''], cwd=ROOT, capture_output=True, text=True)
+        result = subprocess.run([sys.executable, '-c', "\nimport types\nimport merge_backend\nbackend = types.ModuleType('autocombat_backend')\nbackend.__file__ = str(__import__('pathlib').Path(merge_backend.BASE) / 'autocombat_backend.py')\n__import__('sys').modules[backend.__name__] = backend\nexec(compile(merge_backend.render_backend(), backend.__file__, 'exec'), backend.__dict__)\nfrom ai.adapters import ai_trainer_pvp as adapter\nfrom unittest.mock import patch\nassert callable(adapter.encode_state)\nassert callable(adapter.execute_summon_action)\nassert backend.app.test_client().get('/api/characters').status_code == 200\nassert backend.FullBattleEngine()._get_effects() == []\nengine = backend.FullBattleEngine()\nfor uid, serial in [('wood', 'Y9'), ('enemy', 'Y1')]:\n    card = next(c for c in backend.ALL_CHARACTERS if c['serial'] == serial)\n    backend.load_character_to_engine(engine, card, uid)\n    engine.process_command(uid, '.hs')\nengine.setup_battle(['wood'], ['enemy'], '12x12', season_status=50)\nactor = engine.get_char('wood')\nmp = actor.get_attr('魔力')\nactor.set_attr('理智', 1)\nengine._set_combat_hp('wood', 1)\nwith patch.object(engine._rng, 'randint', side_effect=[99, 99, 99, 100]), patch.object(backend, 'roll_dice', return_value=12):\n    engine._check_hp_triggers()\nassert actor.phase == 2\nassert actor.get_attr('魔力') == mp - 1\nassert actor.get_attr('理智') == 0\nassert len(next(e for e in engine._get_effects() if e.get('type') == 'hpTrigger')['attemptedThresholds']) == 4\n"], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_y1_y10_stable_identity_phase_and_summon_references(self):
@@ -104,7 +75,7 @@ assert len(next(e for e in engine._get_effects() if e.get('type') == 'hpTrigger'
 
     def test_http_ai_missing_adapter_reports_explicit_fallback(self):
         import builtins
-        import battle_http_server as srv
+        from api import battle_http_server as srv
         from tests.test_y9_rules import setup
         engine = setup()
         original = builtins.__import__

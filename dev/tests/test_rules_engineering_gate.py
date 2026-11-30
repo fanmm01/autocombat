@@ -3,8 +3,8 @@ import copy
 import random
 import unittest
 from unittest.mock import patch
-import battle_engine as be
-import characters_data as cd
+from combat import battle_engine as be
+from catalog import characters_data as cd
 from tests.test_y12_summons import setup
 from tests.test_y17_balance import _setup as blood_setup, _spell as blood_spell
 

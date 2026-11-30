@@ -19,7 +19,7 @@ test('classicPages excludes autochess and route classifiers separate the two rea
 });
 
 test('ClassicApp removes autochess sidebar/cards and connects via a single switch button', () => {
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'frontend/src/main.tsx'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'frontend/src/classic/ClassicApp.tsx'), 'utf8') + fs.readFileSync(path.join(ROOT, 'frontend/src/app/RootApp.tsx'), 'utf8');
   const classicStart = mainSrc.indexOf('function ClassicApp(');
   const rootStart = mainSrc.indexOf('function RootApp(');
   assert.ok(classicStart !== -1 && rootStart > classicStart);

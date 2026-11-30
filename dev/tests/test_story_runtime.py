@@ -2,10 +2,10 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from ui_store import Store
-from story_workspace import Workspaces
-from story_runtime import StoryRuntime
-from story_models import StoryError
+from infrastructure.ui_store import Store
+from story.story_workspace import Workspaces
+from story.story_runtime import StoryRuntime
+from story.story_models import StoryError
 
 
 class StoryRuntimeTests(unittest.TestCase):

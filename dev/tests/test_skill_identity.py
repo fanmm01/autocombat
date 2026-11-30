@@ -4,15 +4,16 @@ import copy
 from pathlib import Path
 import unittest
 
-import ai_trainer as trainer
-import battle_engine as be
-import characters_data as cd
-from skill_identity import identify_skills, validate_global_skill_ids
-from ui_effects import EffectComments, runtime_character, format_character
+from ai.legacy import ai_trainer as trainer
+from combat import battle_engine as be
+from catalog import characters_data as cd
+from catalog.skill_identity import identify_skills, validate_global_skill_ids
+from web.ui_effects import EffectComments, runtime_character, format_character
 
 
 def definitions():
-    source = Path(cd.__file__).read_text(encoding='utf-8-sig')
+    from catalog.character_source import read_character_source
+    source = read_character_source(Path(cd.__file__).parent).decode('utf-8')
     comments = EffectComments(source)
     result = []
     for node in ast.parse(source).body:

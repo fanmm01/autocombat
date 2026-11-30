@@ -46,9 +46,9 @@ def seed_for(*parts):
 
 
 def specifications(suites):
-    import characters_data as cd
-    from autochess_catalog import UNIT_CATALOG
-    from arena_presets import ARENA_PRESETS
+    from catalog import characters_data as cd
+    from autochess.autochess_catalog import UNIT_CATALOG
+    from combat.arena_presets import ARENA_PRESETS
 
     specs = {}
     for suite in suites:
@@ -68,13 +68,15 @@ def specifications(suites):
 
 
 def manifest(suites, seed, repeats):
-    from combat_defaults import DEFAULTS
-    from autochess_catalog import get_unit_cost
+    from config.combat_defaults import DEFAULTS
+    from autochess.autochess_catalog import get_unit_cost
+
+    from infrastructure.source_manifest import backend_sources
 
     specs = specifications(suites)
     source_hashes = {
-        p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-        for p in BACKEND.glob('*.py')
+        p.relative_to(BACKEND).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in backend_sources(BACKEND)
         if p.name != 'autocombat_backend.py'
     }
     weights = BACKEND / 'ai_weights.json'
@@ -237,6 +239,12 @@ def validate_schedule(document, config):
 
 
 def _worker_init(snapshot_root, source_hashes):
+    # Purge packaged implementations imported by spawn bootstrap.
+    package_roots = {name.split('/')[0] for name in source_hashes if '/' in name}
+    for module_name in list(sys.modules):
+        if module_name.split('.')[0] in package_roots:
+            del sys.modules[module_name]
+
     os.environ['AUTOCOMBAT_NO_FILE_LOG'] = '1'
     os.environ['AUTOCOMBAT_RUNTIME_DIR'] = str(Path(snapshot_root) / '.ui-runtime')
     sys.path.insert(0, str(snapshot_root))
@@ -246,8 +254,8 @@ def _worker_init(snapshot_root, source_hashes):
     logging.disable(logging.CRITICAL)
     # Module-level Tournament initialization consumes the ambient RNG. Import
     # before _bout sets its seed so a worker's first match equals later matches.
-    import ai_battle  # noqa: F401
-    import autochess_match  # noqa: F401
+    from ai.legacy import ai_battle  # noqa: F401
+    from autochess import autochess_match  # noqa: F401
 
 
 def _bout(suite, left, right, arena, seed):
@@ -255,7 +263,7 @@ def _bout(suite, left, right, arena, seed):
     # to the engine. Worker seeding also pins legacy tournament initialization.
     random.seed(seed)
     if suite != 'classic':
-        from autochess_match import AutoChessMatch
+        from autochess.autochess_match import AutoChessMatch
 
         match = AutoChessMatch(seed=0, ruleset=suite)
         return match._run_headless_bout(
@@ -265,7 +273,7 @@ def _bout(suite, left, right, arena, seed):
             seed,
             max_steps=4000,
         )
-    import ai_battle as ab
+    from ai.legacy import ai_battle as ab
 
     tournament = ab.Tournament()
     tournament.init_characters()
@@ -717,7 +725,7 @@ def aggregate_main(argv):
 
 def reprice(folder, out_md, out_json):
     """Apply a new economic snapshot to recorded fights, never imply new combat."""
-    from autochess_catalog import get_unit_cost
+    from autochess.autochess_catalog import get_unit_cost
 
     folder = Path(folder)
     config = json.loads((folder / 'manifest.json').read_text(encoding='utf-8'))
@@ -897,6 +905,7 @@ def main(argv=None, suites=None):
             source = BACKEND / name
             if hashlib.sha256(source.read_bytes()).hexdigest() != expected:
                 parser.error('创建快照时源码发生变化，请使用新目录重新启动')
+            (snapshot / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, snapshot / name)
         weights = BACKEND / 'ai_weights.json'
         if weights.exists():

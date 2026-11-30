@@ -1,6 +1,6 @@
 import unittest
-from story_game import parse_game,normalize_carry_policy
-from story_models import StoryError
+from story.story_game import parse_game, normalize_carry_policy
+from story.story_models import StoryError
 
 SOURCE='''rule AUTOCOMBAT.
 set TEAMS:Y{Y5,Y60,Y7,Y8},X{Y9},Z{Y12};

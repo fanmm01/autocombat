@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'backend'))
 
 from flask import Blueprint, Flask, request
-from autochess_match import AutoChessMatch
-from ui_autochess import AutoChessUI
-from ui_store import Store
+from autochess.autochess_match import AutoChessMatch
+from web.ui_autochess import AutoChessUI
+from infrastructure.ui_store import Store
 
 
 def storage_measurements(root):

@@ -23,8 +23,8 @@ def _quiet_file_handler_init(self, filename, *args, **kwargs):
 
 logging.FileHandler.__init__ = _quiet_file_handler_init
 try:
-    import ai_battle
-    import sim
+    from ai.legacy import ai_battle
+    from simulation import sim
 finally:
     logging.FileHandler.__init__ = _orig_file_handler_init
 

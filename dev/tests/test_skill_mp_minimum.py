@@ -3,9 +3,9 @@ import copy
 import unittest
 from unittest.mock import patch
 
-import ai_trainer as tr
-import battle_engine as be
-import characters_data as cd
+from ai.legacy import ai_trainer as tr
+from combat import battle_engine as be
+from catalog import characters_data as cd
 
 
 def setup(cls=be.FullBattleEngine, serial='Y4'):

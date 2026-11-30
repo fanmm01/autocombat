@@ -10,11 +10,11 @@ import unittest
 from unittest.mock import Mock, patch
 
 from flask import Blueprint, Flask, request
-import ai_trainer as tr
-import characters_data as data
-from ui_store import Store
-from ui_tasks import Tasks
-from ui_management import digest
+from ai.legacy import ai_trainer as tr
+from catalog import characters_data as data
+from infrastructure.ui_store import Store
+from web.ui_tasks import Tasks
+from web.ui_management import digest
 
 
 class TargetedTrainingTests(unittest.TestCase):

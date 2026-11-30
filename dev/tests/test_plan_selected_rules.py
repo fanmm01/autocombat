@@ -2,9 +2,9 @@
 import copy
 import unittest
 from unittest.mock import patch
-import ai_trainer as tr
-import battle_engine as be
-import characters_data as cd
+from ai.legacy import ai_trainer as tr
+from combat import battle_engine as be
+from catalog import characters_data as cd
 from tests.test_y12_summons import setup
 from tests.test_y14_balance import setup as rescue_setup, spell as rescue_spell
 from tests.test_battle_execution import http_module

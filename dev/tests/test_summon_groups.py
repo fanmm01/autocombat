@@ -13,8 +13,8 @@ import types
 import unittest
 from unittest.mock import patch
 
-import battle_engine as be
-import characters_data as cd
+from combat import battle_engine as be
+from catalog import characters_data as cd
 
 
 ROOT = (Path(__file__).resolve().parents[2] / 'backend')
@@ -33,9 +33,9 @@ def setup_engine(cls=be.FullBattleEngine, reverse=False):
 
 def battle_classes():
     """Load the actual tournament classes without executing module logger setup."""
-    import ai_trainer as trainer
-    from combat_settings import value, snapshot, pinned
-    tree = ast.parse((ROOT / 'ai_battle.py').read_text(encoding='utf-8'))
+    from ai.legacy import ai_trainer as trainer
+    from config.combat_settings import value, snapshot, pinned
+    tree = ast.parse((ROOT / 'ai/legacy/ai_battle.py').read_text(encoding='utf-8'))
     classes = [n for n in tree.body if
                (isinstance(n, ast.ClassDef) and n.name in ('DisplayLevel', 'AIController', 'BattleEngine'))
                or (isinstance(n, ast.FunctionDef) and n.name == 'round_hp_line')]
@@ -57,7 +57,7 @@ def battle_classes():
     ns.update({name: getattr(be, name) for name in (
         'is_in_melee_range', 'has_timing', 'parse_coord', 'format_coord',
         'avg_damage', 'success_rank', 'roll_d100', 'max_damage', 'rank_text')})
-    exec(compile(ast.Module(body=classes, type_ignores=[]), str(ROOT / 'ai_battle.py'), 'exec'), ns)
+    exec(compile(ast.Module(body=classes, type_ignores=[]), str(ROOT / 'ai/legacy/ai_battle.py'), 'exec'), ns)
     return types.SimpleNamespace(**ns), logs
 
 
@@ -314,7 +314,7 @@ class SummonGroupTests(unittest.TestCase):
                 self.assertEqual(eng._summon_total_spawned[('spring', '藤蔓')], 1)
 
     def test_actual_training_driver_promotes_before_dispatch(self):
-        import ai_trainer as trainer
+        from ai.legacy import ai_trainer as trainer
         seen = []
 
         class SeededEngine(be.FastBattleEngine):
@@ -391,7 +391,7 @@ class SummonGroupTests(unittest.TestCase):
         # HTTP import aliases character modules and opens a rotating log. Isolate both.
         original_cd = sys.modules.get('characters_data')
         with patch.object(logging.handlers, 'RotatingFileHandler', return_value=logging.NullHandler()):
-            import battle_http_server as srv
+            from api import battle_http_server as srv
         if original_cd is not None:
             sys.modules['characters_data'] = original_cd
         eng = setup_engine(srv.PvPFullBattleEngine)
@@ -469,8 +469,8 @@ class SummonGroupTests(unittest.TestCase):
 
 class RepresentativeSlotDefaultsTests(unittest.TestCase):
     def test_promoted_slot_always_has_team_and_name(self):
-        import characters_data as cd
-        import battle_engine as be
+        from catalog import characters_data as cd
+        from combat import battle_engine as be
         be._SUMMON_TEMPLATES = cd.SUMMON_TEMPLATES
         def char(serial):
             return next(c for c in cd.ALL_CHARACTERS if c['serial'] == serial)

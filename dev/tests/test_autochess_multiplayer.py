@@ -2,8 +2,8 @@ import secrets
 import time
 import unittest
 
-import battle_http_server as backend
-from autochess_auth import AuthError, validate_token_url
+from api import battle_http_server as backend
+from accounts.autochess_auth import AuthError, validate_token_url
 
 
 class AutoChessMultiplayerTests(unittest.TestCase):

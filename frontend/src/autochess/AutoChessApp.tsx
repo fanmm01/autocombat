@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, BookOpen, BookText, Image as ImageIcon, Shield, Trophy, UserCheck, UserPlus, X } from 'lucide-react';
-import { readPreferences, savePreferences } from '../settings';
-import { api } from '../types';
+import { readPreferences, savePreferences } from '../settings/settings';
+import { api } from '../shared/types';
 import { getAuthMe, readGuestTokens } from './api';
 import { AutoChessAuthModal } from './AutoChessAuthModal';
 import { AutoChessLeaderboardModal } from './AutoChessLeaderboardModal';

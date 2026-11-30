@@ -1,9 +1,9 @@
-﻿"""Exercise the actual frontend resolver rather than duplicating it in Python."""
+"""Exercise the actual frontend resolver rather than duplicating it in Python."""
 import json
 from pathlib import Path
 import subprocess
 from functools import lru_cache
-import characters_data as cd
+from catalog import characters_data as cd
 
 
 @lru_cache(maxsize=1)

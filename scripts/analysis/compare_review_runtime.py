@@ -119,9 +119,9 @@ def main():
             AUTOCOMBAT_DB_SYNC_PEER='',
             AUTOCOMBAT_DB_SYNC_TOKEN='',
         )
-        from ui_store import Store
-        from autochess_match import AutoChessMatch
-        from combat_defaults import DEFAULTS
+        from infrastructure.ui_store import Store
+        from autochess.autochess_match import AutoChessMatch
+        from config.combat_defaults import DEFAULTS
 
         with contextlib.redirect_stdout(io.StringIO()):
             storage = storage_probe(Store, runtime)

@@ -8,6 +8,7 @@ RUN npm --prefix frontend ci --no-audit --no-fund && npm --prefix webgal-adv/eng
 COPY frontend/ /app/frontend/
 COPY webgal-adv/ /app/webgal-adv/
 COPY scripts/build_frontends.cjs /app/scripts/build_frontends.cjs
+COPY scripts/build/ /app/scripts/build/
 RUN npm --prefix frontend run build
 
 FROM python:3.12-slim
@@ -28,6 +29,7 @@ RUN pip install --no-cache-dir -r /app/requirements.txt
 COPY VERSION /app/VERSION
 COPY backend/ /app/backend/
 COPY scripts/merge_backend.py /app/scripts/merge_backend.py
+COPY scripts/build/ /app/scripts/build/
 COPY --from=frontends /app/frontend/dist/ /app/frontend/dist/
 COPY frontend/public/ /app/frontend/public/
 COPY story-projects/ /app/story-projects/

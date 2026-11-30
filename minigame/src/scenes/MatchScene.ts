@@ -13,7 +13,7 @@ import {
   type AutoChessRuleset,
 } from '../net/autochessApi';
 import { LongPoller } from '../net/poller';
-import { ApiError } from '../net/transport';
+import { ApiError } from '../platform/wechat/transport';
 import {
   PALETTE,
   Stage,
@@ -28,9 +28,9 @@ import {
   fillRoundRect,
   strokeRoundRect,
   tierColor,
-} from '../engine/ui';
-import { VfxEngine } from '../engine/vfx';
-import { WikiModal } from '../engine/wikiModal';
+} from '../rendering/ui';
+import { VfxEngine } from '../rendering/vfx';
+import { WikiModal } from '../components/wikiModal';
 
 export interface MatchHost {
   stage: Stage;

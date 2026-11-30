@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError } from '../types';
+import { ApiError } from '../shared/types';
 import { clearGuestToken, resetUnitToken, saveGuestToken, setUnitToken } from './api';
 import type { AutoChessAccount, AutoChessCatalog, AutoChessUnitMeta } from './types';
 

@@ -1,3 +1,5 @@
+from catalog.character_source import read_character_source
+from infrastructure.source_manifest import backend_sources
 """Exercise real isolated workers, matrix CLI parity and a small training run."""
 import ast
 import copy
@@ -19,9 +21,11 @@ class WorkerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        for path in ROOT.glob('*.py'):
+        for path in backend_sources(ROOT):
             if path.name != 'autocombat_backend.py':
-                shutil.copy2(path, self.root/path.name)
+                target = self.root/path.relative_to(ROOT)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, target)
         shutil.copy2(ROOT/'ai_weights.json', self.root/'ai_weights.json')
 
     def tearDown(self):
@@ -58,10 +62,10 @@ class WorkerTests(unittest.TestCase):
 
     def test_matrix_direction_and_team_average_rounds(self):
         from unittest.mock import patch
-        from sim import compute_matrix_with_rounds
+        from simulation.sim import compute_matrix_with_rounds
 
         battles = iter([(7, 3, 4.0, 0, 0), (2, 8, 10.0, 0, 0), (6, 4, 16.0, 0, 0)])
-        with patch('sim.run_battle_pair', side_effect=lambda *args, **kwargs: next(battles)):
+        with patch('simulation.sim.run_battle_pair', side_effect=lambda *args, **kwargs: next(battles)):
             matrix, average_rounds = compute_matrix_with_rounds(
                 object(), [['Y1'], ['Y2'], ['Y3']], 10, '10x10')
 
@@ -74,7 +78,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(average_rounds, [7.0, 10.0, 13.0])
 
     def test_balanced_matrix_contribution_excludes_diagonal(self):
-        from sim import compute_contribution_from_matrix
+        from simulation.sim import compute_contribution_from_matrix
         result = compute_contribution_from_matrix([[.5, .5], [.5, .5]], [['Y1'], ['Y2']], {'Y1': 'A', 'Y2': 'B'})
         self.assertTrue(all(row[2] == 0 for row in result['algo1']))
 
@@ -114,7 +118,7 @@ class WorkerTests(unittest.TestCase):
     def test_training_writes_only_isolated_weights(self):
         # Keep the public/default configuration unchanged; shorten only this
         # disposable snapshot to exercise the real multiprocessing/save path.
-        trainer = self.root/'ai_trainer.py'
+        trainer = self.root/'ai/legacy/ai_trainer.py'
         trainer.write_text(trainer.read_text(encoding='utf-8').replace('GENERATIONS = 50', 'GENERATIONS = 1')
                            .replace('BATTLES_PER_GEN = 100', 'BATTLES_PER_GEN = 2')
                            .replace('NUM_WORKERS = 12', 'NUM_WORKERS = 1'), encoding='utf-8')
@@ -127,7 +131,7 @@ class WorkerTests(unittest.TestCase):
         saved_weights.setdefault('Q_summon', {})['虚假之月'] = {sentinel: 4.5}
         (self.root/'ai_weights.json').write_text(json.dumps(saved_weights), encoding='utf-8')
         data_path = self.root/'characters_data.py'
-        original = data_path.read_text(encoding='utf-8')
+        original = read_character_source(self.root).decode('utf-8')
         tree = ast.parse(original)
         definitions = {}
         for n in tree.body:
@@ -169,11 +173,11 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual((ROOT/'ai_weights.json').read_bytes(), before)
 
     def test_targeted_training_real_worker_preserves_unselected_tables(self):
-        trainer = self.root/'ai_trainer.py'
+        trainer = self.root/'ai/legacy/ai_trainer.py'
         trainer.write_text(trainer.read_text(encoding='utf-8').replace('GENERATIONS = 50', 'GENERATIONS = 1')
                            .replace('BATTLES_PER_GEN = 100', 'BATTLES_PER_GEN = 4')
                            .replace('NUM_WORKERS = 12', 'NUM_WORKERS = 1'), encoding='utf-8')
-        import characters_data
+        from catalog import characters_data
         enabled = [ch['serial'] for ch in characters_data.ALL_CHARACTERS]
         targets = enabled[:2]
         original = (ROOT/'ai_weights.json').read_bytes()
@@ -200,8 +204,8 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual((ROOT/'ai_weights.json').read_bytes(), original)
 
     def test_imported_trainer_reads_live_roster_and_freezes_each_run(self):
-        import ai_trainer
-        import characters_data as data
+        from ai.legacy import ai_trainer
+        from catalog import characters_data as data
         lookup = {ch['serial']: ch for ch in vars(data).values() if isinstance(ch, dict) and 'serial' in ch and 'attrs' in ch}
         selected = copy.deepcopy([lookup[s] for s in ['Y1', 'Y2']])
         with patch.object(data, 'ALL_CHARACTERS', selected):
@@ -223,7 +227,7 @@ class WorkerTests(unittest.TestCase):
                 run.assert_not_called()
 
     def test_legacy_weights_keep_untrained_entries_and_replace_only_active_tables(self):
-        from ai_trainer import merge_untrained_tables
+        from ai.legacy.ai_trainer import merge_untrained_tables
         previous = {'Q': {'Y1': {'old': 1}, 'Y13': {'keep': 2}},
                     'Q_summon': {'使魔': {'old': 3}, '虚假之月': {'keep': 4}}}
         original = copy.deepcopy(previous)

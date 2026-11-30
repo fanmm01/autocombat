@@ -9,22 +9,16 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import ai_policy as policy
-import ai_combat as combat
-import ai_trainer as trainer
-from ai_model import FEATURE_SIZE, FEATURE_VERSION, predict, validate_model
-from autochess_ai import RANKED_AI_ARCHETYPES, build_ranked_ai_profile, run_commander_prep
-from autochess_catalog import CHAR_DATA_BY_SERIAL
-from autochess_match import AutoChessMatch
-from battle_engine import FullBattleEngine
-from characters_data import load_character_to_engine
-from commander_planner import (
-    commander_observation,
-    choose_commander_action,
-    preview_action,
-    sample_shop,
-    select_board,
-)
+from ai import ai_policy as policy
+from ai.v2 import ai_combat as combat
+from ai.legacy import ai_trainer as trainer
+from ai.v2.ai_model import FEATURE_SIZE, FEATURE_VERSION, predict, validate_model
+from autochess.autochess_ai import RANKED_AI_ARCHETYPES, build_ranked_ai_profile, run_commander_prep
+from autochess.autochess_catalog import CHAR_DATA_BY_SERIAL
+from autochess.autochess_match import AutoChessMatch
+from combat.battle_engine import FullBattleEngine
+from catalog.characters_data import load_character_to_engine
+from ai.v2.commander_planner import commander_observation, choose_commander_action, preview_action, sample_shop, select_board
 
 
 def engine():
@@ -58,7 +52,7 @@ class AiContractTests(unittest.TestCase):
         self.assertIsNone(match.winner_id)
 
     def test_annotated_dice_estimates_do_not_roll(self):
-        from battle_engine import avg_damage, max_damage, roll_dice
+        from combat.battle_engine import avg_damage, max_damage, roll_dice
 
         with patch('random.randint', side_effect=AssertionError('estimates must not roll')):
             self.assertEqual(avg_damage('2d6 + 1 贯穿'), 8)
@@ -67,7 +61,7 @@ class AiContractTests(unittest.TestCase):
         self.assertEqual(roll_dice('2d6 + 1 贯穿', rng=random.Random(37)), 7)
 
     def test_v2_targets_the_ally_that_can_use_single_target_healing(self):
-        from ai_tactics import _support_spell_candidates, _team_allies
+        from ai.legacy.ai_tactics import _support_spell_candidates, _team_allies
 
         eng = engine()
         initiative = eng._get_initiative()
@@ -217,7 +211,7 @@ class AiContractTests(unittest.TestCase):
         self.assertEqual(result.reason, 'not_actor')
 
     def test_zone_and_mixed_summon_preflights_mask_rejected_casts(self):
-        from ai_tactics import _can_cast_spell
+        from ai.legacy.ai_tactics import _can_cast_spell
 
         for serial, index, effect in [
             (
@@ -242,7 +236,7 @@ class AiContractTests(unittest.TestCase):
                     )
 
     def test_hidden_attack_rank_does_not_change_reaction_values(self):
-        from ai_reactions import reaction_values, rank_distribution
+        from ai.v2.ai_reactions import reaction_values, rank_distribution
 
         eng = engine()
         self.assertAlmostEqual(sum(p for _, p in rank_distribution(65, 2)), 1.0)
@@ -342,7 +336,7 @@ class AiContractTests(unittest.TestCase):
                 policy.calibrated_strength(path, 'standard', 50, config)
 
     def test_fingerprint_tracks_rules_settings_but_ignores_log_settings(self):
-        from combat_settings import snapshot, settings_scope
+        from config.combat_settings import snapshot, settings_scope
 
         settings = snapshot()
         original = policy.engine_fingerprint()
@@ -535,7 +529,7 @@ class AiStatisticsTests(unittest.TestCase):
         spec.loader.exec_module(cls.module)
 
     def test_candidate_reaction_policy_is_set_before_opening_opponent_turn(self):
-        from ai_environment import CombatEnvironment
+        from ai.v2.ai_environment import CombatEnvironment
 
         env = CombatEnvironment('classic', size=1, side='X', candidate_policy='legacy')
         opening_policies = []
@@ -566,7 +560,7 @@ class AiStatisticsTests(unittest.TestCase):
 
 class AiV2RevisionTests(unittest.TestCase):
     def test_target_score_discounts_lethal_reward_by_hit_probability(self):
-        from ai_tactics import DEFAULT_TACTICS_WEIGHTS, _enemy_target_score
+        from ai.legacy.ai_tactics import DEFAULT_TACTICS_WEIGHTS, _enemy_target_score
 
         eng = engine()
         eng._set_combat_hp('weak', 10)
@@ -577,7 +571,7 @@ class AiV2RevisionTests(unittest.TestCase):
         self.assertGreater(high_hit_nonlethal, low_hit_lethal)
 
     def test_target_score_has_no_free_threat_when_damage_is_zero(self):
-        from ai_tactics import DEFAULT_TACTICS_WEIGHTS, _enemy_target_score
+        from ai.legacy.ai_tactics import DEFAULT_TACTICS_WEIGHTS, _enemy_target_score
 
         eng = engine()
         eng._set_combat_hp('weak', 40)
@@ -588,7 +582,7 @@ class AiV2RevisionTests(unittest.TestCase):
         self.assertLess(zero, hit)
 
     def test_target_score_is_deterministic_and_does_not_roll(self):
-        from ai_tactics import DEFAULT_TACTICS_WEIGHTS, _enemy_target_score
+        from ai.legacy.ai_tactics import DEFAULT_TACTICS_WEIGHTS, _enemy_target_score
 
         eng = engine()
         enemy = next(e for e in eng._enemy_target_entries('actor') if e['userId'] == 'weak')
@@ -694,9 +688,7 @@ class AiV2RevisionTests(unittest.TestCase):
         smoothed = compute_gae(rows(), 1.0, 0.95)
         self.assertAlmostEqual(smoothed[0]['return'], 0.95)
         self.assertAlmostEqual(smoothed[1]['return'], 1.0)
-        terminal = compute_gae(
-            [dict(old_value=5.0, reward_shaped=1.0, done=True)], 1.0, 0.95
-        )
+        terminal = compute_gae([dict(old_value=5.0, reward_shaped=1.0, done=True)], 1.0, 0.95)
         self.assertEqual(terminal[0]['return'], 1.0)
 
     def test_promotion_requires_configured_minimum_blocks(self):
@@ -707,7 +699,9 @@ class AiV2RevisionTests(unittest.TestCase):
                 size=2,
                 preset='p',
                 stars=1,
-                matches=[dict(truncated=False, timeout=False, latencies=[1.0], decisions=10, failures=0)],
+                matches=[
+                    dict(truncated=False, timeout=False, latencies=[1.0], decisions=10, failures=0)
+                ],
             )
 
         path = Path(__file__).resolve().parents[2] / 'scripts/analysis/evaluate_ai_v2.py'
@@ -725,15 +719,71 @@ class AiV2RevisionTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         before = {
-            ('standard', 1): dict(domain='autochess', ruleset='standard', size=2, preset='p', stars=1, score=0.2, matches=[dict(side=side, score=0.2, truncated=False) for side in ('X', 'Y')]),
-            ('standard', 2): dict(domain='autochess', ruleset='standard', size=2, preset='p', stars=1, score=0.5, matches=[dict(side=side, score=0.5, truncated=False) for side in ('X', 'Y')]),
-            ('standard', 3): dict(domain='autochess', ruleset='standard', size=2, preset='p', stars=1, score=None, matches=[]),
+            ('standard', 1): dict(
+                domain='autochess',
+                ruleset='standard',
+                size=2,
+                preset='p',
+                stars=1,
+                score=0.2,
+                matches=[dict(side=side, score=0.2, truncated=False) for side in ('X', 'Y')],
+            ),
+            ('standard', 2): dict(
+                domain='autochess',
+                ruleset='standard',
+                size=2,
+                preset='p',
+                stars=1,
+                score=0.5,
+                matches=[dict(side=side, score=0.5, truncated=False) for side in ('X', 'Y')],
+            ),
+            ('standard', 3): dict(
+                domain='autochess',
+                ruleset='standard',
+                size=2,
+                preset='p',
+                stars=1,
+                score=None,
+                matches=[],
+            ),
         }
         after = {
-            ('standard', 1): dict(domain='autochess', ruleset='standard', size=2, preset='p', stars=1, score=0.4, matches=[dict(side=side, score=0.4, truncated=False) for side in ('X', 'Y')]),
-            ('standard', 2): dict(domain='autochess', ruleset='standard', size=2, preset='p', stars=1, score=0.5, matches=[dict(side=side, score=0.5, truncated=False) for side in ('X', 'Y')]),
-            ('standard', 3): dict(domain='autochess', ruleset='standard', size=2, preset='p', stars=1, score=0.5, matches=[dict(side=side, score=0.5, truncated=False) for side in ('X', 'Y')]),
-            ('standard', 4): dict(domain='autochess', ruleset='standard', size=2, preset='p', stars=1, score=0.5, matches=[dict(side=side, score=0.5, truncated=False) for side in ('X', 'Y')]),
+            ('standard', 1): dict(
+                domain='autochess',
+                ruleset='standard',
+                size=2,
+                preset='p',
+                stars=1,
+                score=0.4,
+                matches=[dict(side=side, score=0.4, truncated=False) for side in ('X', 'Y')],
+            ),
+            ('standard', 2): dict(
+                domain='autochess',
+                ruleset='standard',
+                size=2,
+                preset='p',
+                stars=1,
+                score=0.5,
+                matches=[dict(side=side, score=0.5, truncated=False) for side in ('X', 'Y')],
+            ),
+            ('standard', 3): dict(
+                domain='autochess',
+                ruleset='standard',
+                size=2,
+                preset='p',
+                stars=1,
+                score=0.5,
+                matches=[dict(side=side, score=0.5, truncated=False) for side in ('X', 'Y')],
+            ),
+            ('standard', 4): dict(
+                domain='autochess',
+                ruleset='standard',
+                size=2,
+                preset='p',
+                stars=1,
+                score=0.5,
+                matches=[dict(side=side, score=0.5, truncated=False) for side in ('X', 'Y')],
+            ),
         }
         matched, unmatched, invalid = module.pair_blocks(before, after)
         self.assertEqual([key for key, _ in matched], [('standard', 1), ('standard', 2)])
@@ -759,7 +809,7 @@ class AiV2RevisionTests(unittest.TestCase):
 class HttpStructuredTests(unittest.TestCase):
     def test_ai_human_reaction_charges_once_and_preserves_target(self):
         from test_battle_execution import setup, http_module
-        import battle_engine as be
+        from combat import battle_engine as be
 
         srv = http_module()
         eng = setup(srv.PvPFullBattleEngine)

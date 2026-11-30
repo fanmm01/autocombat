@@ -1,4 +1,4 @@
-import {requestId} from '../types';
+import {requestId} from '../shared/types';
 export async function storyApi<T>(path:string,data?:unknown):Promise<T> {
   const response=await fetch('/api/ui/story'+path,data===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
   const result=await response.json();

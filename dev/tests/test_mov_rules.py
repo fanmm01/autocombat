@@ -1,8 +1,8 @@
 import unittest
 from unittest.mock import patch
 
-import battle_engine as be
-import characters_data as cd
+from combat import battle_engine as be
+from catalog import characters_data as cd
 
 
 class MovRulesTests(unittest.TestCase):
