@@ -224,7 +224,7 @@ class SettingsTests(unittest.TestCase):
         folder = self.management.snapshot_task('worker-test')
         self.save({'MAX_ROUNDS_KNOCKOUT': 5, 'SEASON_AVG_STATUS': 10})
         params = dict(mode='game', settings=pinned, seed=37, team_a=['Y1'], team_b=['Y2'], map_size='8x8')
-        run = subprocess.run([sys.executable, str(folder/'ui_task_worker.py')], cwd=folder,
+        run = subprocess.run([sys.executable, '-m', 'simulation.ui_task_worker'], cwd=folder,
                              input=json.dumps(params)+'\n', text=True, encoding='utf-8', capture_output=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr[-1500:])
         rows = [json.loads(line) for line in run.stdout.splitlines()]

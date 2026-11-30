@@ -342,7 +342,7 @@ class BrowserUITests(unittest.TestCase):
     def test_isolated_simulation_worker_returns_structured_result(self):
         root = (Path(__file__).resolve().parents[2] / 'backend')
         params = dict(team_a=['Y1'],team_b=['Y1'],map_size='10x10',n=2,seed=123,season=50)
-        result = subprocess.run([sys.executable,str(root/'ui_sim_worker.py')], input=json.dumps(params)+'\n',
+        result = subprocess.run([sys.executable,'-m', 'simulation.ui_sim_worker'], input=json.dumps(params)+'\n',
                                 capture_output=True,text=True,encoding='utf-8',cwd=root,timeout=45)
         self.assertEqual(result.returncode,0,result.stderr)
         rows = [json.loads(line) for line in result.stdout.splitlines()]
@@ -393,7 +393,7 @@ class BrowserUITests(unittest.TestCase):
 
         def broken_snapshot(jid):
             folder = snapshot(jid)
-            worker = folder / 'ui_task_worker.py'
+            worker = folder / 'simulation/ui_task_worker.py'
             worker.write_text('import sys\nsys.stdin.readline()\nraise RuntimeError("worker-test-error")\n',
                               encoding='utf-8')
             return folder

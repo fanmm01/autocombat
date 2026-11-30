@@ -6,7 +6,7 @@ side-swapped 2v2/3v3 spatial matches inside BattleEngine(autochess_mode=True).
 Safe to import or run standalone with multiprocessing.
 """
 
-from infrastructure.project_paths import SOURCE_ROOT, PROJECT_ROOT
+from infrastructure.project_paths import SOURCE_ROOT, PROJECT_ROOT, model_path
 
 import argparse
 import copy
@@ -149,7 +149,7 @@ def main(argv=None):
     parser.add_argument('--matches', type=int, default=6)
     parser.add_argument('--workers', type=int, default=1)
     parser.add_argument('--seed', type=int, default=42)
-    parser.add_argument('--out', default=os.path.join(_HERE, 'ai_weights_autochess.json'))
+    parser.add_argument('--out', default=str(model_path(_HERE, 'ai_weights_autochess.json')))
     args = parser.parse_args(argv)
     train_weights(
         generations=args.generations,

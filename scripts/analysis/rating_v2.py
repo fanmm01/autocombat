@@ -31,6 +31,8 @@ if str(BACKEND) not in sys.path:
     sys.path.insert(0, str(BACKEND))
 
 METHOD = 'paired-replacement-v2'
+from infrastructure.project_paths import model_path
+
 PROFILES = {'quick': 1200, 'standard': 3600, 'full': 36000, 'custom': 36000}
 METRICS = ('dmg_dealt', 'dmg_taken', 'heal_done', 'shield_absorbed', 'kills', 'alive')
 
@@ -79,7 +81,7 @@ def manifest(suites, seed, repeats):
         for p in backend_sources(BACKEND)
         if p.name != 'autocombat_backend.py'
     }
-    weights = BACKEND / 'ai_weights.json'
+    weights = model_path(BACKEND)
     return dict(
         schema=2,
         method=METHOD,
@@ -907,9 +909,11 @@ def main(argv=None, suites=None):
                 parser.error('创建快照时源码发生变化，请使用新目录重新启动')
             (snapshot / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, snapshot / name)
-        weights = BACKEND / 'ai_weights.json'
+        weights = model_path(BACKEND)
         if weights.exists():
-            shutil.copy2(weights, snapshot / weights.name)
+            target = model_path(snapshot)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(weights, target)
     (snapshot / '.ui-runtime').mkdir(exist_ok=True)
     results = load_results(folder)
     done = {r['task']['id'] for r in results if not r.get('error')}

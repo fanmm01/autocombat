@@ -180,6 +180,7 @@ class TrainingAPITests(unittest.TestCase):
         self.assertTrue(marker.exists())
         self.management.make_backup.assert_called_once_with('before training weights')
         self.assertIsNone(self.context['ns']['_Q_TABLE_PVP_CACHE'])
-        self.assertEqual((self.root / 'ai_weights.json').read_bytes(), (folder / 'ai_weights.json').read_bytes())
+        from infrastructure.project_paths import model_path
+        self.assertEqual(model_path(self.root).read_bytes(), (folder / 'ai_weights.json').read_bytes())
         self.tasks.install_weights(folder, {'params': {}, 'data_version': version})
         self.assertFalse(marker.exists())

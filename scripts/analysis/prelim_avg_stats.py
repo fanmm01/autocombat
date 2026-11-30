@@ -198,8 +198,8 @@ def main():
     output_lines.append(summary)
 
     # ── 保存到文件 ──
-    result_dir = os.path.dirname(os.path.abspath(__file__))
-    result_path = os.path.join(result_dir, 'prelim_avg_stats_results.txt')
+    from infrastructure.project_paths import runtime_file
+    result_path = str(runtime_file('prelim_avg_stats_results.txt', 'results'))
     with open(result_path, 'w', encoding='utf-8') as f:
         f.write('\n'.join(output_lines))
     print(f'结果已保存到: {result_path}')

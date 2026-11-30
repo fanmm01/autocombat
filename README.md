@@ -194,7 +194,7 @@ python backend/sim.py Y12+Y9+Y10 vs Y16+Y4+Y8 -n 10 --autochess --arena autoches
 ### AI 权重训练
 
 ```powershell
-# 经典模式：训练全部已启用角色及关联召唤物（完成后原子替换 backend/ai_weights.json）
+# 经典模式：训练全部已启用角色及关联召唤物（完成后原子替换 backend/models/ai_weights.json）
 python backend/ai_trainer.py
 
 # 经典模式：仅重训指定角色（未选角色作为陪练且权重保持原值）

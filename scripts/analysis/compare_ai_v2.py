@@ -17,6 +17,7 @@ for extra in (ROOT / 'backend', ROOT / 'scripts', ROOT / 'scripts' / 'analysis')
         sys.path.insert(0, str(extra))
 
 from evaluate_ai_v2 import bounded_interval  # noqa: E402
+from infrastructure.project_paths import model_path  # noqa: E402
 
 ALLOWED_SOURCE_CHANGES = {
     'backend/ai_combat.py',
@@ -119,7 +120,7 @@ def compare_settings(before_folder, after_folder):
 
 
 def weight_digest(folder, name):
-    path = Path(folder) / 'source' / 'backend' / name
+    path = model_path(Path(folder) / 'source' / 'backend', name)
     if not path.exists():
         return {'missing': True}
     data = path.read_bytes()

@@ -691,7 +691,7 @@ def mode_table(argv):
     print(f'{"="*80}')
 
     # CSV output
-    csv_path = f'sim_matrix_{fmt}.csv'
+    csv_path = str(runtime_file(f'sim_matrix_{fmt}.csv', 'results'))
     with open(csv_path, 'w', newline='', encoding='utf-8') as f:
         w = csv.writer(f)
         w.writerow(['行队伍战胜列队伍的概率；对角线为该队伍参加全部对局的平均回合数'] + team_names)
@@ -702,7 +702,7 @@ def mode_table(argv):
     print(f'\nCSV: {csv_path}')
 
     # JSON output
-    json_path = f'sim_matrix_{fmt}.json'
+    json_path = str(runtime_file(f'sim_matrix_{fmt}.json', 'results'))
     json_data = {
         'format': fmt, 'teams': team_names, 'n_per_cell': N,
         'map_size': map_size, 'seed': seed, 'elapsed_s': round(elapsed, 1),

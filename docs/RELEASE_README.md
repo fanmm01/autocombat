@@ -31,7 +31,7 @@ HTTP 监听 `0.0.0.0:8889`，TCP 转发入口为 `0.0.0.0:8892`；局域网玩�
 - `.ui-runtime/`：首次运行时创建的设置、备份、任务和赛事数据库。
 - `MANIFEST.sha256.json`：包内文件的 SHA256 校验清单。
 
-升级前备份 `.ui-runtime/`、`backend/characters_data.py`、`backend/team_tables.py` 及 `backend/ai_weights*.json`。
+升级前备份 `.ui-runtime/`、`backend/characters/`、`backend/catalog/characters_data.py` 及 `backend/models/`。
 角色编辑、训练和配置需要目录可写。发布包会在首次运行时生成独立的运行数据。
 请从项目维护者处确认代码及角色、字体等资源的分发授权；当前源码未附统一项目许可证。
 

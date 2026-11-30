@@ -1,6 +1,6 @@
 # 后端源码归属
 
-实际实现位于下列目录。根目录 `.py` 文件保留旧导入或命令入口，唯一大型文件 `autocombat_backend.py` 是自动生成的集成产物。
+实际实现位于下列目录。内部导入统一使用分类后的完整模块路径。根目录只保留 7 个启动／数据快照入口及自动生成的 `autocombat_backend.py`，其余旧兼容壳已移除。
 
 | 目录 | 职责 |
 |---|---|
@@ -20,4 +20,6 @@
 | `accounts/` | 认证、权限和账号策略 |
 | `infrastructure/` | 路径、存储、缓存、网络和源码快照 |
 
-`module_layout.json` 记录兼容入口到实际实现的对应关系。编辑角色数据时使用 `catalog/character_source.py` 的完整视图；不要直接修改根目录兼容入口。完整迁移及验证说明见 `../docs/代码目录与迁移说明.md` 和 `../docs/REORGANIZATION_VALIDATION.md`。
+`module_layout.json` 记录旧模块名到实际实现的对应关系，供构建和历史任务适配使用；不代表这些旧文件仍然存在。编辑角色数据时使用 `catalog/character_source.py` 的完整视图；不要直接修改根目录兼容入口。完整迁移及验证说明见 `../docs/代码目录与迁移说明.md` 和 `../docs/REORGANIZATION_VALIDATION.md`。
+
+模型位于 `models/`，支持读取旧平铺目录中的模型；默认日志进入运行目录的 `logs/`，模拟输出进入 `results/`。源码项目的运行目录默认为项目根 `.ui-runtime/`，服务可通过 `AUTOCOMBAT_RUNTIME_DIR` 指定；独立任务保持自身运行目录隔离。显式指定的输出路径继续生效。

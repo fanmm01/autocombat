@@ -7,7 +7,7 @@ NOTE: Kept compatible with scripts/merge_backend.py (top-level unaliased
 imports from grid_nav, arena_presets, battle_engine only).
 """
 
-from infrastructure.project_paths import SOURCE_ROOT, PROJECT_ROOT
+from infrastructure.project_paths import SOURCE_ROOT, PROJECT_ROOT, model_path
 
 import json
 import os
@@ -74,7 +74,7 @@ def load_tactics_weights(path=None):
     candidate = path
     if candidate is None:
         base_dir = str(SOURCE_ROOT) if '__file__' in globals() else os.getcwd()
-        candidate = os.path.join(base_dir, 'ai_weights_autochess.json')
+        candidate = str(model_path(base_dir, 'ai_weights_autochess.json'))
     try:
         if candidate and os.path.isfile(candidate):
             with open(candidate, 'r', encoding='utf-8') as f:

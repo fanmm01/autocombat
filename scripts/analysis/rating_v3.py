@@ -31,6 +31,7 @@ from rating_report import build_report, write_report, precision_reached
 from rating_result_store import ResultStore, read_journal
 from rating_scheduler import BudgetExecutor
 from rating_v2 import ROOT, BACKEND, atomic_json, manifest
+from infrastructure.project_paths import model_path
 
 
 def analysis_hash():
@@ -403,14 +404,15 @@ def main(argv=None, suites=None):
         if not target.exists():
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
-    if (source_root / 'ai_weights.json').exists():
+    if model_path(source_root).exists():
         if (
-            hashlib.sha256((source_root / 'ai_weights.json').read_bytes()).hexdigest()
+            hashlib.sha256(model_path(source_root).read_bytes()).hexdigest()
             != config['weights_hash']
         ):
             raise ValueError('Frozen weight baseline changed')
-        if (source_root / 'ai_weights.json').resolve() != (snapshot / 'ai_weights.json').resolve():
-            shutil.copy2(source_root / 'ai_weights.json', snapshot / 'ai_weights.json')
+        if model_path(source_root).resolve() != model_path(snapshot).resolve():
+            model_path(snapshot).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(model_path(source_root), model_path(snapshot))
     evaluator = folder / 'evaluator-snapshot'
     evaluator.mkdir(exist_ok=True)
     for name, sha in config['analysis_sources'].items():

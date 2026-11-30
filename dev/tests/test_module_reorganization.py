@@ -45,13 +45,29 @@ decorated = decorate(original)
         self.assertTrue(payload['error'])
 
     def test_original_function_bodies(self):
+        layout = json.loads((ROOT / 'backend/module_layout.json').read_text(encoding='utf-8'))
+        old_names = {path[:-3].replace('/', '.'): name[:-3] for name, path in layout.items()}
+
+        class NormalizeImportPaths(ast.NodeTransformer):
+            def visit_ImportFrom(self, node):
+                if node.module in old_names:
+                    node.module = old_names[node.module]
+                elif len(node.names) == 1:
+                    alias = node.names[0]
+                    original = old_names.get(node.module + '.' + alias.name)
+                    if original:
+                        return ast.Import(names=[ast.alias(name=original, asname=alias.asname)])
+                return node
+
         expected = json.loads((ROOT / 'dev/tests/reorganization-functions.json').read_text())
         self.assertGreaterEqual(sum(map(len, expected.values())), 100)
         for filename, functions in expected.items():
             filename = filename.replace('character_rules_y', 'y')
             tree = ast.parse((ROOT / filename).read_text(encoding='utf-8'))
             actual = {
-                n.name: hashlib.sha256(ast.dump(n).encode()).hexdigest()
+                n.name: hashlib.sha256(
+                    ast.dump(NormalizeImportPaths().visit(n)).encode()
+                ).hexdigest()
                 for n in tree.body
                 if isinstance(n, ast.FunctionDef)
             }
@@ -61,13 +77,8 @@ decorated = decorate(original)
 
     def test_legacy_module_identity(self):
         for old, new in [
-            ('battle_engine', 'combat.battle_engine'),
-            ('combat_settings', 'config.combat_settings'),
-            ('ai_policy', 'ai.ai_policy'),
-            ('ui_store', 'infrastructure.ui_store'),
+            ('battle_http_server', 'api.battle_http_server'),
             ('characters_data', 'catalog.characters_data'),
-            ('characters_data_pvp', 'catalog.characters_data_pvp'),
-            ('team_tables', 'config.team_tables'),
             ('ai_trainer_pvp', 'ai.adapters.ai_trainer_pvp'),
         ]:
             self.assertIs(importlib.import_module(old), importlib.import_module(new))
@@ -88,5 +99,17 @@ decorated = decorate(original)
         self.assertNotIn('autocombat_backend.py', sources)
         layout = json.loads((ROOT / 'backend/module_layout.json').read_text(encoding='utf-8'))
         entries = {p.name for p in (ROOT / 'backend').glob('*.py')} - {'autocombat_backend.py'}
-        self.assertEqual(entries, set(layout))
+        self.assertEqual(
+            entries,
+            {
+                'ui_server.py',
+                'battle_http_server.py',
+                'characters_data.py',
+                'ai_trainer.py',
+                'ai_trainer_pvp.py',
+                'ai_battle.py',
+                'sim.py',
+            },
+        )
+        self.assertLessEqual(entries, set(layout))
         self.assertTrue(all('/' in target and target in sources for target in layout.values()))

@@ -39,10 +39,10 @@ def setup(cls=be.FullBattleEngine):
 
 
 def http_module():
-    original = sys.modules.get('characters_data')
+    original = sys.modules.get('catalog.characters_data')
     with patch.object(logging.handlers, 'RotatingFileHandler', return_value=logging.NullHandler()):
         from api import battle_http_server as srv
-    sys.modules['characters_data'] = original
+    sys.modules['catalog.characters_data'] = original
     return srv
 
 

@@ -71,7 +71,8 @@ def freeze(out):
 
     snapshot = out / 'backend-snapshot'
     sources = [p for p in backend_sources(backend) if p.name != 'autocombat_backend.py']
-    weights = backend / 'ai_weights.json'
+    from infrastructure.project_paths import model_path
+    weights = model_path(backend)
     if weights.is_file():
         sources.append(weights)
     hashes = {}

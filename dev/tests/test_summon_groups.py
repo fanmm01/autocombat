@@ -389,11 +389,11 @@ class SummonGroupTests(unittest.TestCase):
 
     def test_http_hidden_target_indices_and_reaction_resources(self):
         # HTTP import aliases character modules and opens a rotating log. Isolate both.
-        original_cd = sys.modules.get('characters_data')
+        original_cd = sys.modules.get('catalog.characters_data')
         with patch.object(logging.handlers, 'RotatingFileHandler', return_value=logging.NullHandler()):
             from api import battle_http_server as srv
         if original_cd is not None:
-            sys.modules['characters_data'] = original_cd
+            sys.modules['catalog.characters_data'] = original_cd
         eng = setup_engine(srv.PvPFullBattleEngine)
         a = eng._create_summon('spring', '蜂鸟')
         b = eng._create_summon('spring', '蜂鸟')

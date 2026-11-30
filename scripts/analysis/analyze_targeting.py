@@ -4,7 +4,7 @@ import json, re
 from collections import defaultdict
 
 from pathlib import Path
-with open(Path(__file__).resolve().parents[2] / 'backend/ai_weights.json','r',encoding='utf-8') as f:
+with open(Path(__file__).resolve().parents[2] / 'backend/models/ai_weights.json','r',encoding='utf-8') as f:
     data = json.load(f)
 
 char_names = {

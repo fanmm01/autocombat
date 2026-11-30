@@ -1,3 +1,4 @@
+from infrastructure.project_paths import model_path, runtime_file
 from infrastructure.source_manifest import backend_sources
 """Real spawn-process regression checks for accelerated CLI/browser entrypoints."""
 import json
@@ -20,13 +21,13 @@ class AccelerationTests(unittest.TestCase):
                 target = self.root/path.relative_to(ROOT)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(path, target)
-        shutil.copy2(ROOT/'ai_weights.json', self.root/'ai_weights.json')
+        shutil.copy2(model_path(ROOT), self.root/'ai_weights.json')
 
     def tearDown(self):
         self.temp.cleanup()
 
     def worker(self, **params):
-        p = subprocess.run([sys.executable, 'ui_task_worker.py'], cwd=self.root,
+        p = subprocess.run([sys.executable, '-m', 'simulation.ui_task_worker'], cwd=self.root,
             input=json.dumps(params)+'\n', text=True, encoding='utf-8', capture_output=True,
             timeout=90, env={**os.environ, 'PYTHONIOENCODING':'utf-8'})
         self.assertEqual(p.returncode, 0, p.stderr)
@@ -60,7 +61,7 @@ class AccelerationTests(unittest.TestCase):
             return [re.sub(r'^\d\d:\d\d:\d\d ', '', line) for line in lines]
         self.assertEqual(logs(normal),logs(fast))
         self.assertTrue(any('D100' in line for line in logs(fast)))
-        persistent = subprocess.run([sys.executable,'ui_task_worker.py','--server'],cwd=self.root,
+        persistent = subprocess.run([sys.executable,'-m', 'simulation.ui_task_worker','--server'],cwd=self.root,
             input=(json.dumps(dict(params,fast=True))+'\n')*2,text=True,encoding='utf-8',
             capture_output=True,timeout=60,env={**os.environ,'PYTHONIOENCODING':'utf-8'})
         self.assertEqual(persistent.returncode,0,persistent.stderr)
@@ -93,7 +94,7 @@ class AccelerationTests(unittest.TestCase):
             capture_output=True,text=True,encoding='utf-8',timeout=90,
             env={**os.environ,'PYTHONIOENCODING':'utf-8'})
         self.assertEqual(cli.returncode,0,cli.stderr)
-        self.assertTrue((self.root/'prelim_avg_stats_results.txt').exists())
+        self.assertTrue((runtime_file('prelim_avg_stats_results.txt', 'results', self.root)).exists())
 
     def test_tournament_real_parallel_prelim(self):
         import test_ui_management as fixtures

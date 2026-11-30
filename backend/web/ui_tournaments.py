@@ -628,6 +628,9 @@ class Tournaments:
 def _copy_worker_adapter(name, folder):
     """Refresh categorized worker code, including adapters for old snapshots."""
     root = SOURCE_ROOT
+    helper = folder / 'infrastructure/project_paths.py'
+    helper.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / 'infrastructure/project_paths.py', helper)
     if (root / name).is_file():
         shutil.copyfile(root / name, folder / name)
     layout_file = root / 'module_layout.json'

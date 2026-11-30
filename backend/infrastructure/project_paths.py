@@ -1,4 +1,5 @@
 """Paths shared by the checkout, release bundle and isolated task snapshots."""
+
 import os
 from pathlib import Path
 

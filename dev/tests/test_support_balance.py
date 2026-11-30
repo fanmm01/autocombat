@@ -215,15 +215,15 @@ class LuckyCakeAllD100Tests(unittest.TestCase):
         # Damage dice are rolled elsewhere and never consult bonus-dice buffs.
         self.assertEqual(be.roll_dice('1d1'), 1)
         import sys
-        lucky = sys.modules['characters_data'].ITEM_TEMPLATES['蛋糕幸运']
+        lucky = sys.modules['catalog.characters_data'].ITEM_TEMPLATES['蛋糕幸运']
         self.assertNotIn('回复hp', lucky)
         self.assertNotIn('回复mp', lucky)
 
     def test_lucky_buff_duration_is_data_driven(self):
-        # Other test modules may swap sys.modules['characters_data'] to the PvP
+        # Other test modules may swap sys.modules['catalog.characters_data'] to the PvP
         # table; always patch the table the engine's lazy imports will read.
         import sys
-        active_templates = sys.modules['characters_data'].ITEM_TEMPLATES
+        active_templates = sys.modules['catalog.characters_data'].ITEM_TEMPLATES
         eng = setup([('cake', 'Y8'), ('ally', 'Y1')], [('enemy', 'Y11')])
         with patch.dict(active_templates,
                         {'蛋糕幸运': {'辅助效果': '全D100检定奖励骰',

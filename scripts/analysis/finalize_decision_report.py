@@ -127,7 +127,9 @@ def export_rating_evidence(output):
                 if hashlib.sha256(source.read_bytes()).hexdigest() != digest:
                     raise ValueError('Frozen source changed: ' + name)
                 archive.write(source, 'backend/' + name)
-            weights = snapshot / 'ai_weights.json'
+            sys.path.insert(0, str(ROOT / 'backend'))
+            from infrastructure.project_paths import model_path
+            weights = model_path(snapshot)
             if weights.exists():
                 if hashlib.sha256(weights.read_bytes()).hexdigest() != manifest['weights_hash']:
                     raise ValueError('Frozen weights changed')

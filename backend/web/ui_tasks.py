@@ -314,7 +314,9 @@ class Tasks:
         json.loads(weights)
         with self.management.lock, self.c['guard'], self.c['ns']['_lock']:
             self.management.make_backup('before training weights')
-            atomic_write(model_path(self.management.root), weights)
+            target = model_path(self.management.root)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write(target, weights)
             if job['params'].get('target_serials') is None and job['data_version'] == digest(read_character_source(self.management.root)):
                 self.management.runtime.joinpath('needs-training').unlink(missing_ok=True)
             # Engines already hold their pinned Q-table; new rooms reload it.

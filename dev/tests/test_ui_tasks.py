@@ -1,3 +1,4 @@
+from infrastructure.project_paths import model_path, runtime_file
 from catalog.character_source import read_character_source
 from infrastructure.source_manifest import backend_sources
 """Exercise real isolated workers, matrix CLI parity and a small training run."""
@@ -26,13 +27,13 @@ class WorkerTests(unittest.TestCase):
                 target = self.root/path.relative_to(ROOT)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(path, target)
-        shutil.copy2(ROOT/'ai_weights.json', self.root/'ai_weights.json')
+        shutil.copy2(model_path(ROOT), self.root/'ai_weights.json')
 
     def tearDown(self):
         self.temp.cleanup()
 
     def run_worker(self, params):
-        result = subprocess.run([sys.executable, str(self.root/'ui_task_worker.py')], cwd=self.root,
+        result = subprocess.run([sys.executable, '-m', 'simulation.ui_task_worker'], cwd=self.root,
             input=json.dumps(params)+'\n', text=True, encoding='utf-8', capture_output=True, timeout=60,
             env={'PYTHONHASHSEED': '0', **os.environ, 'PYTHONIOENCODING': 'utf-8'})
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -48,15 +49,15 @@ class WorkerTests(unittest.TestCase):
                              capture_output=True, text=True, encoding='utf-8', timeout=60,
                              env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
         self.assertEqual(cli.returncode, 0, cli.stderr)
-        matrix = json.loads((self.root/'sim_matrix_2v2.json').read_text(encoding='utf-8'))['matrix']
+        matrix = json.loads((runtime_file('sim_matrix_2v2.json', 'results', self.root)).read_text(encoding='utf-8'))['matrix']
         names = result['teams']
         self.assertEqual(result['matrix'][0][1], matrix[names[0]][names[1]])
         self.assertAlmostEqual(result['matrix'][0][1] + result['matrix'][1][0], 1)
         self.assertEqual(len(result['average_rounds']), 2)
         self.assertTrue(all(isinstance(value, (int, float)) for value in result['average_rounds']))
         self.assertTrue(result['rankings'])
-        self.assertIn('average_rounds', json.loads((self.root/'sim_matrix_2v2.json').read_text(encoding='utf-8')))
-        table_csv = (self.root/'sim_matrix_2v2.csv').read_text(encoding='utf-8')
+        self.assertIn('average_rounds', json.loads((runtime_file('sim_matrix_2v2.json', 'results', self.root)).read_text(encoding='utf-8')))
+        table_csv = (runtime_file('sim_matrix_2v2.csv', 'results', self.root)).read_text(encoding='utf-8')
         self.assertIn('行队伍战胜列队伍的概率', table_csv)
         self.assertIn('回合', table_csv)
 
@@ -88,7 +89,7 @@ class WorkerTests(unittest.TestCase):
         self.assertTrue(any('D100' in r.get('log', '') for r in rows))
         params = dict(mode='game', team_a=['Y1'], team_b=['Y1'], seed=19, season=50, max_rounds=20)
         games = [params, {**params, 'stream_output': False}]
-        run = subprocess.run([sys.executable, str(self.root/'ui_task_worker.py'), '--server'], cwd=self.root,
+        run = subprocess.run([sys.executable, '-m', 'simulation.ui_task_worker', '--server'], cwd=self.root,
             input=''.join(json.dumps(game)+'\n' for game in games), capture_output=True, text=True, encoding='utf-8', timeout=60,
             env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
         self.assertEqual(run.returncode, 0, run.stderr)
@@ -122,7 +123,7 @@ class WorkerTests(unittest.TestCase):
         trainer.write_text(trainer.read_text(encoding='utf-8').replace('GENERATIONS = 50', 'GENERATIONS = 1')
                            .replace('BATTLES_PER_GEN = 100', 'BATTLES_PER_GEN = 2')
                            .replace('NUM_WORKERS = 12', 'NUM_WORKERS = 1'), encoding='utf-8')
-        before = (ROOT/'ai_weights.json').read_bytes()
+        before = (model_path(ROOT)).read_bytes()
         saved_weights = json.loads((self.root/'ai_weights.json').read_text(encoding='utf-8'))
         sentinel = '0__old_training_sentinel'
         saved_weights.setdefault('Q_solo', {})['Y13'] = {sentinel: 1.25}
@@ -170,7 +171,7 @@ class WorkerTests(unittest.TestCase):
                 self.assertIn('Y13', result[-1]['result']['preserved_characters'])
                 if 'Y2' in enabled:
                     self.assertNotIn(sentinel, weights['Q_solo'].get('Y2', {}))
-        self.assertEqual((ROOT/'ai_weights.json').read_bytes(), before)
+        self.assertEqual((model_path(ROOT)).read_bytes(), before)
 
     def test_targeted_training_real_worker_preserves_unselected_tables(self):
         trainer = self.root/'ai/legacy/ai_trainer.py'
@@ -180,7 +181,7 @@ class WorkerTests(unittest.TestCase):
         from catalog import characters_data
         enabled = [ch['serial'] for ch in characters_data.ALL_CHARACTERS]
         targets = enabled[:2]
-        original = (ROOT/'ai_weights.json').read_bytes()
+        original = (model_path(ROOT)).read_bytes()
         path = self.root/'ai_weights.json'
         before = json.loads(path.read_text(encoding='utf-8'))
         for kind in ('Q_solo', 'Q_team'):
@@ -201,7 +202,7 @@ class WorkerTests(unittest.TestCase):
         for name, table in before.get('Q_summon', {}).items():
             if name not in result['summons']:
                 self.assertEqual(saved['Q_summon'][name], table)
-        self.assertEqual((ROOT/'ai_weights.json').read_bytes(), original)
+        self.assertEqual((model_path(ROOT)).read_bytes(), original)
 
     def test_imported_trainer_reads_live_roster_and_freezes_each_run(self):
         from ai.legacy import ai_trainer
