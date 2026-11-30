@@ -1,5 +1,7 @@
 """Authenticated legacy transport and process-isolated synchronous simulations."""
 
+from infrastructure.project_paths import model_path
+
 import hmac
 import os
 from pathlib import Path
@@ -143,12 +145,14 @@ def run_simulation(data, queue, source_root):
         try:
             with tempfile.TemporaryDirectory(prefix='autocombat-sim-') as folder:
                 root = Path(folder)
-                for source in Path(source_root).glob('*.py'):
-                    if source.name != 'autocombat_backend.py':
-                        shutil.copy2(source, root / source.name)
-                weights = Path(source_root) / 'ai_weights.json'
+                from infrastructure.source_manifest import copy_backend_sources
+
+                copy_backend_sources(source_root, root)
+                weights = model_path(source_root)
                 if weights.exists():
-                    shutil.copy2(weights, root / weights.name)
+                    target = model_path(root)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(weights, target)
                 runtime = root / '.ui-runtime'
                 runtime.mkdir()
                 (runtime / 'settings.json').write_text(json.dumps(settings), encoding='utf-8')

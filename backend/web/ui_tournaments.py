@@ -1,3 +1,4 @@
+from infrastructure.project_paths import model_path
 from infrastructure.project_paths import SOURCE_ROOT
 from application.team_validation import valid_team
 """Persistent, independent per-format schedules with bounded advancement commands."""
@@ -425,7 +426,7 @@ class Tournaments:
                 for name in (('ui_task_worker.py', 'combat_settings.py', 'combat_defaults.py', 'tournament_playoffs.py') if worker_id == tid else ()):
                     _copy_worker_adapter(name, folder)
             err = (folder/('game-error-' + worker_id.replace(':', '-') + '.log')).open('w', encoding='utf-8')
-            proc = subprocess.Popen([sys.executable, '-u', str(folder/'ui_task_worker.py'), '--server'], cwd=folder,
+            proc = subprocess.Popen([sys.executable, '-u', '-m', 'simulation.ui_task_worker', '--server'], cwd=folder,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, encoding='utf-8', text=True,
                 env={**os.environ, 'PYTHONIOENCODING': 'utf-8', 'PYTHONHASHSEED': os.environ.get('PYTHONHASHSEED', '0')}, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             self.workers[worker_id] = proc, err
@@ -567,7 +568,7 @@ class Tournaments:
                 info = response.get_json()
             room = self.c['rooms'][info['code']]
             eng = self.c['engine_for'](room)
-            eng._ui_q_table = self.c['ns']['_load_q_table_pvp'](str(folder/'ai_weights.json'))
+            eng._ui_q_table = self.c['ns']['_load_q_table_pvp'](str(model_path(folder)))
             with self.c['room_random'](room):
                 self.c['invoke']('prepare_ready', room['battle_id'])
                 for uid in dict.fromkeys(eng._resolve_uid(e['userId']) for e in eng._get_initiative()):
@@ -625,9 +626,10 @@ class Tournaments:
 
 
 def _copy_worker_adapter(name, folder):
-    """Refresh the old entry and its relocated implementation together."""
+    """Refresh categorized worker code, including adapters for old snapshots."""
     root = SOURCE_ROOT
-    shutil.copyfile(root / name, folder / name)
+    if (root / name).is_file():
+        shutil.copyfile(root / name, folder / name)
     layout_file = root / 'module_layout.json'
     if layout_file.is_file():
         relative = json.loads(layout_file.read_text(encoding='utf-8')).get(name)

@@ -1,4 +1,5 @@
 """Shared, validated settings and context-local snapshots for concurrent battles."""
+from infrastructure.project_paths import runtime_file
 
 from infrastructure.project_paths import SOURCE_ROOT, PROJECT_ROOT
 from application.team_validation import validate_team
@@ -284,4 +285,7 @@ def season_statuses(serials, override=_UNSET, rng=None):
 
 
 def file_path(key):
-    return str(default_store().root / value(key))
+    chosen = value(key)
+    if chosen == DEFAULTS[key] and key in ('LOG_FILE', 'RESULT_FILE', 'BRACKET_FILE'):
+        return str(runtime_file(chosen, 'logs' if key == 'LOG_FILE' else 'results', default_store().root))
+    return str(default_store().root / chosen)

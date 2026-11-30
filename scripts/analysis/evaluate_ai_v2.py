@@ -170,7 +170,11 @@ def run_combat_block(task):
 
 
 def run_commander_seat(task, seat):
-    from autochess.autochess_ai import RANKED_AI_ARCHETYPES, build_legacy_ranked_ai_profile, build_ranked_ai_profile
+    from autochess.autochess_ai import (
+        RANKED_AI_ARCHETYPES,
+        build_legacy_ranked_ai_profile,
+        build_ranked_ai_profile,
+    )
     from autochess.autochess_match import AutoChessMatch
 
     (

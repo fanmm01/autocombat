@@ -1,3 +1,4 @@
+from infrastructure.project_paths import runtime_file, model_path
 import ai.adapters.battle_ai_runner as _moved_ai_runner
 from characters.character_rule_context import bind_rule as _bind_moved_function
 import application.battle_characters as _moved_application_battle_characters
@@ -48,7 +49,7 @@ AI_TURN_DELAY_MAX = 15
 #  Debug logging to file (with rotation: 10MB max, 3 backups)
 # ═══════════════════════════════════════════════════════════════
 import logging.handlers
-_DEBUG_LOG_PATH = os.path.join(str(SOURCE_ROOT), 'battle_debug.log')
+_DEBUG_LOG_PATH = str(runtime_file('battle_debug.log'))
 _DEBUG_LOCK = threading.Lock()
 
 _debug_file_logger = logging.getLogger('battle_debug')
@@ -1579,7 +1580,7 @@ def reload_char_data():
         importlib.reload(characters_data_pvp)
         # Unified data source; no module redirection.
         # 同步 battle_engine 假模块的 SUMMON_TEMPLATES 引用
-        _bem_mod = sys.modules.get('battle_engine')
+        _bem_mod = sys.modules.get('combat.battle_engine')
         if _bem_mod:
             _bem_mod._SUMMON_TEMPLATES = characters_data_pvp.SUMMON_TEMPLATES
         char_count = len(characters_data_pvp.ALL_CHARACTERS) if hasattr(characters_data_pvp, 'ALL_CHARACTERS') else 0
@@ -1719,8 +1720,8 @@ def _do_jour(job_id: str, enabled_modes: list, worker_limit=None):
         finally:
             ai_battle.battle_log = orig_battle_log
 
-        result_path = os.path.join(str(SOURCE_ROOT), 'result.txt')
-        bracket_path = os.path.join(str(SOURCE_ROOT), 'bracket_info.txt')
+        result_path = str(runtime_file('result.txt', 'results'))
+        bracket_path = str(runtime_file('bracket_info.txt', 'results'))
         results = {}
         if os.path.exists(result_path):
             with open(result_path, 'r', encoding='utf-8') as f:
@@ -1869,7 +1870,7 @@ if __name__ == '__main__':
         importlib.invalidate_caches()
         importlib.reload(characters_data_pvp)
         # Unified data source; no module redirection.
-        _bem_mod_init = sys.modules.get('battle_engine')
+        _bem_mod_init = sys.modules.get('combat.battle_engine')
         if _bem_mod_init:
             _bem_mod_init._SUMMON_TEMPLATES = characters_data_pvp.SUMMON_TEMPLATES
         char_count_init = len(characters_data_pvp.ALL_CHARACTERS) if hasattr(characters_data_pvp, 'ALL_CHARACTERS') else 0
@@ -1886,7 +1887,7 @@ if __name__ == '__main__':
                 importlib.invalidate_caches()
                 importlib.reload(characters_data_pvp)
                 # Unified data source; no module redirection.
-                _bem_mod = sys.modules.get('battle_engine')
+                _bem_mod = sys.modules.get('combat.battle_engine')
                 if _bem_mod:
                     _bem_mod._SUMMON_TEMPLATES = characters_data_pvp.SUMMON_TEMPLATES
                 char_count = len(characters_data_pvp.ALL_CHARACTERS) if hasattr(characters_data_pvp, 'ALL_CHARACTERS') else 0

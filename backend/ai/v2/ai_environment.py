@@ -5,7 +5,12 @@ import random
 
 from ai.ai_policy import BattleAction, battle_observation, step
 from ai.v2.ai_combat import choose_combat_action, combat_features, legal_actions
-from ai.v2.commander_planner import apply_commander_action, commander_observation, choose_commander_action, deploy_best_board
+from ai.v2.commander_planner import (
+    apply_commander_action,
+    commander_observation,
+    choose_commander_action,
+    deploy_best_board,
+)
 
 
 class CombatEnvironment:

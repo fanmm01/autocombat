@@ -33,6 +33,7 @@ Examples:
   python sim.py --mode prelim --format 1v1 -n 10         # 只跑1v1预赛
   python sim.py --mode prelim --format 1v1,3v3 -n 5      # 只跑1v1和3v3预赛
 """
+from infrastructure.project_paths import runtime_file
 
 from infrastructure.project_paths import SOURCE_ROOT, PROJECT_ROOT
 
@@ -43,8 +44,7 @@ from ai.legacy.ai_battle import BattleEngine, Tournament, AIController, set_term
 from catalog.characters_data import ALL_CHARACTERS, load_character_to_engine
 from config.combat_settings import value as setting, settings_scope, snapshot as settings_snapshot
 
-PRELIM_RESULT_FILE = os.path.join(str(SOURCE_ROOT),
-                                  'prelim_avg_stats_results.txt')
+PRELIM_RESULT_FILE = str(runtime_file('prelim_avg_stats_results.txt', 'results'))
 PRELIM_MODES = ('1v1', '2v2', '3v3')
 
 

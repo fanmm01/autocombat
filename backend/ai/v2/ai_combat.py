@@ -3,7 +3,14 @@
 import math
 import time
 
-from ai.ai_policy import BattleAction, Decision, battle_observation, fork_for_simulation, policy_seed, step
+from ai.ai_policy import (
+    BattleAction,
+    Decision,
+    battle_observation,
+    fork_for_simulation,
+    policy_seed,
+    step,
+)
 from ai.v2.ai_model import FEATURE_SIZE, load_model, predict
 
 

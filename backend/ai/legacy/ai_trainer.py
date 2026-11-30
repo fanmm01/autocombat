@@ -6,6 +6,7 @@ Q-Learning AI自训练系统 (ai_trainer.py)
 使用 characters_data 的数据集进行训练。
 输出 ai_weights.json 供 ai_battle.py 使用。
 """
+from infrastructure.project_paths import model_path
 
 from infrastructure.project_paths import SOURCE_ROOT, PROJECT_ROOT
 
@@ -1811,7 +1812,7 @@ class QTrainer:
         log(f'Training characters: {targets}')
         log(f'Participant pool: {singles}')
         log(f'Training summons: {self.training_summons}')
-        weight_path = os.path.join(str(SOURCE_ROOT), OUTPUT_FILE)
+        weight_path = str(model_path(SOURCE_ROOT, OUTPUT_FILE))
         previous = {}
         if os.path.exists(weight_path):
             with open(weight_path, encoding='utf-8') as saved:
@@ -1938,6 +1939,7 @@ class QTrainer:
         q_team = serialize_q(self.Q_team, targets)
         q_summon = serialize_q(self.Q_summon, self.training_summons)
         tables = merge_untrained_tables(previous, {'Q_solo': q_solo, 'Q_team': q_team, 'Q_summon': q_summon}, targets, self.training_summons)
+        os.makedirs(os.path.dirname(weight_path), exist_ok=True)
         pending_path = weight_path + '.tmp'
         with open(pending_path, 'w', encoding='utf-8') as f:
             json.dump({**tables,
@@ -1958,7 +1960,7 @@ def load_q_table(path=None):
     Backward-compat with old single-Q format.
     """
     if path is None:
-        path = os.path.join(str(SOURCE_ROOT), OUTPUT_FILE)
+        path = str(model_path(SOURCE_ROOT, OUTPUT_FILE))
     if not os.path.exists(path): return None
     with open(path, 'r', encoding='utf-8') as f:
         data = json.load(f)

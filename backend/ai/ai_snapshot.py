@@ -1,5 +1,7 @@
 """Re-execute offline AI jobs against immutable source/weights/settings copies."""
 
+from infrastructure.project_paths import model_path
+
 from infrastructure.project_paths import SOURCE_ROOT, PROJECT_ROOT
 
 import json
@@ -60,9 +62,11 @@ def _create_snapshot(root, snapshot, runtime):
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, destination)
     for name in ('ai_weights.json', 'ai_weights_autochess.json'):
-        source = root / 'backend' / name
+        source = model_path(root / 'backend', name)
         if source.exists():
-            shutil.copy2(source, snapshot / 'backend' / name)
+            destination = model_path(snapshot / 'backend', name)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
     for source in (root / 'scripts').rglob('*.py'):
         if '__pycache__' in source.parts:
             continue

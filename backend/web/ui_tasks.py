@@ -1,3 +1,4 @@
+from infrastructure.project_paths import model_path
 from catalog.character_source import read_character_source
 from application.team_validation import valid_team
 """Isolated background tasks with pinned source/weights and private exports."""
@@ -220,7 +221,7 @@ class Tasks:
                 job['status'] = 'running'
                 self.store.put('task', job)
             with error_path.open('w', encoding='utf-8') as err:
-                proc = subprocess.Popen([sys.executable, '-u', str(folder/'ui_task_worker.py')], stdin=subprocess.PIPE,
+                proc = subprocess.Popen([sys.executable, '-u', '-m', 'simulation.ui_task_worker'], stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=err, text=True, encoding='utf-8', cwd=folder,
                     start_new_session=os.name != 'nt', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0),
                     env={'PYTHONHASHSEED': '0', **os.environ, 'PYTHONIOENCODING': 'utf-8'})
@@ -309,11 +310,11 @@ class Tasks:
                     pass
 
     def install_weights(self, folder, job):
-        weights = (folder/'ai_weights.json').read_bytes()
+        weights = model_path(folder).read_bytes()
         json.loads(weights)
         with self.management.lock, self.c['guard'], self.c['ns']['_lock']:
             self.management.make_backup('before training weights')
-            atomic_write(self.management.root/'ai_weights.json', weights)
+            atomic_write(model_path(self.management.root), weights)
             if job['params'].get('target_serials') is None and job['data_version'] == digest(read_character_source(self.management.root)):
                 self.management.runtime.joinpath('needs-training').unlink(missing_ok=True)
             # Engines already hold their pinned Q-table; new rooms reload it.

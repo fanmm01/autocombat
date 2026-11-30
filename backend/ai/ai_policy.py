@@ -4,6 +4,8 @@ This module deliberately has no engine imports: the same contracts are used by
 the server, simulation, search and offline learners (and the merged backend).
 """
 
+from infrastructure.project_paths import model_path
+
 from infrastructure.project_paths import SOURCE_ROOT, PROJECT_ROOT
 
 import copy
@@ -28,9 +30,9 @@ def engine_fingerprint():
     from infrastructure.source_manifest import backend_sources
 
     paths = backend_sources(root) + [
-        root / name
+        model_path(root, name)
         for name in ('ai_weights.json', 'ai_weights_autochess.json')
-        if (root / name).exists()
+        if model_path(root, name).exists()
     ]
     signature = tuple(
         (str(p), p.stat().st_mtime_ns, p.stat().st_size)
@@ -402,7 +404,11 @@ def step(engine, uid, action):
 
 def action_from_key(engine, uid, key):
     """Resolve a legacy Q action once, preserving its selected target."""
-    from ai.legacy.ai_trainer import parse_action, select_target_by_strategy, select_teammate_by_strategy
+    from ai.legacy.ai_trainer import (
+        parse_action,
+        select_target_by_strategy,
+        select_teammate_by_strategy,
+    )
 
     base, strategy = parse_action(key)
     target = None

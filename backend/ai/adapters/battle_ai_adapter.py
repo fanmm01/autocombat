@@ -1,3 +1,4 @@
+from infrastructure.project_paths import model_path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -13,7 +14,7 @@ def _load_q_table_pvp(path=None):
     if path is None and _Q_TABLE_PVP_CACHE is not None:
         return _Q_TABLE_PVP_CACHE
     try:
-        weight_path = path or os.path.join(str(SOURCE_ROOT), 'ai_weights.json')
+        weight_path = path or str(model_path(SOURCE_ROOT))
         if not os.path.exists(weight_path):
             _Q_TABLE_PVP_CACHE = None  # cache the negative result too
             return None

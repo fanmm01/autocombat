@@ -81,7 +81,7 @@ class BackendContractTests(unittest.TestCase):
         original = builtins.__import__
 
         def without_adapter(name, *args, **kwargs):
-            if name == 'ai_trainer_pvp':
+            if name == 'ai.adapters.ai_trainer_pvp':
                 raise ModuleNotFoundError(name)
             return original(name, *args, **kwargs)
 

@@ -1,3 +1,4 @@
+from infrastructure.project_paths import runtime_file, model_path
 from characters.events import character_method as _character_method
 from characters.registry import emit as _emit_character_event, query as _query_character_event
 #!/usr/bin/env python3
@@ -40,7 +41,7 @@ from combat.arena_presets import build_arena_map, row_band
 # ═══════════════════════════════════════════════════════════════
 #  Debug logging to file (shared with battle_http_server.py)
 # ═══════════════════════════════════════════════════════════════
-_ENGINE_DEBUG_LOG_PATH = os.path.join(str(SOURCE_ROOT), 'battle_debug.log')
+_ENGINE_DEBUG_LOG_PATH = str(runtime_file('battle_debug.log'))
 _ENGINE_DEBUG_LOCK = _threading.Lock()
 
 _ENGINE_DEBUG_ENABLED = os.environ.get('BATTLE_DEBUG_LOG', '') == '1'
@@ -654,7 +655,7 @@ def _ensure_weight_cache():
     _weight_loaded = True
     import os, json
     weight_paths = [
-        os.path.join(str(SOURCE_ROOT), 'ai_weights.json'),
+        str(model_path(SOURCE_ROOT)),
     ]
     for wp in weight_paths:
         try:

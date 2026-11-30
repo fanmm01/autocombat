@@ -26,6 +26,13 @@ INTERNAL_MODULES = {
     'ai_trainer', 'ai_trainer_pvp', 'ai_tactics', 'ai_battle', 'team_tables',
 }
 
+with open(os.path.join(BASE, 'module_layout.json'), encoding='utf-8') as _layout_file:
+    INTERNAL_MODULES.update(
+        path[:-3].replace('/', '.') for name, path in json.load(_layout_file).items()
+        if name[:-3] in INTERNAL_MODULES
+    )
+
+
 def is_internal_import(line):
     if line[0:1] in (' ', '\t'):
         return False

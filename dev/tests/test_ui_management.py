@@ -28,7 +28,7 @@ class ManagementTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         for name in ('characters_data.py', 'team_tables.py'):
-            (self.root/name).write_bytes(read_character_source(ROOT)) if name == 'characters_data.py' else shutil.copy2(ROOT/name, self.root/name)
+            (self.root/name).write_bytes(read_character_source(ROOT)) if name == 'characters_data.py' else shutil.copy2(ROOT/'config'/name, self.root/name)
         # Exercise the original enable/disable scenarios independently of the
         # user's current browser-edited roster (which may already enable Y13).
         data_path = self.root/'characters_data.py'

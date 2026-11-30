@@ -9,7 +9,18 @@ from functools import lru_cache
 
 from ai.ai_policy import AI_VERSION, TIER_STRENGTH, policy_seed, calibrated_strength
 from ai.v2.ai_model import FEATURE_SIZE, load_model, predict
-from autochess.autochess_catalog import CHAR_DATA_BY_SERIAL, UNIT_CATALOG, STAR_SCALING, POOL_COUNTS, POOL_COUNTS_8P, compute_active_synergies, HALF_HS_FIVE_COST_SERIALS, _effective_star_override, get_level_table, get_unit_cost
+from autochess.autochess_catalog import (
+    CHAR_DATA_BY_SERIAL,
+    UNIT_CATALOG,
+    STAR_SCALING,
+    POOL_COUNTS,
+    POOL_COUNTS_8P,
+    compute_active_synergies,
+    HALF_HS_FIVE_COST_SERIALS,
+    _effective_star_override,
+    get_level_table,
+    get_unit_cost,
+)
 
 MAX_PREP_ACTIONS = 64
 

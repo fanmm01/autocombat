@@ -1,4 +1,5 @@
 from catalog.character_source import character_source_path, read_character_source, write_character_source
+from infrastructure.project_paths import model_path
 from infrastructure.project_paths import SOURCE_ROOT
 """Account-gated data editor, atomic source updates, recoverable backups, task snapshots, and admin/player management."""
 import ast
@@ -24,6 +25,19 @@ from infrastructure.project_paths import runtime_dir
 
 ROOT = SOURCE_ROOT
 FILES = ('characters_data.py', 'characters_data_pvp.py', 'team_tables.py', 'ai_weights.json', 'ai_weights_pvp.json')
+
+
+def managed_file(root, name):
+    root = Path(root)
+    if name == 'characters_data.py':
+        return character_source_path(root)
+    if name in ('ai_weights.json', 'ai_weights_pvp.json'):
+        return model_path(root, name)
+    legacy = root / name
+    if legacy.exists():
+        return legacy
+    package = 'catalog' if name == 'characters_data_pvp.py' else 'config'
+    return root / package / name
 
 
 def atomic_write(path, data):
@@ -343,7 +357,7 @@ class Management:
         hashes = {}
         with zipfile.ZipFile(folder / (bid + '.zip'), 'w', zipfile.ZIP_DEFLATED) as z:
             for name in FILES:
-                path = self.root / name
+                path = managed_file(self.root, name)
                 if path.exists():
                     raw = read_character_source(self.root) if name == 'characters_data.py' else path.read_bytes()
                     hashes[name] = digest(raw)
@@ -435,7 +449,7 @@ class Management:
                         compile(value, name, 'exec')
                 before = self.make_backup('before restore')
                 for name, value in payload.items():
-                    write_character_source(self.root, value) if name == 'characters_data.py' else atomic_write(self.root / name, value)
+                    write_character_source(self.root, value) if name == 'characters_data.py' else atomic_write(managed_file(self.root, name), value)
                 if restored_settings is not None:
                     self.settings.store.write(restored_settings)
             self.reload()
@@ -580,8 +594,11 @@ class Management:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source, target)
         for name in ('ai_weights.json',):
-            if (self.root / name).exists():
-                shutil.copy2(self.root / name, dest / name)
+            source = model_path(self.root, name)
+            if source.exists():
+                target = model_path(dest, name)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
         if hasattr(self, 'settings'):
             from config.combat_settings import snapshot
             atomic_write(dest / 'settings-snapshot.json', json.dumps(snapshot(), ensure_ascii=False).encode('utf-8'))

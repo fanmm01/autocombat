@@ -18,7 +18,13 @@ from autochess.autochess_catalog import CHAR_DATA_BY_SERIAL
 from autochess.autochess_match import AutoChessMatch
 from combat.battle_engine import FullBattleEngine
 from catalog.characters_data import load_character_to_engine
-from ai.v2.commander_planner import commander_observation, choose_commander_action, preview_action, sample_shop, select_board
+from ai.v2.commander_planner import (
+    commander_observation,
+    choose_commander_action,
+    preview_action,
+    sample_shop,
+    select_board,
+)
 
 
 def engine():
