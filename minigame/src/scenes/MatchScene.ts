@@ -1,3 +1,8 @@
+import { CombatPlayback, IMPACT, clamp01, easeOut } from '@shared/autochess/playback/CombatPlayback';
+import { unitPoses, type Point } from '@shared/autochess/playback/visuals';
+import type { AutoChessUiEvent, AutoChessUiSource } from '@shared/autochess/types';
+import type { Sound } from '@shared/autochess/playback/feedback';
+import { UiMotion } from '../rendering/uiMotion';
 import {
   AUTOCHESS_ROLE_LABELS,
   getAutoChessMatch,
@@ -63,7 +68,7 @@ const STANCE_ORDER: Array<'aggressive' | 'balanced' | 'defensive'> = [
 
 export class MatchScene {
   private readonly host: MatchHost;
-  private match: AutoChessMatchState | null = null;
+  private authoritativeMatch: AutoChessMatchState | null = null;
   private room: AutoChessRoomState | null = null;
   private spectateCid: string | null = null;
   private roomVersion = -1;
@@ -78,7 +83,27 @@ export class MatchScene {
   private busy = false;
   private selectedUnitId: string | null = null;
   private hideRoundResult = false;
-  private lastFrameSeq = 0;
+  private readonly playback = new CombatPlayback();
+  private readonly uiMotion = new UiMotion();
+  private foreground = true;
+  private baselineNext = false;
+  private impacted = false;
+  private retryAfter = 0;
+  private phaseAt = 0;
+  private resultSounded = false;
+  private lastUpdate = 0;
+  private perfWindowAt = 0;
+  private perfFrames = 0;
+  private autoQuality: 'standard' | 'smooth' | 'minimal' = 'standard';
+  private boardGeometry: { gx: number; gy: number; cell: number; cols: number; rows: number } | null = null;
+  private readonly benchRects = new Map<number, { x: number; y: number; w: number; h: number }>();
+  private readonly shopPoints = new Map<number, Point>();
+  private drag: { id: string; x: number; y: number; phase: 'dragging' | 'submitting' | 'returning'; started: number; from: Point } | null = null;
+  private boardCache: { key: string; canvas: WxCanvas } | null = null;
+  private economyNotice = '';
+  private economyAt = 0;
+  private shopAt = 0;
+  private synergyAt = 0;
   private frameView = '';
   private readonly vfx = new VfxEngine();
   private readonly wikiModal = new WikiModal();
@@ -88,7 +113,7 @@ export class MatchScene {
   }
 
   onEnter(match: AutoChessMatchState, room?: AutoChessRoomState): void {
-    this.match = match;
+    this.authoritativeMatch = match;
     this.room = room || null;
     this.spectateCid = null;
     this.pendingSpectate = false;
@@ -99,7 +124,12 @@ export class MatchScene {
     this.selectedUnitId = null;
     this.hideRoundResult = false;
     const frames = match.combat_frames || [];
-    this.lastFrameSeq = frames[frames.length - 1]?.seq ?? frames.length;
+    this.playback.reset(`${match.id}:${match.round_num}:${match.watching_cid ?? match.player.id}`,
+      match.live_snapshot ?? frames[frames.length - 1]?.snapshot ?? null, frames[frames.length - 1]?.seq ?? -1);
+    this.playback.setSpeed(this.combatSpeed);
+    this.foreground = true; this.baselineNext = false; this.lastUpdate = 0;
+    this.phaseAt = Date.now(); this.resultSounded = true; this.autoQuality = 'standard'; this.perfWindowAt = 0; this.perfFrames = 0;
+    this.drag = null; this.uiMotion.clear();
     this.frameView = `${match.id}:${match.round_num}:${match.watching_cid ?? match.player.id}`;
     this.roundResultFallbackDeadline = match.phase === 'round_result' ? Date.now() / 1000 + 15 : 0;
     this.vfx.clear();
@@ -120,7 +150,9 @@ export class MatchScene {
   onLeave(): void {
     this.viewSession += 1;
     this.pendingSpectate = false;
-    this.match = null;
+    this.authoritativeMatch = null;
+    this.playback.dispose(); this.uiMotion.clear(); this.drag = null; this.boardCache = null;
+    this.host.stage.cancelTouch(); this.host.stage.feedback.mixer.stop();
     this.room = null;
     this.stopTimers();
     this.vfx.clear();
@@ -128,22 +160,46 @@ export class MatchScene {
   }
 
   setForeground(active: boolean): void {
+    this.foreground = active; this.lastUpdate = 0; this.baselineNext = true;
+    this.vfx.clear(); this.uiMotion.clear(); this.drag = null; this.host.stage.cancelTouch();
+    this.playback.skipToLatest(this.authoritativeMatch?.live_snapshot ?? this.playback.snapshot);
     this.roomPoller?.setForeground(active);
-    if (active && this.match && !this.room) {
-      if (this.match.phase === 'prep') {
-        this.schedulePrepAutoStart();
-      } else if (this.match.phase === 'combat') {
-        this.scheduleCombatStep();
-      } else if (this.match.phase === 'round_result') {
-        this.scheduleRoundResultAutoNext();
-      }
-    } else if (!active) {
-      this.clearPrepTimer();
-      this.clearRoundResultTimer();
-      if (this.combatTimer !== null) {
-        clearTimeout(this.combatTimer);
-        this.combatTimer = null;
-      }
+    this.clearPrepTimer(); this.clearRoundResultTimer();
+    if (this.combatTimer !== null) { clearTimeout(this.combatTimer); this.combatTimer = null; }
+    if (!active) { this.viewSession++; this.busy = false; return; }
+    if (this.room) { this.roomVersion = -1; }
+    else if (this.authoritativeMatch) { this.pendingSpectate = true; void this.refreshSpectate(); }
+  }
+
+  private get quality(): 'standard' | 'smooth' | 'minimal' {
+    const requested = this.host.stage.feedback.settings.quality;
+    const order = ['standard', 'smooth', 'minimal'] as const;
+    return order[Math.max(order.indexOf(requested), order.indexOf(this.autoQuality))];
+  }
+
+  private update(now: number): void {
+    if (!this.foreground) return;
+    const dt = this.lastUpdate ? now - this.lastUpdate : 16; this.lastUpdate = now;
+    if (!this.perfWindowAt || dt >= 1000) { this.perfWindowAt = now; this.perfFrames = 0; }
+    this.perfFrames++;
+    if (now - this.perfWindowAt >= 3000) {
+      if (this.perfFrames * 1000 / (now - this.perfWindowAt) < 35) this.autoQuality = this.quality === 'standard' ? 'smooth' : 'minimal';
+      this.perfWindowAt = now; this.perfFrames = 0;
+    }
+    this.playback.setSpeed(this.combatSpeed);
+    for (const frame of this.playback.update(now)) { this.vfx.trigger(frame.vfx_events); this.impacted = false; }
+    if (!this.impacted && this.playback.frame && this.playback.progress >= IMPACT) {
+      this.impacted = true;
+      const events = this.playback.frame.vfx_events ?? [];
+      if (events.some(e => e.type === 'action')) this.host.stage.feedback.play(events.some(e => e.vfx_kind === 'summon') ? 'summon' : 'cast');
+      if (events.some(e => e.popups?.some(p => p.kind === 'dmg'))) this.host.stage.feedback.play('hit');
+    }
+    if (this.drag?.phase === 'returning' && now - this.drag.started >= 180) this.drag = null;
+    const m = this.authoritativeMatch;
+    if (m?.phase === 'combat') this.scheduleCombatStep();
+    if (m && ['round_result', 'finished'].includes(m.phase) && !this.playback.settling && !this.resultSounded) {
+      this.resultSounded = true;
+      this.host.stage.feedback.play((m.phase === 'finished' ? m.winner_id === m.player.id : m.last_round_report?.won) ? 'win' : 'lose', true);
     }
   }
 
@@ -186,22 +242,22 @@ export class MatchScene {
 
   private scheduleRoundResultAutoNext(minDelayMs = 250): void {
     this.clearRoundResultTimer();
-    if (this.room || !this.match || this.match.phase !== 'round_result') return;
+    if (this.room || !this.authoritativeMatch || this.authoritativeMatch.phase !== 'round_result') return;
     if (
-      !(typeof this.match.round_result_deadline === 'number' && Number.isFinite(this.match.round_result_deadline) && this.match.round_result_deadline > 0) &&
+      !(typeof this.authoritativeMatch.round_result_deadline === 'number' && Number.isFinite(this.authoritativeMatch.round_result_deadline) && this.authoritativeMatch.round_result_deadline > 0) &&
       this.roundResultFallbackDeadline <= 0
     ) {
       this.roundResultFallbackDeadline = Date.now() / 1000 + 15;
     }
     const deadline =
-      typeof this.match.round_result_deadline === 'number' && Number.isFinite(this.match.round_result_deadline) && this.match.round_result_deadline > 0
-        ? this.match.round_result_deadline
+      typeof this.authoritativeMatch.round_result_deadline === 'number' && Number.isFinite(this.authoritativeMatch.round_result_deadline) && this.authoritativeMatch.round_result_deadline > 0
+        ? this.authoritativeMatch.round_result_deadline
         : this.roundResultFallbackDeadline;
 
     const delay = Math.max(minDelayMs, deadline * 1000 - Date.now() + 250);
     this.roundResultTimer = setTimeout(() => {
       this.roundResultTimer = null;
-      const cur = this.match;
+      const cur = this.authoritativeMatch;
       if (!cur || cur.phase !== 'round_result' || this.room) return;
       if (this.busy) {
         this.scheduleRoundResultAutoNext(300);
@@ -229,14 +285,14 @@ export class MatchScene {
 
   private schedulePrepAutoStart(minDelayMs = 250): void {
     this.clearPrepTimer();
-    if (this.room || !this.match || this.match.phase !== 'prep') return;
-    const deadline = this.match.prep_deadline;
+    if (this.room || !this.authoritativeMatch || this.authoritativeMatch.phase !== 'prep') return;
+    const deadline = this.authoritativeMatch.prep_deadline;
     if (typeof deadline !== 'number' || !Number.isFinite(deadline) || deadline <= 0) return;
 
     const delay = Math.max(minDelayMs, deadline * 1000 - Date.now() + 250);
     this.prepTimer = setTimeout(() => {
       this.prepTimer = null;
-      const cur = this.match;
+      const cur = this.authoritativeMatch;
       if (!cur || cur.phase !== 'prep' || this.room) return;
       if (this.busy) {
         this.schedulePrepAutoStart(300);
@@ -295,20 +351,36 @@ export class MatchScene {
         next.watching_cid === next.player.id && this.spectateCid) {
       this.spectateCid = null;
     }
-    const prevPhase = this.match?.phase;
-    this.match = next;
+    const prev = this.authoritativeMatch;
+    const prevPhase = prev?.phase;
+    this.authoritativeMatch = next;
+    const now = Date.now();
+    if (prevPhase !== next.phase) {
+      this.phaseAt = now; this.resultSounded = false; this.drag = null;
+      this.host.stage.cancelTouch(); this.uiMotion.clear();
+    }
+    if (prev && prev.round_num === next.round_num) {
+      const delta = next.player.gold - prev.player.gold;
+      if (delta || next.player.level !== prev.player.level) {
+        this.economyNotice = `${delta ? `${delta > 0 ? '+' : ''}${delta}G` : ''}${next.player.level > prev.player.level ? ' 人口 +1' : ''}`;
+        this.economyAt = now;
+      }
+      if (JSON.stringify(next.player.synergies) !== JSON.stringify(prev.player.synergies) && next.player.synergies.some(s => !prev.player.synergies.some(p => p.id === s.id && (p.active_tier?.count ?? 0) >= (s.active_tier?.count ?? 0)))) this.synergyAt = now;
 
+    }
     const frames = next.combat_frames || [];
     const latest = frames[frames.length - 1];
-    const frameSeq = latest?.seq ?? frames.length;
+    const snapshot = next.live_snapshot ?? latest?.snapshot ?? null;
     const view = `${next.id}:${next.round_num}:${next.watching_cid ?? next.player.id}`;
-    if (view !== this.frameView) {
-      this.vfx.clear();
-    } else if (latest && frameSeq > this.lastFrameSeq) {
-      this.vfx.trigger(latest.vfx_events);
+    if (view !== this.frameView || this.baselineNext || next.phase === 'prep' || next.player.skip_combat) {
+      this.playback.reset(view, snapshot, latest?.seq ?? -1); this.vfx.clear();
+      this.baselineNext = false;
+    } else {
+      if (!this.playback.snapshot && frames[0]) this.playback.reset(view, frames[0].snapshot, frames[0].seq ?? -1);
+      if (!this.playback.enqueue(frames, snapshot, !!this.room)) this.vfx.clear();
     }
-    this.lastFrameSeq = frameSeq;
     this.frameView = view;
+    if (next.phase === 'round_result' || next.phase === 'finished') this.playback.finish();
 
     if (prevPhase !== 'round_result' && next.phase === 'round_result') {
       this.hideRoundResult = false;
@@ -339,24 +411,22 @@ export class MatchScene {
   }
 
   private scheduleCombatStep(): void {
-    if (this.room || !this.match || this.match.phase !== 'combat') return;
-    if (this.combatTimer !== null) return;
+    if (!this.foreground || this.room || !this.authoritativeMatch || this.authoritativeMatch.phase !== 'combat' ||
+      this.busy || this.pendingSpectate || this.combatTimer !== null || this.playback.pending > 2 || Date.now() < this.retryAfter) return;
     this.combatTimer = setTimeout(() => {
       this.combatTimer = null;
-      if (!this.match || this.match.phase !== 'combat' || this.room) return;
-      if (this.busy) {
-        this.scheduleCombatStep();
-        return;
-      }
-      void this.dispatchAction('step_combat', { steps: this.combatSpeed }, true);
-    }, 520) as unknown as number;
+      if (!this.foreground || this.busy || this.room || this.authoritativeMatch?.phase !== 'combat' || this.playback.pending > 2) return;
+      void this.dispatchAction('step_combat', { steps: 4 }, true);
+    }, 0) as unknown as number;
   }
 
   private selectSpectate(cid: string): void {
-    if (!this.match) return;
-    const target = cid === this.match.player.id ? null : cid;
+    if (!this.authoritativeMatch) return;
+    const target = cid === this.authoritativeMatch.player.id ? null : cid;
     if (target === this.spectateCid) return;
     this.spectateCid = target;
+    this.baselineNext = true; this.playback.dispose(); this.vfx.clear(); this.uiMotion.clear();
+    this.drag = null; this.host.stage.cancelTouch();
     this.selectedUnitId = null;
     if (this.room) {
       this.roomVersion = -1;
@@ -368,13 +438,13 @@ export class MatchScene {
   }
 
   private async refreshSpectate(): Promise<void> {
-    if (!this.match || this.room || this.busy || !this.pendingSpectate) return;
+    if (!this.authoritativeMatch || this.room || this.busy || !this.pendingSpectate) return;
     const session = this.viewSession;
     const target = this.spectateCid;
     this.pendingSpectate = false;
     this.busy = true;
     try {
-      const next = await getAutoChessMatch(this.match.id, undefined, target);
+      const next = await getAutoChessMatch(this.authoritativeMatch.id, undefined, target);
       if (session === this.viewSession && target === this.spectateCid) {
         this.pendingSpectate = false;
         this.applyMatchUpdate(next);
@@ -382,8 +452,8 @@ export class MatchScene {
     } catch (err) {
       if (session === this.viewSession && target === this.spectateCid) {
         this.pendingSpectate = false;
-        const watching = this.match?.watching_cid;
-        this.spectateCid = watching && watching !== this.match?.player.id ? watching : null;
+        const watching = this.authoritativeMatch?.watching_cid;
+        this.spectateCid = watching && watching !== this.authoritativeMatch?.player.id ? watching : null;
         this.host.stage.showToast(err instanceof Error ? err.message : String(err));
       }
     } finally {
@@ -399,22 +469,26 @@ export class MatchScene {
     payload: Record<string, unknown> = {},
     silentSuccess = false,
   ): Promise<void> {
-    if (!this.match || this.busy) return;
+    if (!this.authoritativeMatch || this.busy) return;
     this.busy = true;
     const session = this.viewSession;
     const target = this.spectateCid;
+    if (action === 'skip_combat' || action === 'resolve_combat') {
+      this.playback.skipToLatest(this.authoritativeMatch.live_snapshot ?? this.playback.snapshot); this.vfx.clear(); this.baselineNext = true;
+    }
     let shouldBackoff = false;
     try {
       if (this.room) {
         const res = await sendRoomAction(this.room.code, action, payload, target);
         if (session !== this.viewSession) return;
         if (target === this.spectateCid) this.applyRoomUpdate(res.room);
+        if (res.ok && target === this.spectateCid) this.actionFeedback(action, res.ui_events ?? []);
         if (!res.ok) shouldBackoff = true;
         if (!res.ok || !silentSuccess) {
           if (res.message) this.host.stage.showToast(res.message);
         }
       } else {
-        const res = await sendAutoChessAction(this.match.id, action, payload, undefined, target);
+        const res = await sendAutoChessAction(this.authoritativeMatch.id, action, payload, undefined, target);
         if (session !== this.viewSession) return;
         if (res.account) {
           this.host.setAccount(res.account);
@@ -423,6 +497,7 @@ export class MatchScene {
           res.match.ranked_settlement = res.ranked_settlement;
         }
         this.applyMatchUpdate(res.match);
+        if (res.ok && target === this.spectateCid) this.actionFeedback(action, res.ui_events ?? []);
         if (!res.ok) shouldBackoff = true;
         if (!res.ok || !silentSuccess) {
           if (res.message) this.host.stage.showToast(res.message);
@@ -431,6 +506,13 @@ export class MatchScene {
     } catch (err) {
       if (session !== this.viewSession) return;
       shouldBackoff = true;
+      // A timed-out action may have committed. Read state; never resend an economic action.
+      if (!this.room && action !== 'step_combat') {
+        try {
+          const fresh = await getAutoChessMatch(this.authoritativeMatch!.id, undefined, target);
+          if (session === this.viewSession && target === this.spectateCid) { this.baselineNext = true; this.applyMatchUpdate(fresh); }
+        } catch { /* The next user action can retry the read. */ }
+      } else if (this.room) { this.roomVersion = -1; }
       if (this.room && err instanceof ApiError && err.status === 404) {
         this.stopTimers();
       }
@@ -438,11 +520,13 @@ export class MatchScene {
     } finally {
       if (session === this.viewSession) {
         this.busy = false;
-        if (!this.room && this.match?.phase === 'combat') {
+        if (shouldBackoff) this.retryAfter = Date.now() + 1500;
+        if (this.drag?.phase === 'submitting') { this.drag.phase = 'returning'; this.drag.started = Date.now(); }
+        if (!this.room && this.authoritativeMatch?.phase === 'combat') {
           this.scheduleCombatStep();
-        } else if (!this.room && this.match?.phase === 'prep') {
+        } else if (!this.room && this.authoritativeMatch?.phase === 'prep') {
           this.schedulePrepAutoStart(shouldBackoff ? 2500 : 250);
-        } else if (!this.room && this.match?.phase === 'round_result') {
+        } else if (!this.room && this.authoritativeMatch?.phase === 'round_result') {
           this.scheduleRoundResultAutoNext(shouldBackoff ? 2500 : 250);
         }
         if (this.pendingSpectate) void this.refreshSpectate();
@@ -450,13 +534,95 @@ export class MatchScene {
     }
   }
 
+  private locate(source: AutoChessUiSource): Point | null {
+    if (source.location === 'bench') {
+      const r = this.benchRects.get(source.bench_idx ?? -1); return r ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : null;
+    }
+    const g = this.boardGeometry; if (!g || !source.coord) return null;
+    const [c, r] = parseCoord(source.coord); return { x: g.gx + (c + 0.5) * g.cell, y: g.gy + (r + 0.5) * g.cell };
+  }
+  private actionFeedback(action: string, events: AutoChessUiEvent[]): void {
+    const sounds: Record<string, Sound> = { buy: 'purchase', reroll: 'reroll', sell: 'sell', deploy: 'drop', swap: 'drop', recall: 'drop', move_bench: 'drop', pick_augment: 'augment' };
+    if (sounds[action]) this.host.stage.feedback.play(sounds[action], action === 'pick_augment');
+    if (action === 'reroll') this.shopAt = Date.now();
+    if (this.quality === 'minimal' && events.some(e => e.type === 'merge')) this.host.stage.feedback.play('merge', true);
+    if (this.quality !== 'minimal') this.uiMotion.start(events, s => this.locate(s), i => this.shopPoints.get(i) ?? null, Date.now());
+    if (this.drag?.phase === 'submitting') { this.drag.phase = 'returning'; this.drag.started = Date.now(); }
+  }
+  private dragHandlers(unit: AutoChessOwnedUnit): Pick<import('../rendering/ui').HitRegion, 'onDragStart' | 'onDragMove' | 'onDrop' | 'onDragCancel'> {
+    return {
+      onDragStart: (x, y) => {
+        const m = this.authoritativeMatch;
+        if (this.busy || !m || m.phase !== 'prep' || m.lineup || m.player.pending_augments.length || this.isPlayerEliminated(m)) return;
+        this.uiMotion.clear(); this.selectedUnitId = null;
+        this.drag = { id: unit.id, x, y, phase: 'dragging', started: Date.now(), from: this.locate(unit) ?? { x, y } };
+      },
+      onDragMove: (x, y) => { if (this.drag?.phase === 'dragging') { this.drag.x = x; this.drag.y = y; } },
+      onDrop: (x, y) => this.dropUnit(x, y),
+      onDragCancel: () => { this.drag = null; },
+    };
+  }
+  private dropUnit(x: number, y: number): void {
+    const drag = this.drag, m = this.authoritativeMatch;
+    if (!drag || drag.phase !== 'dragging') return;
+    const unit = m && this.allOwnedUnits(m).find(u => u.id === drag.id);
+    let action = '', payload: Record<string, unknown> = {};
+    if (unit && m?.phase === 'prep' && !m.lineup && !this.busy && !m.player.pending_augments.length && !this.isPlayerEliminated(m)) {
+      if (y >= 606 && y <= 710 && x >= 250 && x <= 1230) { action = 'sell'; payload = { unit_id: unit.id }; }
+      else {
+        const g = this.boardGeometry;
+        const c = g ? Math.floor((x - g.gx) / g.cell) : -1, r = g ? Math.floor((y - g.gy) / g.cell) : -1;
+        if (g && c >= 0 && r >= 0 && c < g.cols && r < g.rows) {
+          const coord = formatCoord(c, r), occupant = m.player.board.find(u => u.coord === coord);
+          if (m.map.deploy_cols.Y.includes(c) && m.map.terrain[coord] !== 'wall' &&
+            (unit.location === 'board' || occupant || m.player.board.length < m.player.max_pop)) {
+            action = occupant ? 'swap' : 'deploy'; payload = occupant ? { unit_a: unit.id, unit_b: occupant.id } : { unit_id: unit.id, coord };
+          }
+        } else for (const [idx, rect] of this.benchRects) {
+          if (x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) continue;
+          const occupant = m.player.bench.find(u => u.bench_idx === idx);
+          if (occupant) { action = 'swap'; payload = { unit_a: unit.id, unit_b: occupant.id }; }
+          else if (m.motion_protocol === 1) {
+            action = unit.location === 'board' ? 'recall' : 'move_bench'; payload = { unit_id: unit.id, bench_idx: idx };
+          } else if (unit.location === 'board') {
+            action = 'recall'; payload = { unit_id: unit.id };
+            this.host.stage.showToast('当前服务器将撤回到第一个空槽');
+          } else this.host.stage.showToast('当前服务器暂不支持指定空槽移动，可交换两枚棋子');
+          break;
+        }
+      }
+    }
+    if (action) { drag.phase = 'submitting'; void this.dispatchAction(action, payload, true); }
+    else { drag.phase = 'returning'; drag.started = Date.now(); this.host.stage.showToast('请选择合法落点'); }
+  }
+  private renderDrag(now: number): void {
+    const drag = this.drag, m = this.authoritativeMatch; if (!drag || !m) return;
+    const unit = this.allOwnedUnits(m).find(u => u.id === drag.id); if (!unit) { this.drag = null; return; }
+    const ctx = this.host.stage.ctx;
+    let x = drag.x, y = drag.y;
+    if (drag.phase === 'returning') {
+      const t = this.quality === 'minimal' ? 1 : easeOut((now - drag.started) / 180);
+      const destination = this.locate(unit) ?? drag.from;
+      x += (destination.x - x) * t; y += (destination.y - y) * t;
+      if (t >= 1) { this.drag = null; return; }
+    }
+    if (drag.phase === 'dragging') {
+      const refund = unit.star === 1 ? unit.cost : Math.max(unit.cost, Math.round(unit.cost * 3 ** (unit.star - 1) * 0.7));
+      const hover = drag.y >= 606 && drag.x >= 250;
+      fillRoundRect(ctx, 250, 606, 980, 104, 12, hover ? '#672a43' : '#341e35');
+      strokeRoundRect(ctx, 250, 606, 980, 104, 12, PALETTE.rose, 2);
+      drawClippedText(ctx, `出售 ${unit.name} · 返还 ${refund}G · 松手确认`, 740, 658, 920, PALETTE.rose, '700 22px sans-serif', 'center', 'middle');
+    }
+    drawEmblemBadge(ctx, x, y - 15, this.quality === 'minimal' ? 19 : 24, this.unitEmblem(unit.serial), this.unitAccent(unit.serial), PALETTE.gold, this.unitCustomImage(unit.serial, 'Y', false, m));
+  }
+
   private unitAccent(serial: string): string {
-    const meta = this.host.getCatalog(this.match?.ruleset)?.units.find(u => u.serial === serial);
+    const meta = this.host.getCatalog(this.authoritativeMatch?.ruleset)?.units.find(u => u.serial === serial);
     return meta?.accent || costColor(meta?.cost || 1);
   }
 
   private unitEmblem(serial: string, isSummon = false): string {
-    const meta = this.host.getCatalog(this.match?.ruleset)?.units.find(u => u.serial === serial);
+    const meta = this.host.getCatalog(this.authoritativeMatch?.ruleset)?.units.find(u => u.serial === serial);
     if (meta?.emblem) return meta.emblem;
     return isSummon ? 'star' : 'flame';
   }
@@ -483,7 +649,7 @@ export class MatchScene {
   }
 
   private handleTapUnit(unit: AutoChessOwnedUnit): void {
-    const m = this.match;
+    const m = this.authoritativeMatch;
     if (!m || m.phase !== 'prep') return;
     if (!this.selectedUnitId) {
       this.selectedUnitId = unit.id;
@@ -499,7 +665,7 @@ export class MatchScene {
   }
 
   private handleTapBoardCell(coord: string, unitOnCell: AutoChessOwnedUnit | undefined): void {
-    const m = this.match;
+    const m = this.authoritativeMatch;
     if (!m || m.phase !== 'prep') return;
     if (unitOnCell) {
       this.handleTapUnit(unitOnCell);
@@ -523,9 +689,10 @@ export class MatchScene {
   }
 
   render(): void {
+    const now = Date.now(); this.update(now);
     const stage = this.host.stage;
     const ctx = stage.ctx;
-    const m = this.match;
+    const m = this.authoritativeMatch;
     if (!m) return;
 
     ctx.fillStyle = PALETTE.bgDeep;
@@ -540,15 +707,38 @@ export class MatchScene {
     this.renderBoardArea(padX + 216, 66, rightX - padX - 442, 456, m);
     this.renderBottomDock(padX, rightX, 532, 178, m);
 
+    if (this.quality !== 'minimal') this.uiMotion.render(ctx, now,
+      (serial, x, y, scale) => drawEmblemBadge(ctx, x, y, 18 * scale, this.unitEmblem(serial), this.unitAccent(serial), PALETTE.gold),
+      () => { stage.feedback.play('merge', true);
+        if (stage.feedback.settings.flash) { ctx.save(); ctx.globalAlpha = 0.1; ctx.fillStyle = '#ffe6ae'; ctx.fillRect(0, 0, 1280, 720); ctx.restore(); }
+      });
+    this.renderDrag(now);
+    if (this.economyNotice && now - this.economyAt < 800) {
+      ctx.save(); ctx.globalAlpha = 1 - clamp01((now - this.economyAt - 400) / 400);
+      drawClippedText(ctx, this.economyNotice, 600, 57 - (now - this.economyAt) / 70, 300, PALETTE.gold, '700 16px sans-serif', 'center', 'middle'); ctx.restore();
+    }
+    if (m.motion_protocol !== 1) drawClippedText(ctx, '服务器兼容模式 · 部分动效需更新后端', 1100, 708, 310, PALETTE.textMuted, '10px sans-serif', 'center', 'middle');
+    if (m.phase === 'combat' && this.playback.stalled) drawClippedText(ctx, '同步战况中…', 640, 510, 260, PALETTE.textMuted, '12px sans-serif', 'center', 'middle');
+    if (this.quality !== 'minimal' && now - this.phaseAt < 650 && m.phase === 'combat') {
+      ctx.save(); ctx.globalAlpha = Math.sin(clamp01((now - this.phaseAt) / 650) * Math.PI);
+      fillRoundRect(ctx, 375, 260, 530, 70, 12, '#272042');
+      drawClippedText(ctx, `第 ${m.round_num} 回合 · 星序开战`, 640, 295, 480, PALETTE.gold, '700 24px sans-serif', 'center', 'middle'); ctx.restore();
+    }
     // Overlays
+    ctx.save();
+    if (this.quality !== 'minimal') ctx.globalAlpha = easeOut((now - this.phaseAt) / 180);
     if (m.phase === 'prep' && m.player.pending_augments && m.player.pending_augments.length > 0) {
       this.renderAugmentModal(m);
-    } else if (m.phase === 'round_result' && m.last_round_report && !this.hideRoundResult) {
+    } else if (m.phase === 'round_result' && m.last_round_report && !this.hideRoundResult && !this.playback.settling) {
       this.renderRoundResultModal(m);
-    } else if (m.phase === 'finished') {
+    } else if (m.phase === 'finished' && !this.playback.settling) {
       this.renderFinishedModal(m);
     }
+    ctx.restore();
     this.wikiModal.render(stage, this.host.getCatalog(m.ruleset));
+    if (import.meta.env.DEV) drawClippedText(ctx,
+      `帧 ${this.playback.playedSeq}/${this.playback.receivedSeq} · 队列 ${this.playback.pending} · 追赶 ${this.playback.catchups} · 粒子 ${this.vfx.particles.active} · 声道 ${stage.feedback.mixer.voices}`,
+      70, 708, 1100, PALETTE.textMuted, '10px sans-serif');
   }
 
   private renderTopHud(padX: number, rightX: number, m: AutoChessMatchState): void {
@@ -604,7 +794,7 @@ export class MatchScene {
     );
 
     const isEliminated = this.isPlayerEliminated(m);
-    const canPrepAct = m.phase === 'prep' && !isEliminated;
+    const canPrepAct = m.phase === 'prep' && !isEliminated && !this.busy && !this.drag;
 
     let rx = stage.topbarRightEdge;
     if (m.phase !== 'finished') {
@@ -669,6 +859,10 @@ export class MatchScene {
 
     fillRoundRect(ctx, x, y, w, h, 12, PALETTE.bgPanel);
     strokeRoundRect(ctx, x, y, w, h, 12, PALETTE.border, 1.2);
+    if (this.quality !== 'minimal' && Date.now() - this.synergyAt < 650) {
+      ctx.save(); ctx.globalAlpha = 1 - (Date.now() - this.synergyAt) / 650;
+      strokeRoundRect(ctx, x + 2, y + 2, w - 4, 170, 12, PALETTE.gold, 2); ctx.restore();
+    }
     drawClippedText(ctx, '当前羁绊', x + 14, y + 22, w - 28, PALETTE.textMain, '700 15px "PingFang SC", sans-serif');
 
     const synergies = m.lineup?.synergies ?? m.player.synergies ?? [];
@@ -739,7 +933,7 @@ export class MatchScene {
     );
 
     const isEliminated = this.isPlayerEliminated(m);
-    const canPrepAct = m.phase === 'prep' && !isEliminated;
+    const canPrepAct = m.phase === 'prep' && !isEliminated && !this.busy && !this.drag;
     const benchCap = m.player.bench_capacity ?? 6;
     const benchFull = m.player.bench.length >= benchCap;
 
@@ -875,9 +1069,8 @@ export class MatchScene {
     strokeRoundRect(ctx, x, y, w, h, 14, PALETTE.border, 1.2);
 
     const frames = m.combat_frames || [];
-    const activeFrame = m.phase === 'prep' ? null : frames[frames.length - 1] ?? null;
-    const combatSnap = m.phase === 'combat' || (m.phase === 'round_result' && m.lineup)
-      ? m.live_snapshot || activeFrame?.snapshot || null : null;
+    const activeFrame = m.phase === 'prep' ? null : this.playback.frame;
+    const combatSnap = m.phase !== 'prep' ? this.playback.snapshot ?? activeFrame?.snapshot ?? null : null;
     const scouting = Boolean(m.lineup);
     const displayBoard = m.lineup?.board ?? m.player.board;
     const canEditBoard = m.phase === 'prep' && !scouting;
@@ -894,6 +1087,7 @@ export class MatchScene {
     const gx = x + Math.floor((w - gridW) / 2);
     const gy = y + bannerH + Math.floor((h - bannerH - gridH) / 2);
 
+    this.boardGeometry = { gx, gy, cell: cellSize, cols, rows };
     // Top status banner inside board
     const bannerText =
       m.phase === 'combat'
@@ -920,7 +1114,12 @@ export class MatchScene {
       }
     }
 
-    // Draw cells
+    const cacheKey = JSON.stringify([gx, gy, cols, rows, cellSize, terrain, deployColsY, canEditBoard, stage.canvas.width, stage.canvas.height]);
+    if (this.boardCache?.key !== cacheKey) {
+      const canvas = wx.createCanvas(); canvas.width = 1280; canvas.height = 720;
+      const cacheCtx = canvas.getContext('2d');
+      if (cacheCtx) {
+        const ctx = cacheCtx;
     for (let r = 0; r < rows; r += 1) {
       drawClippedText(ctx, String(r + 1), gx - 14, gy + r * cellSize + cellSize / 2, 16, PALETTE.textMuted, '600 11px sans-serif', 'center', 'middle');
       for (let c = 0; c < cols; c += 1) {
@@ -950,16 +1149,28 @@ export class MatchScene {
           drawClippedText(ctx, terrTag, cx + cellSize - 8, cy + 10, 14, 'rgba(255,255,255,0.28)', '600 10px sans-serif', 'center', 'middle');
         }
 
-        if (canEditBoard) {
-          const u = boardUnitByCoord.get(coord);
-          stage.addHitRegion({
-            x: cx,
-            y: cy,
-            w: cellSize,
-            h: cellSize,
-            onTap: () => this.handleTapBoardCell(coord, u),
-          });
+
+      }
+    }
+
+        this.boardCache = { key: cacheKey, canvas };
+      }
+    }
+    if (this.boardCache) ctx.drawImage(this.boardCache.canvas, 0, 0);
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const coord = formatCoord(c, r), cx = gx + c * cellSize, cy = gy + r * cellSize;
+      const unit = boardUnitByCoord.get(coord);
+      if (canEditBoard) stage.addHitRegion({ x: cx, y: cy, w: cellSize, h: cellSize, onTap: () => this.handleTapBoardCell(coord, unit) });
+      if (canEditBoard && this.drag?.phase === 'dragging' && deployColsY.includes(c) && terrain[coord] !== 'wall') {
+        const dragging = m.player.bench.concat(m.player.board).find(u => u.id === this.drag?.id);
+        if (dragging?.location === 'board' || unit || m.player.board.length < m.player.max_pop) {
+          const hover = this.drag.x >= cx && this.drag.x < cx + cellSize && this.drag.y >= cy && this.drag.y < cy + cellSize;
+          strokeRoundRect(ctx, cx + 2, cy + 2, cellSize - 4, cellSize - 4, 3, hover ? PALETTE.gold : '#487886', hover ? 2.5 : 1);
         }
+      }
+      if (terrain[coord] === 'leyline' && this.quality === 'standard') {
+        ctx.save(); ctx.globalAlpha = 0.12 + (Math.sin(Date.now() / 700) + 1) * 0.08;
+        ctx.strokeStyle = PALETTE.violet; ctx.beginPath(); ctx.arc(cx + cellSize / 2, cy + cellSize / 2, cellSize * 0.3, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
       }
     }
 
@@ -972,15 +1183,19 @@ export class MatchScene {
       };
     };
 
+    ctx.save(); ctx.beginPath(); ctx.rect(gx, gy, gridW, gridH); ctx.clip();
+    if (this.quality !== 'minimal' && this.host.stage.feedback.settings.shake && this.playback.progress > IMPACT && this.playback.progress < IMPACT + 0.16 && activeFrame?.vfx_events?.some(e => e.popups?.some(p => p.kind === 'dmg'))) ctx.translate(Math.sin(this.playback.progress * 120) * 2, 0);
     // Draw units
     if (combatSnap) {
       this.renderCombatUnits(ctx, combatSnap.units, cellCenter, cellSize, m);
-      this.vfx.render(ctx, cellCenter);
     } else {
       for (const u of displayBoard) {
         if (!u.coord) continue;
         const center = cellCenter(u.coord);
         if (!center) continue;
+        if (canEditBoard) stage.addHitRegion({ x: center.x - cellSize / 2, y: center.y - cellSize / 2, w: cellSize, h: cellSize,
+          onTap: () => this.handleTapUnit(u), ...this.dragHandlers(u) });
+        if (this.drag?.id === u.id || this.uiMotion.hidden(u.id, Date.now())) continue;
         const sel = !scouting && this.selectedUnitId === u.id;
         const radius = Math.max(14, Math.floor(cellSize * 0.33));
         const accent = this.unitAccent(u.serial);
@@ -1007,6 +1222,7 @@ export class MatchScene {
         drawClippedText(ctx, u.name, center.x, center.y + radius + 5, cellSize + 6, PALETTE.textMain, '600 11px "PingFang SC", sans-serif', 'center', 'middle');
       }
     }
+    ctx.restore();
   }
 
   private renderCombatUnits(
@@ -1017,15 +1233,19 @@ export class MatchScene {
     m: AutoChessMatchState,
   ): void {
     const radius = Math.max(13, Math.floor(cellSize * 0.31));
-    for (const u of units) {
-      if (u.hp <= 0 && u.dying) continue;
-      const center = cellCenter(u.coord);
-      if (!center) continue;
+    const g = this.boardGeometry; if (!g) return;
+    const labels: { pose: ReturnType<typeof unitPoses>[number]; center: Point }[] = [];
+    for (const pose of unitPoses(this.playback.previous, this.playback.frame, this.playback.snapshot, this.playback.progress, this.quality === 'minimal')) {
+      const u = pose.unit; if (pose.alpha <= 0) continue;
+      const center = { x: g.gx + (pose.x + 0.5) * cellSize, y: g.gy + (pose.y + 0.5) * cellSize };
+      labels.push({ pose, center });
       const teamColor = u.team === 'Y' ? PALETTE.cyan : PALETTE.rose;
       const accent = this.unitAccent(u.serial);
 
       ctx.save();
-      if (u.hp <= 0) ctx.globalAlpha = 0.32;
+      ctx.globalAlpha = pose.alpha;
+      ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.arc(center.x, center.y + pose.height * cellSize + radius * 0.7, radius * 0.7, 0, Math.PI * 2); ctx.fill();
+      ctx.translate(center.x, center.y); ctx.scale(pose.scale, pose.scale); ctx.translate(-center.x, -center.y);
       drawEmblemBadge(
         ctx,
         center.x,
@@ -1037,34 +1257,24 @@ export class MatchScene {
         this.unitCustomImage(u.serial, u.team, true, m),
         u.is_summon,
       );
-      const barW = Math.max(26, cellSize * 0.72);
-      drawProgressBar(
-        ctx,
-        center.x - barW / 2,
-        center.y + radius + 1,
-        barW,
-        5,
-        u.hp / Math.max(1, u.max_hp),
-        '#101424',
-        u.team === 'Y' ? PALETTE.emerald : PALETTE.rose,
-        2,
-      );
-      if (u.shield > 0) {
-        drawProgressBar(
-          ctx,
-          center.x - barW / 2,
-          center.y + radius + 7,
-          barW,
-          3,
-          Math.min(1, u.shield / Math.max(1, u.max_hp)),
-          '#101424',
-          '#7cc8ff',
-          1.5,
-        );
+      if (pose.hit > 0) {
+        ctx.fillStyle = '#ffffff'; ctx.globalAlpha = pose.hit * 0.55 * pose.alpha;
+        ctx.beginPath(); ctx.arc(center.x, center.y - 3, radius, 0, Math.PI * 2); ctx.fill();
       }
-      drawClippedText(ctx, u.name, center.x, center.y - radius - 7, cellSize + 8, PALETTE.textMain, '600 10px "PingFang SC", sans-serif', 'center', 'middle');
       ctx.restore();
     }
+    // All foreground skill shapes are below the tactical labels.
+    this.vfx.render(ctx, cellCenter, this.playback.progress, this.playback.slotMs, this.quality, Date.now(), false);
+    for (const { pose, center } of labels) {
+      const u = pose.unit, barW = Math.max(26, cellSize * 0.72);
+      ctx.save(); ctx.globalAlpha = pose.alpha;
+      drawProgressBar(ctx, center.x - barW / 2, center.y + radius + 1, barW, 5, pose.lagHp / Math.max(1, u.max_hp), '#101424', '#f4dca1', 2);
+      drawProgressBar(ctx, center.x - barW / 2, center.y + radius + 1, barW, 5, pose.hp / Math.max(1, u.max_hp), 'rgba(0,0,0,0)', u.team === 'Y' ? PALETTE.emerald : PALETTE.rose, 2);
+      if (pose.shield > 0) drawProgressBar(ctx, center.x - barW / 2, center.y + radius + 7, barW, 3, Math.min(1, pose.shield / Math.max(1, u.max_hp)), '#101424', '#7cc8ff', 1.5);
+      drawClippedText(ctx, u.name, center.x, center.y - radius - 7, cellSize + 8, PALETTE.textMain, '600 10px sans-serif', 'center', 'middle');
+      ctx.restore();
+    }
+    this.vfx.renderInformation(ctx, cellCenter, this.playback.progress);
   }
 
   private renderBottomDock(padX: number, rightX: number, y: number, h: number, m: AutoChessMatchState): void {
@@ -1086,10 +1296,12 @@ export class MatchScene {
     const bx0 = padX + 14;
     const by0 = y + 10;
 
+    this.benchRects.clear();
     for (let i = 0; i < benchCount; i += 1) {
       const locked = i >= benchCap;
       const unit = locked ? undefined : p.bench.find(u => u.bench_idx === i);
       const sx = bx0 + i * (slotW + slotGap);
+      if (!locked) this.benchRects.set(i, { x: sx, y: by0, w: slotW, h: slotH });
       const selected = Boolean(unit && this.selectedUnitId === unit.id);
       fillRoundRect(ctx, sx, by0, slotW, slotH, 8, locked ? '#151722' : unit ? PALETTE.bgCard : '#12172b');
       strokeRoundRect(
@@ -1102,7 +1314,11 @@ export class MatchScene {
         locked ? '#292c3a' : selected ? PALETTE.gold : unit ? costColor(unit.cost) : '#252e4c',
         selected ? 2 : 1.1,
       );
+      if (!locked && this.drag?.phase === 'dragging') strokeRoundRect(ctx, sx + 2, by0 + 2, slotW - 4, slotH - 4, 7,
+        this.drag.x >= sx && this.drag.x < sx + slotW && this.drag.y >= by0 && this.drag.y < by0 + slotH ? PALETTE.gold : PALETTE.cyan, 1.7);
       if (unit) {
+        stage.addHitRegion({ x: sx, y: by0, w: slotW, h: slotH, onTap: () => this.handleTapUnit(unit), ...this.dragHandlers(unit) });
+        if (this.drag?.id === unit.id || this.uiMotion.hidden(unit.id, Date.now())) continue;
         drawEmblemBadge(
           ctx,
           sx + 22,
@@ -1120,7 +1336,7 @@ export class MatchScene {
           y: by0,
           w: slotW,
           h: slotH,
-          onTap: () => this.handleTapUnit(unit),
+          onTap: () => this.handleTapUnit(unit), ...this.dragHandlers(unit),
         });
       } else {
         drawClippedText(ctx, locked ? '未解锁' : `席${i + 1}`, sx + slotW / 2, by0 + slotH / 2, slotW - 8,
@@ -1130,7 +1346,7 @@ export class MatchScene {
 
     // Top right of dock: Primary Combat / Ready button
     const isEliminated = this.isPlayerEliminated(m);
-    const canPrepAct = m.phase === 'prep' && !isEliminated;
+    const canPrepAct = m.phase === 'prep' && !isEliminated && !this.busy && !this.drag;
     const hasPendingAugments = Boolean(p.pending_augments && p.pending_augments.length > 0);
     const readyBtnX = rightX - 210;
     if (m.phase === 'prep') {
@@ -1227,14 +1443,18 @@ export class MatchScene {
     const boardFull = p.board.length >= p.max_pop;
     const ownedAll = this.allOwnedUnits(m);
 
+    this.shopPoints.clear();
     for (let i = 0; i < 5; i += 1) {
       const slot = p.shop[i];
       const cx = shopStartX + i * (cardW + cardGap);
+      this.shopPoints.set(i, { x: cx + cardW / 2, y: shopY + ctrlH / 2 });
+      ctx.save();
+      if (this.quality !== 'minimal' && this.shopAt) ctx.globalAlpha = clamp01((Date.now() - this.shopAt - i * 35) / 150);
       if (!slot || slot.bought) {
         fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#12172b');
         strokeRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#232b47', 1);
         drawClippedText(ctx, slot?.bought ? '已购入' : '空槽', cx + cardW / 2, shopY + ctrlH / 2, cardW - 12, '#434d73', '13px "PingFang SC", sans-serif', 'center', 'middle');
-        continue;
+        ctx.restore(); continue;
       }
 
       const cantAfford = p.gold < slot.cost;
@@ -1299,6 +1519,10 @@ export class MatchScene {
       } else {
         fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, PALETTE.bgCard);
         strokeRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, slot.hint ? PALETTE.gold : cColor, slot.hint ? 2 : 1.3);
+        if (willMerge && this.quality !== 'minimal') {
+          ctx.save(); ctx.globalAlpha = 0.35 + (Math.sin(Date.now() / 220) + 1) * 0.25;
+          strokeRoundRect(ctx, cx + 3, shopY + 3, cardW - 6, ctrlH - 6, 8, PALETTE.gold, 2); ctx.restore();
+        }
 
         drawEmblemBadge(
           ctx,
@@ -1331,6 +1555,7 @@ export class MatchScene {
           onTap: () => void this.dispatchAction('buy', { slot_index: slot.slot_index }, true),
         });
       }
+      ctx.restore();
     }
   }
 
@@ -1433,6 +1658,8 @@ export class MatchScene {
     topRows.forEach((row, i) => {
       const ry = my + 150 + i * 36;
       fillRoundRect(ctx, mx + 26, ry, mw - 52, 30, 6, PALETTE.bgCard);
+      const t = this.quality === 'minimal' ? 1 : easeOut((Date.now() - this.phaseAt - i * 45) / 500);
+      fillRoundRect(ctx, mx + 26, ry, Math.max(2, (mw - 52) * row.dmg_dealt / Math.max(1, topRows[0]?.dmg_dealt ?? 1) * t), 30, 6, '#303557');
       drawClippedText(ctx, `${row.team === 'Y' ? '[己]' : '[敌]'} ${row.name}`, mx + 38, ry + 15, 220, row.team === 'Y' ? PALETTE.cyan : PALETTE.rose, '600 13px "PingFang SC", sans-serif');
       drawClippedText(ctx, `输出 ${row.dmg_dealt} · 承伤 ${row.dmg_taken} · 治疗 ${row.heal_done}`, mx + mw - 38, ry + 15, 340, PALETTE.textSub, '12px "PingFang SC", sans-serif', 'right', 'middle');
     });
@@ -1495,7 +1722,7 @@ export class MatchScene {
       fillRoundRect(ctx, mx + 36, boxY, mw - 72, 148, 12, PALETTE.bgCard);
       strokeRoundRect(ctx, mx + 36, boxY, mw - 72, 148, 12, tierColor(rs.new_rank.tier_id), 1.4);
       const deltaStr = rs.net_delta >= 0 ? `+${rs.net_delta}` : String(rs.net_delta);
-      drawClippedText(ctx, `排位结算：${rs.new_rank.full_label} (${rs.new_lp} LP，${deltaStr})`, mx + 54, boxY + 34, mw - 108, tierColor(rs.new_rank.tier_id), '700 17px "PingFang SC", sans-serif');
+      drawClippedText(ctx, `排位结算：${rs.new_rank.full_label} (${Math.round(rs.new_lp - rs.net_delta * (1 - (this.quality === 'minimal' ? 1 : easeOut((Date.now() - this.phaseAt) / 600))))} LP，${deltaStr})`, mx + 54, boxY + 34, mw - 108, tierColor(rs.new_rank.tier_id), '700 17px "PingFang SC", sans-serif');
       drawClippedText(ctx, `局外星币 +${rs.coins_earned}（当前 ${rs.coins_after}） · 保段卡 ${rs.shield_cards_after}`, mx + 54, boxY + 70, mw - 108, PALETTE.gold, '14px "PingFang SC", sans-serif');
       if (rs.shield_card_used) {
         drawClippedText(ctx, '已触发保段卡护盾！', mx + 54, boxY + 104, mw - 108, PALETTE.cyan, '700 13px "PingFang SC", sans-serif');

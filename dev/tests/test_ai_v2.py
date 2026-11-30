@@ -11,6 +11,8 @@ from unittest.mock import patch
 
 from ai import ai_policy as policy
 from ai.v2 import ai_combat as combat
+from ai.v2 import commander_planner as planner
+from ai.v2.ai_environment import CommanderEnvironment
 from ai.legacy import ai_trainer as trainer
 from ai.v2.ai_model import FEATURE_SIZE, FEATURE_VERSION, predict, validate_model
 from autochess.autochess_ai import RANKED_AI_ARCHETYPES, build_ranked_ai_profile, run_commander_prep
@@ -403,6 +405,151 @@ class AiContractTests(unittest.TestCase):
 
 
 class CommanderPlanningTests(unittest.TestCase):
+    def test_asset_value_uses_actual_sale_refund_and_does_not_count_for_interest(self):
+        match = AutoChessMatch(seed=42)
+        cmd = match.commanders['P1']
+        cmd['units'] = [dict(id='reserve', serial='Y1', star=2, location='bench')]
+        cmd['gold'] = 9
+        obs = commander_observation(match, 'P1')
+        before = planner.value_parts(obs, obs['own'])
+        self.assertTrue(match.sell_unit('P1', 'reserve')[0])
+        self.assertEqual(before['assets'], (cmd['gold'] - 9) * planner.GOLD_VALUE)
+        self.assertEqual(before['cash'], 9 * planner.GOLD_VALUE)
+
+    def test_pair_and_two_star_progress_use_future_shop_opportunities(self):
+        obs = commander_observation(AutoChessMatch(seed=42), 'P1')
+        state = obs['own']
+        state.update(gold=30, level=2)
+        state['units'] = [dict(id='one', serial='Y1', star=1, location='board')]
+        with patch.object(planner, '_sample_serials', return_value=['Y1']):
+            single = planner.value_parts(obs, state, seed=42)['development']
+            state['units'].append(dict(id='two', serial='Y1', star=1, location='board'))
+            pair = planner.value_parts(obs, state, seed=42)['development']
+            state['units'] = [dict(id='one', serial='Y1', star=2, location='board')]
+            two_star = planner.value_parts(obs, state, seed=42)['development']
+            state['units'].append(dict(id='two', serial='Y1', star=1, location='board'))
+            two_star_with_copy = planner.value_parts(obs, state, seed=42)['development']
+        self.assertGreater(pair, single)
+        self.assertGreater(single, 0)
+        self.assertGreater(two_star_with_copy, two_star)
+
+    def test_xp_has_no_flat_reward_and_can_plan_a_full_population_upgrade(self):
+        obs = commander_observation(AutoChessMatch(seed=42), 'P1')
+        state = obs['own']
+        state.update(gold=32, level=5, xp=0, shop=[None] * 5)
+        state['units'] = [
+            dict(id=str(i), serial=serial, star=1, location='board')
+            for i, serial in enumerate(('Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y7'))
+        ]
+        step = preview_action(obs, ('xp', None))
+        self.assertEqual(step['level'], state['level'])
+        self.assertLess(planner.state_value(obs, step), planner.state_value(obs))
+        decision = choose_commander_action(obs, {'strength': 100})
+        row = next(r for r in decision['rows'] if r['action'] == ('xp', None))
+        self.assertEqual(row['plan_length'], 6)
+        self.assertGreater(
+            row['score'], next(r['score'] for r in decision['rows'] if r['action'] == ('end', None))
+        )
+
+    def test_lock_requires_a_better_forecast_even_at_low_strength(self):
+        obs = commander_observation(AutoChessMatch(seed=42), 'P1')
+        state = obs['own']
+        state.update(gold=0, level=2, shop=[None] * 5)
+        for strength in (0, 60, 100):
+            decision = choose_commander_action(obs, {'strength': strength})
+            self.assertEqual([row['action'][0] for row in decision['rows']], ['end'])
+        state['units'] = [
+            dict(id=str(i), serial=serial, star=1, location='board')
+            for i, serial in enumerate(('Y1', 'Y1', 'Y11', 'Y7'))
+        ]
+        state['shop'][0] = dict(serial='Y1', bought=False)
+        with patch.object(planner, 'sample_shop', return_value=[None] * 5):
+            decision = choose_commander_action(obs, {'strength': 100})
+        self.assertEqual(decision['action'], ('lock', None))
+        self.assertGreater(decision['lock_gain'], 0)
+
+    def test_buy_uses_the_same_continuation_for_board_score_and_forecast(self):
+        obs = commander_observation(AutoChessMatch(seed=42), 'P1')
+        state = obs['own']
+        state.update(
+            gold=20,
+            level=2,
+            xp=0,
+            units=[],
+            shop=[dict(serial=s, bought=False) for s in ('Y1', 'Y2')] + [None] * 3,
+        )
+        with patch.object(planner, '_forecast', wraps=planner._forecast) as forecast:
+            decision = choose_commander_action(
+                obs, {'strength': 100}, excluded={('xp', None), ('reroll', None), ('lock', None)}
+            )
+        buy = next(row for row in decision['rows'] if row['action'] == ('buy', 0))
+        leaf = forecast.call_args_list[1].args[1]
+        self.assertEqual({u['serial'] for u in leaf['units']}, {'Y1', 'Y2'})
+        self.assertEqual(buy['plan_length'], 2)
+        self.assertAlmostEqual(
+            buy['breakdown']['combat'], 0.8 * planner.value_parts(obs, leaf)['combat']
+        )
+
+    def test_reversal_is_filtered_until_a_real_refresh(self):
+        match = AutoChessMatch(seed=42)
+        cmd = match.commanders['P1']
+        cmd['gold'] = 20
+        cmd['units'] = [
+            dict(id=str(i), serial=s, star=2, location='board', coord=c)
+            for i, (s, c) in enumerate((('Y1', 'A1'), ('Y2', 'A2')))
+        ]
+        cmd['shop'] = [dict(serial='Y8', bought=False)] + [None] * 4
+        ctx = planner.PrepContext.start(commander_observation(match, 'P1'))
+        self.assertTrue(planner.execute_prep_action(match, 'P1', ('buy', 0), ctx))
+        uid = next(iter(ctx.recent_purchases))
+
+        def rows():
+            obs = commander_observation(match, 'P1')
+            return {
+                r['action']
+                for r in choose_commander_action(obs, {'strength': 100}, context=ctx)['rows']
+            }
+
+        self.assertNotIn(('sell', uid), rows())
+        self.assertTrue(planner.execute_prep_action(match, 'P1', ('reroll', None), ctx))
+        self.assertFalse(ctx.recent_purchases)
+        self.assertIn(('sell', uid), rows())
+
+    def test_lethal_loss_probability_distinguishes_real_board_improvements(self):
+        obs = commander_observation(AutoChessMatch(seed=42), 'P1')
+        state = obs['own']
+        state.update(hp=2, gold=5, shop=[dict(serial='Y1', bought=False)] + [None] * 4)
+        obs['opponents'] = [dict(units=[dict(serial='Y2', star=1)], augments=[], hp=30)]
+        decision = choose_commander_action(obs, {'strength': 100})
+        rows = {row['action']: row for row in decision['rows']}
+        self.assertLess(
+            rows['buy', 0]['elimination_probability'], rows['end', None]['elimination_probability']
+        )
+        self.assertGreater(rows['buy', 0]['score'], rows['end', None]['score'])
+
+    def test_training_ends_prep_on_lock_and_applies_action_64_before_settlement(self):
+        for action in (('lock', None), ('xp', None)):
+            with self.subTest(action=action):
+                env = CommanderEnvironment(mode='lobby4')
+                env.reset(42)
+                cmd = env.match.commanders[env.seat]
+                cmd['gold'] = 5
+                env.rows = [dict(action=action)]
+                if action[0] == 'xp':
+                    env.prep_context.executed = [('buy', 0)] * 63
+
+                def settle():
+                    if action[0] == 'xp':
+                        self.assertEqual(cmd['gold'], 1)
+                    else:
+                        self.assertTrue(cmd['shop_locked'])
+                    cmd['placement'] = 1
+                    env.match.phase = 'finished'
+                    return True, ''
+
+                with patch.object(env.match, 'resolve_combat', side_effect=settle):
+                    self.assertTrue(env.transition(0)[2])
+
     def test_offline_round_preserves_outcomes_without_replay(self):
         live = AutoChessMatch(seed=1108, ai_config={'commander_ms': 0})
         offline = AutoChessMatch.from_dict(live.to_dict())
@@ -493,6 +640,22 @@ class CommanderPlanningTests(unittest.TestCase):
             [(u['serial'], u['star']) for u in preview['units']],
             [(u['serial'], u['star']) for u in cmd['units']],
         )
+
+    def test_planning_branches_keep_parent_units_and_shop_after_a_merge(self):
+        obs = commander_observation(AutoChessMatch(seed=42), 'P1')
+        own = obs['own']
+        own['gold'] = 20
+        own['units'] = [dict(id='a', serial='Y1', star=1, location='board')]
+        own['shop'] = [dict(serial='Y1', bought=False) for _ in range(2)]
+        before = copy.deepcopy(own)
+        parent = planner._preview_action(obs, ('buy', 0))
+        merged = planner._preview_action(obs, ('buy', 1), state=parent)
+        sibling = planner._preview_action(obs, ('sell', 'a'), state=parent)
+        self.assertEqual(own, before)
+        self.assertEqual([u['star'] for u in parent['units']], [1, 1])
+        self.assertFalse(parent['shop'][1]['bought'])
+        self.assertEqual([u['star'] for u in merged['units']], [2])
+        self.assertEqual([u['star'] for u in sibling['units']], [1])
 
     def test_highest_strength_has_no_deliberate_regret(self):
         decision = choose_commander_action(
@@ -810,6 +973,43 @@ class AiV2RevisionTests(unittest.TestCase):
             self.assertFalse(result['ai_weights.json']['equal'])
             self.assertTrue(result['ai_weights_autochess.json']['equal'])
             self.assertTrue(result['ai_weights_autochess.json']['before']['missing'])
+
+    def test_commander_comparison_requires_every_strength_and_eight_valid_seats(self):
+        path = Path(__file__).resolve().parents[2] / 'scripts/analysis/compare_ai_v2.py'
+        spec = importlib.util.spec_from_file_location('commander_compare_test', path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        args = dict(
+            kind='commander',
+            mode='ranked',
+            ruleset='standard',
+            strengths='60,100',
+            seed=7,
+            blocks=1,
+            reference_strength=60,
+        )
+        block = dict(
+            baseline=60,
+            ruleset='standard',
+            score=1.0,
+            matches=[dict(seat=seat, placement=1, score=1.0, truncated=False) for seat in range(8)],
+        )
+        left = {('standard', strength, 7): copy.deepcopy(block) for strength in (60, 100)}
+        for (_, strength, _), row in left.items():
+            row['strength'] = strength
+        self.assertTrue(module.schedule_check({'args': args}, left)['complete'])
+        right = copy.deepcopy(left)
+        right[('standard', 100, 7)]['matches'][7]['seat'] = 6
+        right[('standard', 60, 7)]['matches'][7]['placement'] = 2
+        matched, unmatched, invalid = module.pair_blocks(left, right, args)
+        self.assertFalse(matched or unmatched)
+        self.assertEqual(len(invalid), 2)
+        right[('standard', 60, 7)]['matches'][7]['score'] = 6 / 7
+        right[('standard', 60, 7)]['score'] = (7 + 6 / 7) / 8
+        del right[('standard', 100, 7)]
+        self.assertFalse(module.schedule_check({'args': args}, right)['complete'])
+        self.assertAlmostEqual(module.pair_blocks(left, right, args)[0][0][1], -1 / 56)
 
 
 class HttpStructuredTests(unittest.TestCase):

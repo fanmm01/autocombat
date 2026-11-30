@@ -27,6 +27,12 @@ ALLOWED_SOURCE_CHANGES = {
     'scripts/analysis/evaluate_ai_v2.py',
     'scripts/analysis/compare_ai_v2.py',
 }
+COMMANDER_SOURCE_CHANGES = {
+    'backend/ai/v2/commander_planner.py',
+    'backend/ai/v2/ai_environment.py',
+    'scripts/analysis/evaluate_ai_v2.py',
+    'scripts/analysis/compare_ai_v2.py',
+}
 CORE_ARG_KEYS = (
     'kind',
     'domain',
@@ -55,6 +61,8 @@ def load_run(folder):
     for path in sorted(folder.glob('block-*.json')):
         data = json.loads(path.read_text(encoding='utf-8'))
         key = (data.get('ruleset'), int(data.get('seed')))
+        if (manifest.get('args') or {}).get('kind') == 'commander':
+            key = (key[0], data.get('strength'), key[1])
         if key in blocks:
             raise ValueError(f'重复的种子块: {key}')
         blocks[key] = data
@@ -64,10 +72,22 @@ def load_run(folder):
 def _core(manifest):
     args = manifest.get('args') or {}
     core = {key: args.get(key) for key in CORE_ARG_KEYS}
+    if args.get('kind') == 'commander':
+        core.update(
+            strengths=_strengths(args),
+            commander_ms=args.get('commander_ms', 0),
+        )
     core['method'] = manifest.get('method')
     core['version'] = manifest.get('version')
     core['split'] = manifest.get('split')
     return core
+
+
+def _strengths(args):
+    try:
+        return sorted(int(value) for value in args['strengths'].split(','))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return []
 
 
 def _source_map(manifest):
@@ -81,14 +101,18 @@ def compare_sources(before, after):
     right = _source_map(after)
     allowed_differences = []
     incompatible = []
+    allowed = (
+        COMMANDER_SOURCE_CHANGES
+        if (before.get('args') or {}).get('kind') == 'commander' else ALLOWED_SOURCE_CHANGES
+    )
     for key in sorted(set(left) | set(right)):
         if key not in left or key not in right:
-            if key in ALLOWED_SOURCE_CHANGES:
+            if key in allowed:
                 allowed_differences.append(key)
             else:
                 incompatible.append(key)
         elif left[key] != right[key]:
-            if key in ALLOWED_SOURCE_CHANGES:
+            if key in allowed:
                 allowed_differences.append(key)
             else:
                 incompatible.append(key)
@@ -197,23 +221,69 @@ def valid_combat_block(block):
     )
 
 
+def valid_commander_block(block, seats, reference_strength):
+    matches = block.get('matches') or []
+    if not isinstance(matches, list) or len(matches) != seats:
+        return False
+    if (
+        type(block.get('baseline')) is not int
+        or block['baseline'] != reference_strength
+        or type(block.get('strength')) is not int
+        or any(not isinstance(row, dict) or type(row.get('seat')) is not int for row in matches)
+    ):
+        return False
+    if {row['seat'] for row in matches} != set(range(seats)):
+        return False
+
+    def matches_expected(value, expected):
+        return (
+            type(value) in (int, float)
+            and math.isfinite(value)
+            and 0 <= value <= 1
+            and math.isclose(value, expected, rel_tol=0, abs_tol=1e-12)
+        )
+
+    scores = []
+    for row in matches:
+        place = row.get('placement')
+        if row.get('truncated') is not False or type(place) is not int or not 1 <= place <= seats:
+            return False
+        score = (seats - place) / (seats - 1)
+        if not matches_expected(row.get('score'), score):
+            return False
+        scores.append(score)
+    return matches_expected(block.get('score'), sum(scores) / seats)
+
+
 def schedule_check(manifest, blocks):
     args = manifest.get('args') or {}
     count, seed = args.get('blocks'), args.get('seed')
     ruleset = args.get('ruleset')
-    if (args.get('kind') != 'combat' or not isinstance(count, int) or count < 1
+    kind = args.get('kind')
+    if (kind not in ('combat', 'commander') or not isinstance(count, int) or count < 1
             or not isinstance(seed, int) or ruleset not in ('standard', 'half_hs', 'both')):
-        return {'complete': False, 'error': '缺少有效的角色评测赛程'}
-    rules = (['standard'] if args.get('domain') == 'classic' else
+        return {'complete': False, 'error': '缺少有效的评测赛程'}
+    rules = (['standard'] if kind == 'combat' and args.get('domain') == 'classic' else
              ['standard', 'half_hs'] if ruleset == 'both' else [ruleset])
-    expected = {(rule, seed + index) for rule in rules for index in range(count)}
+    if kind == 'commander':
+        strengths = _strengths(args)
+        if (args.get('mode') not in ('ranked', 'lobby4') or not strengths
+                or len(set(strengths)) != len(strengths)
+                or any(not 0 <= value <= 100 for value in strengths)):
+            return {'complete': False, 'error': '运营对局模式或强度无效'}
+        expected = {
+            (rule, strength, seed + index) for rule in rules for strength in strengths
+            for index in range(count)
+        }
+    else:
+        expected = {(rule, seed + index) for rule in rules for index in range(count)}
     missing, unexpected = expected - blocks.keys(), blocks.keys() - expected
     return {'complete': not missing and not unexpected, 'expected_blocks': len(expected),
             'missing': [list(key) for key in sorted(missing)],
             'unexpected': [list(key) for key in sorted(unexpected)]}
 
 
-def pair_blocks(before_blocks, after_blocks):
+def pair_blocks(before_blocks, after_blocks, commander_args=None):
     matched = []
     unmatched = []
     invalid = []
@@ -227,11 +297,13 @@ def pair_blocks(before_blocks, after_blocks):
             left.get(field) == right.get(field)
             for field in ('domain', 'ruleset', 'size', 'preset', 'stars')
         )
-        if (
-            not same_shape
-            or not valid_combat_block(left)
-            or not valid_combat_block(right)
-        ):
+        if commander_args is not None:
+            seats = 8 if commander_args.get('mode') == 'ranked' else 4
+            reference_strength = commander_args.get('reference_strength')
+            valid = all(valid_commander_block(b, seats, reference_strength) for b in (left, right))
+        else:
+            valid = valid_combat_block(left) and valid_combat_block(right)
+        if not same_shape or not valid:
             invalid.append(list(key))
             continue
         matched.append((key, float(right['score']) - float(left['score'])))
@@ -262,12 +334,20 @@ def build_report(before_folder, after_folder, allow_candidate_change=False, alph
     schedules = {'before': schedule_check(before_manifest, before_blocks),
                  'after': schedule_check(after_manifest, after_blocks)}
     allowed_sources, incompatible_sources = compare_sources(before_manifest, after_manifest)
-    matched, unmatched, invalid = pair_blocks(before_blocks, after_blocks)
+    commander = core_before['kind'] == core_after['kind'] == 'commander'
+    matched, unmatched, invalid = pair_blocks(
+        before_blocks, after_blocks, before_manifest['args'] if commander else None
+    )
     rules = {}
     strata = {}
-    for (ruleset, _seed), difference in matched:
+    for block_key, difference in matched:
+        ruleset = block_key[0]
+        if commander and len(core_before['strengths']) > 1:
+            ruleset = f'{ruleset}|{block_key[1]}'
         rules.setdefault(ruleset, []).append(difference)
-        left = before_blocks[(ruleset, _seed)]
+        if commander:
+            continue
+        left = before_blocks[block_key]
         key = '|'.join(
             str(left.get(field)) for field in ('size', 'preset', 'stars')
         )
@@ -330,7 +410,10 @@ def build_report(before_folder, after_folder, allow_candidate_change=False, alph
         'confirmation_candidate': (
             compatible
             and overall != 'regressed'
-            and any(value is not None and value >= 0 for value in positive)
+            and (
+                all(value is not None and value > 0 for value in positive) if commander
+                else any(value is not None and value >= 0 for value in positive)
+            )
         ),
     }
 

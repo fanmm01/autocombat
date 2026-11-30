@@ -1,3 +1,4 @@
+import type { AutoChessUiEvent } from '@shared/autochess/types';
 import type {
   AutoChessAccount,
   AutoChessAuthState,
@@ -249,6 +250,7 @@ export async function sendAutoChessAction(
   spectateCid?: string | null,
 ): Promise<{
   ok: boolean;
+  ui_events?: AutoChessUiEvent[];
   message: string;
   match: AutoChessMatchState;
   account?: AutoChessAccount;
@@ -366,7 +368,7 @@ export function sendRoomAction(
   action: string,
   payload: Record<string, unknown> = {},
   spectateCid?: string | null,
-): Promise<{ ok: boolean; message: string; room: AutoChessRoomState }> {
+): Promise<{ ok: boolean; ui_events?: AutoChessUiEvent[]; message: string; room: AutoChessRoomState }> {
   return apiRequest(`/autochess/rooms/${encodeURIComponent(code.trim().toUpperCase())}/action`, {
     method: 'POST',
     data: {

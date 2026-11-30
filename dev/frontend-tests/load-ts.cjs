@@ -9,6 +9,7 @@ function loadTs(filename) {
   const loaded = { exports: {} };cache.set(filename,loaded);
   const localRequire = createRequire(filename);
   const customRequire = name => {
+    if(name.startsWith('@shared/'))return loadTs(path.resolve(__dirname, '../../frontend/src', name.slice(8) + '.ts'));
     if(name.endsWith('.css'))return {};
     if(name.endsWith('?raw'))return fs.readFileSync(path.resolve(path.dirname(filename),name.slice(0,-4)),'utf8');
     if(name.startsWith('.')) {

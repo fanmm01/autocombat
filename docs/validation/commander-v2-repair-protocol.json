@@ -1,0 +1,37 @@
+{
+  "baseline_commit": "72332db234502b1482e958a5dd07f70dbc351018",
+  "mode": "ranked",
+  "rulesets": ["standard", "half_hs"],
+  "candidate": "planner-v2",
+  "reference": "legacy",
+  "reference_profile": "platinum",
+  "combat_policy": "heuristic-v2",
+  "strength": 60,
+  "reference_strength": 60,
+  "seats_per_block": 8,
+  "development": {
+    "first_seed": 1960000,
+    "blocks_per_ruleset": 8,
+    "stages": ["original", "assets", "lookahead", "complete"],
+    "additional_checks": [
+      {"strength": 100, "commander_ms": 0},
+      {"strength": 60, "commander_ms": 200}
+    ]
+  },
+  "confirmation": {
+    "first_seed": 1970000,
+    "blocks_per_ruleset": 64,
+    "commander_ms": 0,
+    "arms": ["original", "complete"],
+    "table_games": 2048,
+    "metric": "mean of (8 - rank) / 7 over all eight seats, paired by ruleset and seed",
+    "interval": "two-sided empirical Bernstein on paired differences bounded by [-1, 1]",
+    "alpha_per_ruleset": 0.025,
+    "improved": "lower bound > 0",
+    "regressed": "upper bound < 0",
+    "unresolved": "otherwise, provided all blocks are complete",
+    "incompatible": "any missing, invalid, truncated or incompatible scheduled block",
+    "directional_target": "positive point estimates in both rulesets and neither regressed",
+    "sample_policy": "fixed schedule; no replacement seeds, adaptive extension or tuning"
+  }
+}

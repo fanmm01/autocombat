@@ -489,6 +489,7 @@ class AutoChessUI:
         if not action:
             raise BadRequest('缺少 action 参数')
         updated_acc = None
+        ui_events = []
         with self.registry.locked('match', mid):
             match, rec = self._load_match(mid, owner)
             stats_recorded = bool(rec.get('stats_recorded', False))
@@ -500,7 +501,7 @@ class AutoChessUI:
             elif action in ('resolve_combat', 'skip_combat'):
                 ok, msg = self._resolve_live_batches(mid, match, owner, rec)
             else:
-                ok, msg = match.handle_action(match.player_id, action, payload)
+                ok, msg = match.handle_action(match.player_id, action, payload, ui_events=ui_events)
             latest = self.store.get(_STORE_KIND, mid)
             stats_recorded = bool(latest and latest.get('stats_recorded'))
             if acc and match.phase == 'finished' and not stats_recorded:
@@ -518,7 +519,7 @@ class AutoChessUI:
                 stats_recorded = True
             self._save_match(match, owner, created_at=rec.get('created_at'), stats_recorded=stats_recorded)
             pub = match.to_public_dict(spectate_cid=payload.get('spectate_cid') or request.args.get('spectate'))
-        resp = {'ok': bool(ok), 'message': str(msg), 'match': pub}
+        resp = {'ok': bool(ok), 'message': str(msg), 'match': pub, 'ui_events': ui_events if ok else []}
         if updated_acc is not None:
             resp['account'] = updated_acc
         if getattr(match, 'ranked_settlement', None) is not None:
@@ -1007,6 +1008,7 @@ class AutoChessUI:
             raise BadRequest('缺少 action 参数')
         spectate_cid = payload.get('spectate_cid') or request.args.get('spectate') or None
 
+        ui_events = []
         with self.registry.locked('room', code):
             room, match = self._load_room_locked(code)
             if not room:
@@ -1024,7 +1026,7 @@ class AutoChessUI:
             elif self._maybe_advance_round_result_deadline_locked(room, match):
                 ok, msg = True, '结算倒计时结束，自动进入下一回合备战'
             else:
-                ok, msg = match.handle_action(cid, action, payload)
+                ok, msg = match.handle_action(cid, action, payload, ui_events=ui_events)
                 if ok:
                     match.advance_phase()
 
@@ -1036,7 +1038,7 @@ class AutoChessUI:
             self._save_room_locked(room, match)
             pub = self._public_room(room, match, acc['id'], spectate_cid=spectate_cid)
 
-        return jsonify(ok=bool(ok), message=str(msg), room=pub)
+        return jsonify(ok=bool(ok), message=str(msg), room=pub, ui_events=ui_events if ok else [])
 
 
     def room_events(self, code):

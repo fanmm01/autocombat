@@ -1,3 +1,5 @@
+import { DragGesture } from '@shared/autochess/playback/gesture';
+import { WxFeedback } from './feedback';
 import { drawEmblemIcon } from './emblems';
 
 export const VIRTUAL_W = 1280;
@@ -33,6 +35,10 @@ export interface Rect {
 
 export interface HitRegion extends Rect {
   id?: string;
+  onDragStart?: (x: number, y: number) => void;
+  onDragMove?: (x: number, y: number) => void;
+  onDrop?: (x: number, y: number) => void;
+  onDragCancel?: () => void;
   onTap: (vx: number, vy: number) => void;
 }
 
@@ -275,6 +281,12 @@ export function drawButton(
   const radius = opts.radius ?? 10;
   const fontSize = opts.fontSize ?? 16;
 
+  const pressed = !disabled && stage.isPressed(rect);
+  ctx.save();
+  if (pressed && stage.feedback.settings.quality !== 'minimal') {
+    ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2); ctx.scale(0.95, 0.95);
+    ctx.translate(-rect.x - rect.w / 2, -rect.y - rect.h / 2);
+  }
   fillRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, bg);
   strokeRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, border, disabled ? 1 : 1.5);
 
@@ -315,6 +327,7 @@ export function drawButton(
     );
   }
 
+  ctx.restore();
   if (!disabled) {
     stage.addHitRegion({
       x: rect.x,
@@ -414,6 +427,18 @@ export function confirmAction(title: string, content: string): Promise<boolean> 
 }
 
 export class Stage {
+  readonly feedback = new WxFeedback();
+  readonly gesture = new DragGesture<HitRegion>();
+  private captured: HitRegion | null = null;
+  private settingsOpen = false;
+  private pressedRect: Rect | null = null;
+  isPressed(rect: Rect): boolean { return !!this.pressedRect && !this.dragging && pointInRect(rect.x + rect.w / 2, rect.y + rect.h / 2, this.pressedRect); }
+  cancelTouch(): void {
+    this.captured?.onDragCancel?.(); this.captured = null; this.gesture.cancel();
+    this.activeTouchId = null; this.dragging = false; this.activeScroll = null; this.pressedRect = null;
+  }
+  clearHits(): void { this.hitRegions.length = 0; this.scrollZones.length = 0; }
+
   readonly canvas: WxCanvas;
   readonly ctx: WxCanvasRenderingContext2D;
   private dpr = 1;
@@ -554,6 +579,7 @@ export class Stage {
 
   endFrame(): void {
     this.renderToast();
+    this.renderSettings();
     this.ctx.restore();
   }
 
@@ -584,60 +610,81 @@ export class Stage {
     drawClippedText(ctx, text, VIRTUAL_W / 2, y + h / 2, w - 24, PALETTE.gold, '600 16px "PingFang SC", "Microsoft YaHei", sans-serif', 'center', 'middle');
   }
 
+  private renderSettings(): void {
+    const ctx = this.ctx;
+    drawButton(this, ctx, { x: 8, y: 684, w: 34, h: 28 }, '⚙', () => { this.cancelTouch(); this.settingsOpen = !this.settingsOpen; }, { fontSize: 17 });
+    if (!this.settingsOpen) return;
+    this.clearHits();
+    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6,8,16,.82)');
+    this.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => { this.settingsOpen = false; } });
+    fillRoundRect(ctx, 380, 100, 520, 520, 18, PALETTE.bgPanel);
+    this.addHitRegion({ x: 380, y: 100, w: 520, h: 520, onTap: () => {} });
+    drawClippedText(ctx, '动效与反馈', 410, 138, 420, PALETTE.gold, '700 22px sans-serif');
+    const settings = this.feedback.settings;
+    const rows: [string, string, () => void][] = [
+      ['动效品质', { standard: '标准', smooth: '流畅', minimal: '极简' }[settings.quality], () => {
+        settings.quality = settings.quality === 'standard' ? 'smooth' : settings.quality === 'smooth' ? 'minimal' : 'standard';
+      }],
+      ['音效', settings.sound ? '开启' : '关闭', () => { settings.sound = !settings.sound; }],
+      ['音量', `${Math.round(settings.volume * 100)}%`, () => { settings.volume = settings.volume >= 1 ? 0 : Math.min(1, Math.round((settings.volume + 0.15) * 100) / 100); }],
+      ['关键时刻轻震', settings.vibration ? '开启' : '关闭', () => { settings.vibration = !settings.vibration; }],
+      ['棋盘轻震', settings.shake ? '开启' : '关闭', () => { settings.shake = !settings.shake; }],
+      ['高光闪光', settings.flash ? '开启' : '关闭', () => { settings.flash = !settings.flash; }],
+    ];
+    rows.forEach(([label, value, change], i) => {
+      drawClippedText(ctx, label, 410, 194 + i * 54, 270, PALETTE.textMain, '16px sans-serif');
+      drawButton(this, ctx, { x: 700, y: 174 + i * 54, w: 160, h: 38 }, value, () => { change(); this.feedback.save(); }, { fontSize: 15 });
+    });
+    drawButton(this, ctx, { x: 410, y: 548, w: 450, h: 42 }, '完成', () => { this.settingsOpen = false; });
+  }
+
   private bindTouch(): void {
     wx.onTouchStart(e => {
-      const t = e.changedTouches[0] || e.touches[0];
-      if (!t) return;
+      if (this.activeTouchId !== null) return;
+      const t = e.changedTouches[0]; if (!t) return;
+      this.feedback.unlock();
       const pt = this.toVirtual(t.clientX, t.clientY);
-      this.activeTouchId = t.identifier;
-      this.downX = pt.x;
-      this.downY = pt.y;
-      this.lastY = pt.y;
-      this.dragging = false;
-      this.activeScroll = null;
-      for (let i = this.scrollZones.length - 1; i >= 0; i -= 1) {
-        if (pointInRect(pt.x, pt.y, this.scrollZones[i])) {
-          this.activeScroll = this.scrollZones[i];
-          break;
+      this.activeTouchId = t.identifier; this.downX = pt.x; this.downY = pt.y; this.lastY = pt.y;
+      this.dragging = false; this.activeScroll = null;
+      this.captured = null;
+      for (let i = this.hitRegions.length - 1; i >= 0; i--) {
+        if (pointInRect(pt.x, pt.y, this.hitRegions[i])) { this.captured = this.hitRegions[i]; break; }
+      }
+      this.pressedRect = this.captured;
+      this.gesture.start(t.identifier, t.clientX, t.clientY, this.captured);
+      if (!this.captured?.onDragStart) {
+        for (let i = this.scrollZones.length - 1; i >= 0; i--) {
+          if (pointInRect(pt.x, pt.y, this.scrollZones[i])) { this.activeScroll = this.scrollZones[i]; break; }
         }
       }
     });
-
     wx.onTouchMove(e => {
-      const t = e.changedTouches.find(c => c.identifier === this.activeTouchId) || e.changedTouches[0];
-      if (!t) return;
+      const t = e.changedTouches.find(c => c.identifier === this.activeTouchId); if (!t) return;
+      const wasDragging = this.dragging;
+      this.gesture.move(t.identifier, t.clientX, t.clientY);
+      this.dragging = this.gesture.phase === 'dragging';
       const pt = this.toVirtual(t.clientX, t.clientY);
-      const dist = Math.hypot(pt.x - this.downX, pt.y - this.downY);
-      if (dist > 10) {
-        this.dragging = true;
-      }
-      if (this.dragging && this.activeScroll) {
-        const dy = pt.y - this.lastY;
-        const maxScroll = Math.max(0, this.activeScroll.contentHeight - this.activeScroll.h);
-        const next = Math.max(0, Math.min(maxScroll, this.activeScroll.getOffset() - dy));
-        this.activeScroll.onScroll(next);
+      if (this.dragging && this.captured?.onDragStart) {
+        if (!wasDragging) this.captured.onDragStart(pt.x, pt.y);
+        this.captured.onDragMove?.(pt.x, pt.y);
+      } else if (this.dragging && this.activeScroll) {
+        const max = Math.max(0, this.activeScroll.contentHeight - this.activeScroll.h);
+        this.activeScroll.onScroll(Math.max(0, Math.min(max, this.activeScroll.getOffset() - (pt.y - this.lastY))));
       }
       this.lastY = pt.y;
     });
-
     const finish = (e: WxTouchEvent, cancelled: boolean) => {
-      const t = e.changedTouches.find(c => c.identifier === this.activeTouchId) || e.changedTouches[0];
-      if (!cancelled && !this.dragging && t) {
-        const pt = this.toVirtual(t.clientX, t.clientY);
-        for (let i = this.hitRegions.length - 1; i >= 0; i -= 1) {
-          const r = this.hitRegions[i];
-          if (pointInRect(pt.x, pt.y, r)) {
-            r.onTap(pt.x, pt.y);
-            break;
-          }
-        }
+      const t = e.changedTouches.find(c => c.identifier === this.activeTouchId); if (!t) return;
+      const captured = this.captured, dragged = this.dragging;
+      const pt = this.toVirtual(t.clientX, t.clientY);
+      this.gesture.end(t.identifier); this.captured = null; this.activeTouchId = null;
+      this.dragging = false; this.activeScroll = null; this.pressedRect = null;
+      if (cancelled) captured?.onDragCancel?.();
+      else if (dragged) captured?.onDrop?.(pt.x, pt.y);
+      else if (captured && pointInRect(pt.x, pt.y, captured)) {
+        this.feedback.play('click'); captured.onTap(pt.x, pt.y);
       }
-      this.activeTouchId = null;
-      this.dragging = false;
-      this.activeScroll = null;
     };
-
-    wx.onTouchEnd(e => finish(e, false));
-    wx.onTouchCancel(e => finish(e, true));
+    wx.onTouchEnd(e => finish(e, false)); wx.onTouchCancel(e => finish(e, true));
   }
 }

@@ -5,6 +5,7 @@ import math
 import random
 import time
 from collections import Counter
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 from ai.ai_policy import AI_VERSION, TIER_STRENGTH, policy_seed, calibrated_strength
@@ -23,6 +24,7 @@ from autochess.autochess_catalog import (
 )
 
 MAX_PREP_ACTIONS = 64
+GOLD_VALUE = 0.48
 
 
 def commander_observation(match, cid):
@@ -191,21 +193,68 @@ def _roster_value(signature, cap, ruleset, augments):
     board = select_board(units, cap, ruleset, augments, visits=32)
     ids = {u['id'] for u in board}
     reserve = [u for u in units if u['id'] not in ids]
-    counts = Counter((u['serial'], u['star']) for u in units)
-    option = sum(
-        min(3.0, unit_power(u['serial'], u['star'], ruleset) * 0.035)
-        for u in reserve
-        if counts[(u['serial'], u['star'])] >= 2
-    )
-    return board_value(board, ruleset, augments), option, len(reserve)
+    assets = sum(sale_refund(u['serial'], u['star'], ruleset) for u in units)
+    return board_value(board, ruleset, augments), assets, len(reserve), roster_signature(board)
 
 
-def state_value(observation, state=None):
-    state = state or observation['own']
+def sale_refund(serial, star, ruleset):
+    cost = get_unit_cost(serial, ruleset)
+    return cost if star == 1 else max(cost, round(cost * 3 ** (star - 1) * 0.7))
+
+
+def roster_signature(units):
+    return tuple(sorted((u['serial'], u['star']) for u in units))
+
+
+def opponent_copies(observation):
+    return roster_signature(u for o in observation['opponents'] for u in o['units'])
+
+
+@lru_cache(maxsize=8192)
+def _formation_options(ruleset, mode, level, reroll_boost, signature, opponents, seed, board, cap):
+    own = Counter()
+    for serial, star in signature:
+        own[serial] += 3 ** (star - 1)
+    remaining = _belief_pool(ruleset, mode, signature + opponents)
+    odds = _shop_odds(ruleset, level, reroll_boost)
+    draws = [
+        Counter(s for _ in range(2) for s in _sample_serials(ruleset, odds, remaining, rng, 5))
+        for rng in (random.Random(seed + i) for i in range(3))
+    ]
+    options = []
+    weakest = min((unit_power(s, star, ruleset) for s, star in board), default=0.0)
+    cost_totals = Counter()
+    for serial, copies in remaining.items():
+        cost_totals[get_unit_cost(serial, ruleset)] += copies
+    for serial, copies in own.items():
+        if copies >= 9 or not remaining[serial]:
+            continue
+        star = 1 if copies < 3 else 2
+        need = 3**star - copies
+        cost = get_unit_cost(serial, ruleset)
+        tier_odds = odds.get(cost, 0)
+        if not tier_odds:
+            continue
+        # Partial progress also matters when two shops cannot finish the upgrade.
+        # A small prior keeps three samples from treating rare legal draws as impossible.
+        progress = sum(min(1.0, sample[serial] / need) ** 2 for sample in draws) / 3
+        prior = (tier_odds / 100) * remaining[serial] / cost_totals[cost]
+        if (serial, star) in board:
+            displaced = unit_power(serial, star, ruleset)
+        else:
+            displaced = weakest if len(board) >= cap else 0
+        upgrade = max(0, unit_power(serial, star + 1, ruleset) - displaced)
+        options.append((cost * need, upgrade * min(1.0, 0.85 * progress + 0.15 * prior / need)))
+    return tuple(options)
+
+
+def value_parts(observation, state, seed=0, *, include_options=True):
     ruleset = observation['ruleset']
-    power, option, reserve_count = _roster_value(
-        tuple(sorted((u['serial'], u['star']) for u in state['units'])),
-        population(state, ruleset),
+    signature = roster_signature(state['units'])
+    cap = population(state, ruleset)
+    power, assets, reserve_count, board = _roster_value(
+        signature,
+        cap,
         ruleset,
         tuple(sorted(state['augments'])),
     )
@@ -220,9 +269,78 @@ def state_value(observation, state=None):
     combat = power * (1.0 + 0.7 * danger) + math.tanh(relative / 30) * (4 + 8 * danger)
     gold = state['gold']
     horizon = max(1, min(5, state['hp'] / max(4, 3 + observation['round'] // 2)))
-    economy = gold * 0.48 + min(state.get('max_interest') or 5, gold // 10) * horizon * 0.65
-    economy += state['xp'] * 0.5 + (state['level'] - 1) * 3.0
-    return combat + economy + option - max(0, reserve_count - 4) * 0.45
+    option = 0.0
+    if include_options and signature:
+        options = _formation_options(
+            ruleset,
+            observation['mode'],
+            state['level'],
+            'aug_reroll' in state['augments'],
+            signature,
+            opponent_copies(observation),
+            seed,
+            board,
+            cap,
+        )
+        cash = gold + 2 * min(8, 5 + (observation['round'] + 1) // 3)
+        option = 0.55 * sum(value * min(1.0, cash / price) for price, value in options)
+    return dict(
+        combat=combat,
+        assets=GOLD_VALUE * assets,
+        development=option - max(0, reserve_count - 4) * 0.45,
+        cash=GOLD_VALUE * gold + min(state.get('max_interest', 5), gold // 10) * horizon * 0.65,
+    )
+
+
+def state_value(observation, state=None, seed=0, *, include_options=True):
+    return sum(
+        value_parts(
+            observation,
+            state or observation['own'],
+            seed,
+            include_options=include_options,
+        ).values()
+    )
+
+
+def _offers(state):
+    return tuple(
+        (slot['serial'], bool(slot.get('bought'))) if slot else None for slot in state['shop']
+    )
+
+
+def _prep_signature(state):
+    return (
+        roster_signature(state['units']),
+        state['level'],
+        state['xp'],
+        state['gold'],
+        state.get('free_rerolls'),
+        state.get('shop_locked'),
+        _offers(state),
+    )
+
+
+@dataclass
+class PrepContext:
+    seed: int
+    deadline: float | None = None
+    executed: list = field(default_factory=list)
+    failed: set = field(default_factory=set)
+    visited: set = field(default_factory=set)
+    recent_purchases: set = field(default_factory=set)
+    recent_sales: set = field(default_factory=set)
+    shop_epoch: int = 0
+    termination: str | None = None
+
+    @classmethod
+    def start(cls, observation, deadline=None):
+        context = cls(policy_seed(observation, 'commander'), deadline)
+        context.visited.add(_prep_signature(observation['own']))
+        return context
+
+    def expired(self):
+        return self.deadline is not None and time.perf_counter() >= self.deadline
 
 
 def candidate_actions(observation, state=None, *, include_sales=True):
@@ -251,7 +369,7 @@ def candidate_actions(observation, state=None, *, include_sales=True):
         actions.append(('xp', None))
     if s['gold'] >= 2 or (s.get('free_rerolls') or 0) > 0:
         actions.append(('reroll', None))
-    if not s.get('shop_locked'):
+    if not s.get('shop_locked') and any(slot and not slot.get('bought') for slot in s['shop']):
         actions.append(('lock', None))
     if include_sales:
         board = select_board(s['units'], cap, ruleset, s['augments'], visits=24)
@@ -262,58 +380,95 @@ def candidate_actions(observation, state=None, *, include_sales=True):
     return actions
 
 
-def sample_shop(observation, state, rng):
-    """Belief pool from initial public counts minus *observed* holdings only."""
-    ruleset = observation['ruleset']
-    counts = POOL_COUNTS_8P if observation['mode'] == 'ranked' else POOL_COUNTS
+def _belief_pool(ruleset, mode, signature):
+    counts = POOL_COUNTS_8P if mode == 'ranked' else POOL_COUNTS
     pool = {s: counts[get_unit_cost(s, ruleset)] for s in UNIT_CATALOG}
-    for units in [state['units']] + [o['units'] for o in observation['opponents']]:
-        for u in units:
-            pool[u['serial']] = max(0, pool[u['serial']] - 3 ** (u['star'] - 1))
-    odds = get_level_table(ruleset)[state['level']]['odds']
-    if 'aug_reroll' in state['augments']:
+    for serial, star in signature:
+        pool[serial] = max(0, pool[serial] - 3 ** (star - 1))
+    return pool
+
+
+def _shop_odds(ruleset, level, reroll_boost):
+    odds = get_level_table(ruleset)[level]['odds']
+    if reroll_boost:
         from autochess.autochess_match import AutoChessMatch
 
-        odds = AutoChessMatch._apply_reroll_odds_boost(odds, state['level'], ruleset)
+        odds = AutoChessMatch._apply_reroll_odds_boost(odds, level, ruleset)
+    return odds
+
+
+def _sample_serials(ruleset, odds, pool, rng, count):
+    pool = dict(pool)
+    by_cost = {
+        cost: [s for s in pool if get_unit_cost(s, ruleset) == cost and pool[s] > 0]
+        for cost, weight in sorted(odds.items())
+        if weight > 0
+    }
     result = []
-    for _ in range(len(state['shop'])):
-        serials = [
-            s for s, n in pool.items() if n > 0 and odds.get(get_unit_cost(s, ruleset), 0) > 0
-        ]
-        if not serials:
+    for _ in range(count):
+        costs = [cost for cost, serials in by_cost.items() if serials]
+        if not costs:
             result.append(None)
             continue
-        costs = sorted({get_unit_cost(s, ruleset) for s in serials})
         cost = rng.choices(costs, [odds[c] for c in costs])[0]
-        options = [s for s in serials if get_unit_cost(s, ruleset) == cost]
+        options = by_cost[cost]
         serial = rng.choices(options, [pool[s] for s in options])[0]
         pool[serial] -= 1
-        result.append(dict(serial=serial, bought=False))
+        if pool[serial] == 0:
+            options.remove(serial)
+        result.append(serial)
     return result
 
 
+def sample_shop(observation, state, rng):
+    """Belief pool from initial public counts minus observed holdings."""
+    ruleset = observation['ruleset']
+    pool = _belief_pool(
+        ruleset,
+        observation['mode'],
+        roster_signature(state['units']) + opponent_copies(observation),
+    )
+    odds = _shop_odds(ruleset, state['level'], 'aug_reroll' in state['augments'])
+    return [
+        dict(serial=s, bought=False) if s else None
+        for s in _sample_serials(ruleset, odds, pool, rng, len(state['shop']))
+    ]
+
+
 def preview_action(observation, action, seed=0, state=None):
-    s = copy.deepcopy(state or observation['own'])
+    """Return an independent preview for callers outside lookahead."""
+    return copy.deepcopy(_preview_action(observation, action, seed, state))
+
+
+def _preview_action(observation, action, seed=0, state=None):
+    """The planner reads leaves without mutating the fields shared with their parent."""
+    s = dict(state or observation['own'])
     kind, payload = action
     ruleset = observation['ruleset']
     if kind == 'buy':
         offer = s['shop'][payload]
         serial = offer['serial']
         s['gold'] -= get_unit_cost(serial, ruleset)
-        offer['bought'] = True
+        s['shop'] = list(s['shop'])
+        s['shop'][payload] = dict(offer, bought=True)
+        s['units'] = list(s['units'])
         s['units'].append(
             dict(id=f'preview_{len(s["units"])}_{payload}', serial=serial, star=1, location='bench')
         )
         for star in (1, 2):
             group = [u for u in s['units'] if u['serial'] == serial and u['star'] == star]
             if len(group) >= 3:
-                group[0]['star'] += 1
+                keeper = group[0]
                 removed = {u['id'] for u in group[1:3]}
-                s['units'] = [u for u in s['units'] if u['id'] not in removed]
+                s['units'] = [
+                    dict(u, star=star + 1) if u is keeper else u
+                    for u in s['units']
+                    if u['id'] not in removed
+                ]
     elif kind == 'sell':
         u = next(u for u in s['units'] if u['id'] == payload)
-        cost = get_unit_cost(u['serial'], ruleset)
-        s['gold'] += cost if u['star'] == 1 else max(cost, round(cost * 3 ** (u['star'] - 1) * 0.7))
+        s['gold'] += sale_refund(u['serial'], u['star'], ruleset)
+        s['units'] = list(s['units'])
         s['units'].remove(u)
     elif kind == 'xp':
         s['gold'] -= 4
@@ -322,6 +477,8 @@ def preview_action(observation, action, seed=0, state=None):
         while s['level'] < max(levels) and s['xp'] >= levels[s['level']]['xp_to_next']:
             s['xp'] -= levels[s['level']]['xp_to_next']
             s['level'] += 1
+        if s['level'] == max(levels):
+            s['xp'] = 0
     elif kind == 'reroll':
         if (s.get('free_rerolls') or 0) > 0:
             s['free_rerolls'] -= 1
@@ -406,102 +563,249 @@ def commander_features(observation, action, score=0.0):
     )
 
 
-def next_round_value(observation, state, seed):
-    """Observable-state, mean-field one-round forecast, not a hidden-state fork."""
-    # Forecast changes scalar economy/health fields and can replace the shop.
-    # Roster and publicly observed opponents are only read at this depth.
-    s = dict(state)
-    future = dict(observation, own=s, round=observation['round'] + 1)
+def _next_prep(observation, state, seed, gold, streak, values=None):
+    s = dict(state, gold=gold, streak=streak)
+    future = dict(observation, round=observation['round'] + 1)
     ruleset = observation['ruleset']
-    cap = population(s, ruleset)
-    board = select_board(s['units'], cap, ruleset, s['augments'], visits=24)
-    power = board_value(board, ruleset, s['augments'])
-    opponents = [
-        board_value(o['units'], ruleset, o['augments'])
-        for o in observation['opponents']
-        if o['units']
-    ]
-    if opponents:
-        loss_probability = sum(
-            1 / (1 + math.exp(max(-30, min(30, (power - p) / 15)))) for p in opponents
-        ) / len(opponents)
-        expected_loss = loss_probability * (3 + observation['round'] // 2 + max(1, cap // 2))
-        s['hp'] = max(0.0, s['hp'] - expected_loss)
-    if s['hp'] <= 0:
-        return -1000.0
-    streak = abs(s.get('streak') or 0)
-    s['gold'] += min(8, 5 + future['round'] // 3) + min(s.get('max_interest') or 5, s['gold'] // 10)
-    s['gold'] += 3 if streak >= 5 else 2 if streak >= 3 else 1 if streak >= 2 else 0
+    s['gold'] += min(8, 5 + future['round'] // 3) + min(s.get('max_interest', 5), gold // 10)
+    run = abs(streak)
+    s['gold'] += 3 if run >= 5 else 2 if run >= 3 else 1 if run >= 2 else 0
     levels = get_level_table(ruleset)
     s['xp'] += 2
     while s['level'] < max(levels) and s['xp'] >= levels[s['level']]['xp_to_next']:
         s['xp'] -= levels[s['level']]['xp_to_next']
         s['level'] += 1
+    if s['level'] == max(levels):
+        s['xp'] = 0
     if not s.get('shop_locked'):
         s['shop'] = sample_shop(future, s, random.Random(seed))
     s['shop_locked'] = False
+
+    def future_value(leaf):
+        if values is None:
+            return state_value(future, leaf, include_options=False)
+        key = (roster_signature(leaf['units']), leaf['gold'], leaf['level'])
+        if key not in values:
+            values[key] = state_value(future, leaf, include_options=False)
+        return values[key]
+
     return max(
         (
-            state_value(future, preview_action(future, action, seed, s))
-            for action in candidate_actions(future, include_sales=False)
-            if action[0] in ('buy', 'xp', 'end')
+            future_value(_preview_action(future, action, seed, s))
+            for action in candidate_actions(future, s, include_sales=False)
+            if action[0] in ('buy', 'end')
         ),
-        default=state_value(future),
     )
 
 
-def choose_commander_action(observation, profile, config=None, excluded=()):
+def _combat_risk(observation, state):
+    ruleset = observation['ruleset']
+    cap = population(state, ruleset)
+    power, _, _, _ = _roster_value(
+        roster_signature(state['units']), cap, ruleset, tuple(sorted(state['augments']))
+    )
+    opponents = [o for o in observation['opponents'] if o['units']]
+    if not opponents:
+        return 0.0, 0.0, 0.0
+    win, surviving_loss, damage = 0.0, 0.0, 0.0
+    for opponent in opponents:
+        enemy_power = board_value(opponent['units'], ruleset, opponent['augments'])
+        gap = max(-30, min(30, (power - enemy_power) / 15))
+        loss = 1 / (1 + math.exp(gap))
+        survivors = max(1, math.ceil(len(opponent['units']) * (0.25 + 0.75 * loss)))
+        hit = (3 if observation['mode'] == 'pve12' else 2) + observation['round'] // 2 + survivors
+        win += 1 - loss
+        if hit < state['hp']:
+            surviving_loss += loss
+            damage += loss * hit
+    return win / len(opponents), surviving_loss / len(opponents), damage / len(opponents)
+
+
+def _forecast(observation, state, seeds, *, next_values=None):
+    """Weight next prep by survival, using only publicly observable rosters."""
+    if not any(o['units'] for o in observation['opponents']):
+        streak = state.get('streak') or 0
+        return sum(
+            _next_prep(observation, state, seed, state['gold'], streak, next_values)
+            for seed in seeds
+        ) / len(seeds), 0.0
+    win, surviving_loss, damage = _combat_risk(observation, state)
+    elimination = max(0.0, 1.0 - win - surviving_loss)
+    streak = state.get('streak') or 0
+    future = 0.0
+    for probability, gold, streak_after in (
+        (win, state['gold'] + 1, max(0, streak) + 1),
+        (surviving_loss, state['gold'], min(0, streak) - 1),
+    ):
+        if probability:
+            future += (
+                probability
+                * sum(
+                    _next_prep(observation, state, seed, gold, streak_after, next_values)
+                    for seed in seeds
+                )
+                / len(seeds)
+            )
+    return future - damage * 0.5, elimination
+
+
+def next_round_value(observation, state, seed):
+    return _forecast(observation, state, (seed,))[0]
+
+
+def _branches(observation, state, action, context):
+    seed = context.seed + 17 * context.shop_epoch
+    seeds = range(seed, seed + 3) if action[0] == 'reroll' else (seed,)
+    for sample in seeds:
+        first = _preview_action(observation, action, sample, state)
+        yield _continuations(observation, state, first, action, sample, context)
+
+
+def _continuations(observation, original, first, action, seed, context):
+    yield first, (action,)
+    kind = action[0]
+    if kind in ('end', 'lock') or len(context.executed) + 1 >= MAX_PREP_ACTIONS:
+        return
+    purchased = {
+        u['id'] for u in first['units'] if u['id'].startswith('preview_') and u['star'] == 1
+    }
+    recent_sales = context.recent_sales
+    if kind == 'sell':
+        sold = next(u for u in original['units'] if u['id'] == action[1])
+        if sold['star'] == 1:
+            recent_sales = recent_sales | {sold['serial']}
+    if kind == 'reroll':
+        recent_sales = set()
+    for follow in candidate_actions(observation, first, include_sales=kind != 'reroll'):
+        if follow[0] in ('end', 'reroll', 'lock'):
+            continue
+        if follow[0] == 'sell' and follow[1] in purchased | context.recent_purchases:
+            continue
+        if _rebuys_sale(first, follow, recent_sales):
+            continue
+        after = _preview_action(observation, follow, seed, first)
+        if _prep_signature(after) not in context.visited:
+            yield after, (action, follow)
+    if kind == 'xp' and first['level'] == original['level']:
+        after, path = first, (action,)
+        while (
+            after['gold'] >= 4
+            and after['level'] == original['level']
+            and len(context.executed) + len(path) < MAX_PREP_ACTIONS
+        ):
+            after = _preview_action(observation, action, seed, after)
+            path += (action,)
+        if after['level'] > original['level'] and len(path) > 2:
+            yield after, path
+
+
+def _rebuys_sale(state, action, recent_sales):
+    if action[0] != 'buy':
+        return False
+    serial = state['shop'][action[1]]['serial']
+    return (
+        serial in recent_sales
+        and sum(u['serial'] == serial and u['star'] == 1 for u in state['units']) < 2
+    )
+
+
+def choose_commander_action(
+    observation, profile, config=None, excluded=(), *, context=None, include_features=True
+):
     config = config or {}
     started = time.perf_counter()
+    context = context or PrepContext.start(observation)
+    own = observation['own']
     strength = float(profile.get('strength', 50))
-    actions = [a for a in candidate_actions(observation) if tuple(a) not in excluded]
-    seed = policy_seed(observation, 'commander')
-    before = state_value(observation)
+    rejected = set(excluded) | context.failed
+    actions = [
+        a
+        for a in candidate_actions(observation)
+        if a[0] == 'end'
+        or (
+            a not in rejected
+            and not (a[0] == 'sell' and a[1] in context.recent_purchases)
+            and not _rebuys_sale(own, a, context.recent_sales)
+        )
+    ]
+    seed = context.seed
+    option_seed = seed + 700
+    forecast_seeds = (seed + 500, seed + 501)
+    values = {}
+    next_values = {}
+
+    def parts(state):
+        key = (roster_signature(state['units']), state['gold'], state['level'])
+        if key not in values:
+            values[key] = value_parts(observation, state, option_seed)
+        return values[key]
+
+    before = sum(parts(own).values())
     rows = []
     style = profile.get('style', config.get('style', 'balanced'))
+    search_incomplete = False
+    end_forecast = 0.0
     for action in actions:
-        state = preview_action(observation, action, seed)
-        value = state_value(observation, state)
-        # Every root uses the same sampled future; two-step continuation finds
-        # XP->buy, pair->merge and sell->purchase without clairvoyance.
-        if action[0] not in ('end', 'lock'):
-            continuations = candidate_actions(observation, state)
-            continuation = max(
-                (
-                    state_value(observation, preview_action(observation, a, seed + 1, state))
-                    for a in continuations
-                    if a[0] not in ('reroll', 'lock')
-                ),
-                default=value,
-            )
-            value = max(value, continuation)
-        if action[0] == 'reroll':
-            # Average multiple worlds; never select a different root per world.
-            values = []
-            for sample in range(3):
-                rolled = preview_action(observation, action, seed + sample)
-                values.append(
-                    max(
-                        (
-                            state_value(
-                                observation, preview_action(observation, a, seed + sample, rolled)
-                            )
-                            for a in candidate_actions(observation, rolled, include_sales=False)
-                            if a[0] in ('buy', 'end')
-                        ),
-                        default=before,
-                    )
+        if rows and context.expired():
+            search_incomplete = True
+            break
+        outcomes = []
+        lock_gain = None
+        for branches in _branches(observation, own, action, context):
+            leaves = [
+                (leaf, path)
+                for leaf, path in branches
+                if action[0] in ('end', 'lock') or _prep_signature(leaf) not in context.visited
+            ]
+            if not leaves:
+                continue
+
+            def quick_score(pair):
+                return sum(parts(pair[0]).values()) - 0.05 * len(pair[1])
+
+            shortlisted = [max(leaves, key=quick_score)]
+            if action[0] == 'xp':
+                # Preserve the best leaf from each reachable level for the shop forecast.
+                levels = {s['level'] for s, _ in leaves} - {shortlisted[0][0]['level']}
+                shortlisted.extend(
+                    max((pair for pair in leaves if pair[0]['level'] == level), key=quick_score)
+                    for level in sorted(levels)
                 )
-            value = sum(values) / len(values) - 0.4
-        if action[0] == 'lock':
-            value -= 0.5
-        # Identical future sampling across roots, averaged before root selection.
-        # Long-horizon terminal value is subsequently learned by PPO.
-        forecast = (
-            sum(next_round_value(observation, state, seed + 500 + sample) for sample in range(2))
-            / 2
-        )
-        value = 0.8 * value + 0.2 * forecast
+            estimates = []
+            for leaf, path in shortlisted:
+                leaf_parts = parts(leaf)
+                future, eliminated = _forecast(
+                    observation, leaf, forecast_seeds, next_values=next_values
+                )
+                if action[0] == 'lock':
+                    lock_gain = future - end_forecast
+                    if lock_gain <= 1e-9:
+                        continue
+                if action[0] == 'end':
+                    end_forecast = future
+                breakdown = {name: 0.8 * v for name, v in leaf_parts.items()}
+                breakdown['forecast'] = 0.2 * future
+                breakdown['survival_risk'] = -eliminated * (
+                    0.8
+                    * (
+                        leaf_parts['cash']
+                        + leaf_parts['assets']
+                        + max(0, leaf_parts['development'])
+                    )
+                    + 0.2 * (20 + 2 * len(observation['opponents']))
+                )
+                breakdown['sequence'] = -0.05 * (len(path) - 1)
+                estimates.append((breakdown, path, eliminated))
+            if estimates:
+                outcomes.append(max(estimates, key=lambda item: sum(item[0].values())))
+        if not outcomes:
+            continue
+        breakdown = {
+            k: sum(row[k] for row, _, _ in outcomes) / len(outcomes) for k in outcomes[0][0]
+        }
+        value = sum(breakdown.values())
+        if action[0] == 'reroll':
+            value -= 0.4
         if (
             (style == 'fast_lv' and action[0] == 'xp')
             or (style == 'reroll' and action[0] == 'reroll')
@@ -514,13 +818,18 @@ def choose_commander_action(observation, profile, config=None, excluded=()):
             value += 0.08 * len(
                 set(UNIT_CATALOG[serial]['traits']) & set(profile.get('preferred_traits', []))
             )
-        rows.append(
-            dict(
-                action=action,
-                score=value,
-                features=commander_features(observation, action, value - before),
-            )
+        row = dict(
+            action=action,
+            score=value,
+            breakdown=breakdown,
+            plan_length=max(len(path) for _, path, _ in outcomes),
+            elimination_probability=sum(probability for _, _, probability in outcomes)
+            / len(outcomes),
+            lock_gain=lock_gain if action[0] == 'lock' else None,
         )
+        if include_features or config.get('commander_policy') == 'network-v2':
+            row['features'] = commander_features(observation, action, value - before)
+        rows.append(row)
     model_error = None
     if config.get('commander_policy') == 'network-v2':
         try:
@@ -550,6 +859,11 @@ def choose_commander_action(observation, profile, config=None, excluded=()):
     return dict(
         action=selected['action'],
         score=selected['score'],
+        breakdown=selected['breakdown'],
+        plan_length=selected['plan_length'],
+        elimination_probability=selected['elimination_probability'],
+        lock_gain=selected['lock_gain'],
+        search_incomplete=search_incomplete,
         rows=rows,
         regret=best['score'] - selected['score'],
         policy=AI_VERSION,
@@ -660,6 +974,57 @@ def apply_commander_action(match, cid, action):
     return True
 
 
+def execute_prep_action(match, cid, action, context):
+    """Apply one engine action and update the shared training/live prep context."""
+    kind, payload = action
+    if kind == 'end':
+        context.termination = 'end'
+        return True
+    cmd = match.commanders[cid]
+    old_ids = {u['id'] for u in cmd['units']} if kind == 'buy' else set()
+    sold = next((u for u in cmd['units'] if u['id'] == payload), None) if kind == 'sell' else None
+    if not apply_commander_action(match, cid, action):
+        context.failed.add(action)
+        return False
+    context.executed.append(action)
+    context.failed.clear()
+    if kind == 'reroll':
+        context.recent_purchases.clear()
+        context.recent_sales.clear()
+        context.shop_epoch += 1
+    elif kind == 'buy':
+        context.recent_purchases.update(
+            u['id'] for u in cmd['units'] if u['id'] not in old_ids and u['star'] == 1
+        )
+    elif kind == 'sell':
+        context.recent_purchases.discard(payload)
+        if sold and sold['star'] == 1:
+            context.recent_sales.add(sold['serial'])
+    context.visited.add(_prep_signature(cmd))
+    if kind == 'lock':
+        context.termination = 'lock'
+    elif len(context.executed) >= MAX_PREP_ACTIONS:
+        context.termination = 'action_limit'
+    return True
+
+
+def finish_prep(match, cid, strength):
+    deploy_best_board(match, cid)
+    for unit in match.board_units(cid):
+        role = UNIT_CATALOG[unit['serial']]['role']
+        stance = (
+            'aggressive'
+            if role == 'assassin'
+            else 'defensive'
+            if role in ('ranged', 'support', 'summoner')
+            else 'balanced'
+        )
+        match.set_stance(cid, unit['id'], stance)
+    match.auto_arrange(cid)
+    if strength >= 35:
+        optimize_formation(match, cid, strength)
+
+
 def run_planned_prep(match, cid):
     from autochess.autochess_ai import pick_augment_for_commander
 
@@ -694,44 +1059,48 @@ def run_planned_prep(match, cid):
         )
         if selected:
             match.pick_augment(cid, selected)
-    excluded = set()
+    budget_ms = config.get('commander_ms', 200)
+    deadline = started + budget_ms / 1000 if budget_ms > 0 else None
+    context = PrepContext.start(commander_observation(match, cid), deadline)
     decisions = []
-    for _ in range(MAX_PREP_ACTIONS):
+    while not context.termination:
+        if context.expired():
+            context.termination = 'budget'
+            break
         observation = commander_observation(match, cid)
-        decision = choose_commander_action(observation, profile, config, excluded)
-        action = tuple(decision['action'])
-        decisions.append({k: v for k, v in decision.items() if k != 'rows'})
-        if action[0] == 'end':
-            break
-        if not apply_commander_action(match, cid, action):
-            excluded.add(action)
-        else:
-            excluded.clear()
-            if action[0] == 'lock':
-                break
-        budget_ms = config.get('commander_ms', 200)
-        if budget_ms > 0 and (time.perf_counter() - started) * 1000 >= budget_ms:
-            break
-    deploy_best_board(match, cid)
-    for unit in match.board_units(cid):
-        role = UNIT_CATALOG[unit['serial']]['role']
-        match.set_stance(
-            cid,
-            unit['id'],
-            'aggressive'
-            if role == 'assassin'
-            else 'defensive'
-            if role in ('ranged', 'support', 'summoner')
-            else 'balanced',
+        decision = choose_commander_action(
+            observation, profile, config, context=context, include_features=False
         )
-    match.auto_arrange(cid)
-    if profile['strength'] >= 35:
-        optimize_formation(match, cid, profile['strength'])
+        action = tuple(decision['action'])
+        reverse_sale = action[0] == 'sell' and action[1] in context.recent_purchases
+        success = execute_prep_action(match, cid, action, context)
+        decisions.append(
+            dict(
+                {k: v for k, v in decision.items() if k != 'rows'},
+                success=success,
+                reverse_sale=reverse_sale,
+            )
+        )
+        if decision['search_incomplete'] or (context.expired() and not context.termination):
+            context.termination = 'budget'
+    finish_prep(match, cid, profile['strength'])
     if not hasattr(match, '_ai_diagnostics'):
         match._ai_diagnostics = {}
     match._ai_diagnostics[cid] = dict(
         version=AI_VERSION,
         strength=profile['strength'],
         actions=decisions,
+        termination=context.termination,
+        unfinished_plan=bool(
+            decisions
+            and (
+                decisions[-1]['search_incomplete']
+                or (
+                    context.termination in ('budget', 'action_limit')
+                    and decisions[-1]['plan_length'] > 1
+                )
+            )
+        ),
+        board_after_prep=[(u['serial'], u['star']) for u in match.board_units(cid)],
         elapsed_ms=(time.perf_counter() - started) * 1000,
     )

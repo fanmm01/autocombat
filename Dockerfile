@@ -7,6 +7,7 @@ COPY webgal-adv/engine/packages/webgal/package.json /app/webgal-adv/engine/packa
 RUN npm --prefix frontend ci --no-audit --no-fund && npm --prefix webgal-adv/engine ci --no-audit --no-fund
 COPY frontend/ /app/frontend/
 COPY webgal-adv/ /app/webgal-adv/
+COPY ["docs/游戏总机制.md", "/app/docs/游戏总机制.md"]
 COPY scripts/build_frontends.cjs /app/scripts/build_frontends.cjs
 COPY scripts/build/ /app/scripts/build/
 RUN npm --prefix frontend run build

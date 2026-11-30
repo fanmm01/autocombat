@@ -1,3 +1,10 @@
+import { usePrepMotion } from './usePrepMotion';
+import type { AutoChessUiEvent } from './types';
+import { useCombatPlayback } from './useCombatPlayback';
+import { unitPoses } from './playback/visuals';
+import { IMPACT } from './playback/CombatPlayback';
+import { createBrowserFeedback } from './browserFeedback';
+import type { Sound } from './playback/feedback';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   Award,
@@ -172,7 +179,7 @@ export function AutoChessPage({
   const [now, setNow] = useState(Date.now);
   const [wikiTarget, setWikiTarget] = useState<AutoChessWikiTarget | null>(null);
   const [nameDraft, setNameDraft] = useState(playerName);
-  const [frameSeq, setFrameSeq] = useState(1);
+
   const [starUpIds, setStarUpIds] = useState<Record<string, boolean>>({});
   const prevStarsRef = useRef<Record<string, number>>({});
   const lastFrameSigRef = useRef('');
@@ -191,6 +198,51 @@ export function AutoChessPage({
   const activeMatch = room?.match ?? match;
   const viewRuleset = activeMatch ? activeMatch.ruleset ?? 'standard' : ruleset;
   const speed = speedOverride ?? (activeMatch?.ruleset === 'half_hs' ? 2 : 1);
+  const [audioEnabled, setAudioEnabled] = useState(true);
+  const [audioVolume, setAudioVolume] = useState(0.35);
+  const [motionQuality, setMotionQuality] = useState<'standard' | 'smooth' | 'minimal'>('standard');
+  const feedbackRef = useRef<ReturnType<typeof createBrowserFeedback> | null>(null);
+  const playedSound = useRef('');
+  const resultSound = useRef('');
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(media.matches || document.documentElement.dataset.reduced === 'true' || motionQuality === 'minimal');
+    update(); media.addEventListener('change', update);
+    const observer = new MutationObserver(update); observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-reduced'] });
+    return () => { media.removeEventListener('change', update); observer.disconnect(); };
+  }, [motionQuality]);
+  useEffect(() => {
+    const feedback = createBrowserFeedback(); feedbackRef.current = feedback; setMotionQuality(feedback.mixer.settings.quality); setAudioEnabled(feedback.mixer.settings.sound); setAudioVolume(feedback.mixer.settings.volume);
+    return () => { feedback.dispose(); feedbackRef.current = null; };
+  }, []);
+  const presentation = useCombatPlayback(activeMatch, speed, Boolean(room), reduced);
+  const playback = presentation.playback;
+  useEffect(() => {
+    const key = `${playback.view}:${playback.frame?.seq}`;
+    if (playback.frame && playback.progress >= IMPACT && key !== playedSound.current) {
+      playedSound.current = key;
+      const events = playback.frame.vfx_events ?? [];
+      if (events.some(e => e.type === 'action')) feedbackRef.current?.mixer.play(events.some(e => e.vfx_kind === 'summon') ? 'summon' : 'cast');
+      if (events.some(e => e.popups?.some(p => p.kind === 'dmg'))) feedbackRef.current?.mixer.play('hit');
+    }
+  });
+  useEffect(() => {
+    if (!activeMatch || playback.settling || !['round_result', 'finished'].includes(activeMatch.phase)) return;
+    const key = `${activeMatch.id}:${activeMatch.round_num}:${activeMatch.phase}`;
+    if (resultSound.current === key) return;
+    resultSound.current = key;
+    const won = activeMatch.phase === 'finished' ? activeMatch.winner_id === activeMatch.player.id : activeMatch.last_round_report?.won;
+    feedbackRef.current?.mixer.play(won ? 'win' : 'lose');
+  });
+  const prepMotion = usePrepMotion(reduced, () => feedbackRef.current?.mixer.play('merge'));
+  useEffect(() => { prepMotion.clear(); }, [activeMatch?.id, activeMatch?.round_num, activeMatch?.phase, activeMatch?.watching_cid]);
+  const actionFeedback = (action: string, events: AutoChessUiEvent[] = []) => {
+    const sound: Record<string, Sound> = { buy: 'purchase', sell: 'sell', reroll: 'reroll', deploy: 'drop', recall: 'drop', swap: 'drop', move_bench: 'drop', pick_augment: 'augment' };
+    if (sound[action]) feedbackRef.current?.mixer.play(sound[action]);
+    prepMotion.start(events);
+  };
+
   const catalog = (loadedCatalog?.ruleset ?? 'standard') === viewRuleset ? loadedCatalog : null;
   const halfHsLobby = ruleset === 'half_hs';
 
@@ -308,7 +360,7 @@ export function AutoChessPage({
       : `${activeMatch.id}-${activeMatch.round_num}-none`;
     if (sig !== lastFrameSigRef.current) {
       lastFrameSigRef.current = sig;
-      setFrameSeq(s => s + 1);
+
     }
 
     // Star-up highlight in prep
@@ -353,14 +405,16 @@ export function AutoChessPage({
       delay = 250;
     } else if (activeMatch.phase === 'combat' && autoPlay) {
       action = 'step_combat';
-      delay = 520 / speed;
+      if (playback.pending > 2 || document.hidden) return;
+      payload = { steps: 4 };
+      delay = 0;
     } else if (activeMatch.phase === 'round_result') {
       action = 'next_round';
       delay = 15_000;
     } else return;
     const timer = window.setTimeout(() => void act(action, payload, true), delay);
     return () => window.clearTimeout(timer);
-  }, [activeMatch, busy, remaining, autoPlay, speed, isPvpRoom]);
+  }, [activeMatch, busy, remaining, autoPlay, speed, isPvpRoom, playback, presentation.revision]);
 
   const flushSoloSpectate = async () => {
     const view = soloView.current;
@@ -396,11 +450,13 @@ export function AutoChessPage({
     if (!activeMatch || inFlight.current) return;
     inFlight.current = true;
     if (action !== 'step_combat') setBusy(true);
+    if (['skip_combat', 'resolve_combat'].includes(action)) presentation.reset();
     try {
       if (room) {
         const target = roomView.current;
         const res = await sendRoomAction(room.code, action, payload, target);
         setRoom(current => current?.code === room.code && target === roomView.current ? res.room : current);
+        if (res.ok) actionFeedback(action, res.ui_events);
         if (res.message && (!silent || !res.ok)) setNotice(res.message);
       } else if (match) {
         const view = soloView.current;
@@ -420,6 +476,7 @@ export function AutoChessPage({
           setRankedSettlement(res.ranked_settlement);
         }
         if (res.match.phase === 'finished') setConfirmSurrender(false);
+        if (res.ok) actionFeedback(action, res.ui_events);
         if (res.message && (!silent || !res.ok)) setNotice(res.message);
         if (res.match.phase !== 'combat' || match.phase !== 'combat') setAutoPlay(true);
       }
@@ -1484,11 +1541,12 @@ export function AutoChessPage({
 
   // ── Playing View (PvE / Lobby4 / PvP Room) ───────────────────────────────
   const p = activeMatch.player;
-  const boardW = activeMatch.live_snapshot?.width || activeMatch.map.width;
-  const boardH = activeMatch.live_snapshot?.height || activeMatch.map.height;
-  const terrain = activeMatch.live_snapshot?.terrain || activeMatch.map.terrain || {};
+  const displaySnapshot = playback.frame?.snapshot ?? playback.snapshot;
+  const boardW = displaySnapshot?.width || activeMatch.map.width;
+  const boardH = displaySnapshot?.height || activeMatch.map.height;
+  const terrain = displaySnapshot?.terrain || activeMatch.map.terrain || {};
   const deployColsY = new Set((activeMatch.live_snapshot?.deploy_cols || activeMatch.map.deploy_cols)?.Y || []);
-  const latestFrame = activeMatch.combat_frames[activeMatch.combat_frames.length - 1] || null;
+  const latestFrame = playback.frame;
   const latestVfxEvents = latestFrame?.vfx_events || [];
 
   const actingUids = new Set<string>();
@@ -1552,6 +1610,8 @@ export function AutoChessPage({
     isDying: boolean,
     isSummon: boolean,
     motionClass = '',
+    lagHpPct = hpPct,
+    hitFlash = 0,
   ) => {
     // Fixed team color rings: left/friendly always #5b46e8, right/enemy always #df4e3b
     const ringColor = team === 'Y' ? '#5b46e8' : '#df4e3b';
@@ -1619,6 +1679,7 @@ export function AutoChessPage({
           )}
         </g>
 
+        <circle className="ac-hit-flash" cx={0} cy={0} r={r} fill="#fff" opacity={hitFlash * 0.5} pointerEvents="none" />
         {/* Character Name ABOVE Token */}
         <g transform={`translate(0, ${-r - 11})`} className="ac-name-pill">
           <rect
@@ -1638,7 +1699,9 @@ export function AutoChessPage({
 
         {/* HP & Shield Bar BELOW Token */}
         <rect x={-r} y={r + 4} width={r * 2} height={4.8} rx={2} fill="#e5e7eb" />
+        <rect className="ac-hp-lag" x={-r} y={r + 4} width={Math.max(0, Math.min(1, lagHpPct)) * r * 2} height={4.8} rx={2} fill="#f4dca1" />
         <rect
+          className="ac-hp-live"
           x={-r}
           y={r + 4}
           width={Math.max(0, Math.min(1, hpPct)) * r * 2}
@@ -1713,7 +1776,23 @@ export function AutoChessPage({
   );
 
   return (
-    <div className="page ac-page ac-page-playing">
+    <div className="page ac-page ac-page-playing" data-motion={reduced ? 'minimal' : motionQuality}>
+      <div className="ac-motion-settings">
+        <label>动效 <select aria-label="动效品质" value={motionQuality} onChange={e => {
+          const quality = e.target.value as 'standard' | 'smooth' | 'minimal'; setMotionQuality(quality);
+          if (feedbackRef.current) { feedbackRef.current.mixer.settings.quality = quality; feedbackRef.current.save(); }
+        }}><option value="standard">标准</option><option value="smooth">流畅</option><option value="minimal">极简</option></select></label>
+        <button className="button subtle compact-button" onClick={() => {
+          const feedback = feedbackRef.current; if (!feedback) return;
+          feedback.mixer.settings.sound = !feedback.mixer.settings.sound; setAudioEnabled(feedback.mixer.settings.sound); feedback.save();
+        }}>{audioEnabled ? '音效：开' : '音效：关'}</button>
+        <label>音量 <input aria-label="音效音量" type="range" min="0" max="1" step="0.05" value={audioVolume} onChange={e => {
+          const volume = Number(e.target.value); setAudioVolume(volume);
+          if (feedbackRef.current) { feedbackRef.current.mixer.settings.volume = volume; feedbackRef.current.save(); }
+        }} /></label>
+        {activeMatch.motion_protocol !== 1 && <small>服务器兼容模式：部分动效需更新后端</small>}
+        {activeMatch.phase === 'combat' && playback.stalled && <small>同步战况中…</small>}
+      </div>
       {/* Top HUD */}
       <section className="panel ac-hud">
         <div className="ac-hud-group">
@@ -2004,7 +2083,7 @@ export function AutoChessPage({
                 )}
                 {activeMatch.phase === 'combat' && !isPvpRoom && (
                   <>
-                    <button className="button subtle" onClick={() => setSpeedOverride(speed === 8 ? 1 : speed * 2)}>
+                    <button className="button subtle" onClick={() => setSpeedOverride(speed === 4 ? 1 : speed * 2)}>
                       <FastForward size={14} /> 倍率调节 {speed}x
                     </button>
                     <button className="button subtle" onClick={() => setAutoPlay(v => !v)}>
@@ -2079,8 +2158,10 @@ export function AutoChessPage({
 
             <div className="ac-board-scroll">
               <svg
+                ref={presentation.boardRef}
+                data-cell={cellSize} data-pad-x={padL} data-pad-y={padT} data-frame-seq={playback.frame?.seq ?? -1}
                 className="ac-board-svg"
-                style={{ '--ac-cols': boardW } as CSSProperties}
+                style={{ '--ac-cols': boardW, '--ac-speed-scale': 1 / speed } as CSSProperties}
                 viewBox={`0 0 ${svgW} ${svgH}`}
                 role="img"
                 aria-label="自走棋战场棋盘"
@@ -2193,6 +2274,7 @@ export function AutoChessPage({
                         key={u.id}
                         className="ac-board-unit ac-unit-group"
                         style={{ transform: `translate(${cx}px, ${cy}px)` }}
+                        data-ac-owned-id={u.id}
                         data-ac-serial={u.serial}
                         onMouseEnter={e => hoverWiki.startHover(u.serial, u.star, e.currentTarget)}
                         onMouseLeave={hoverWiki.leaveTarget}
@@ -2222,25 +2304,22 @@ export function AutoChessPage({
 
                 {/* Combat / Round-Result snapshot units with smooth glide, attack lunge, hit shake */}
                 {activeMatch.phase !== 'prep' &&
-                  activeMatch.live_snapshot?.units.map((u: AutoChessCombatUnit) => {
+                  unitPoses(playback.previous, playback.frame, playback.snapshot, playback.progress, reduced).map(pose => {
+                    const u = pose.unit;
                     const pt = u.coord ? parseCoordStr(u.coord) : null;
-                    if (!pt || (u.hp <= 0 && !u.dying)) return null;
-                    const cx = padL + pt[0] * cellSize + cellSize / 2;
-                    const cy = padT + pt[1] * cellSize + cellSize / 2;
+                    if (!pt || pose.alpha <= 0) return null;
+                    const cx = padL + (pose.x + 0.5) * cellSize;
+                    const cy = padT + (pose.y + 0.5) * cellSize;
                     const starCount = u.name.match(/★/g)?.length || 1;
                     const canWiki = !u.is_summon && Boolean(u.serial);
-                    const motionCls = actingUids.has(u.uid)
-                      ? u.team === 'Y'
-                        ? 'ac-token-lunge'
-                        : 'ac-token-lunge-left'
-                      : hitUids.has(u.uid)
-                      ? 'ac-token-hit'
-                      : '';
+                    const motionCls = '';
                     return (
                       <g
                         key={u.uid}
-                        className={`${canWiki ? 'ac-board-unit ' : ''}ac-unit-group`}
-                        style={{ transform: `translate(${cx}px, ${cy}px)` }}
+                        className={`${canWiki ? 'ac-board-unit ' : ''}ac-unit-group ac-playback-unit`}
+                        style={{ transform: `translate(${cx}px, ${cy}px) scale(${pose.scale})`, opacity: pose.alpha }}
+                        data-ac-uid={u.uid}
+                        data-hp-width={cellSize * (u.is_summon ? 0.54 : 0.66)}
                         data-ac-serial={canWiki ? u.serial : undefined}
                         onMouseEnter={
                           canWiki ? e => hoverWiki.startHover(u.serial, starCount, e.currentTarget) : undefined
@@ -2253,13 +2332,15 @@ export function AutoChessPage({
                           u.name.replace(/★+/g, ''),
                           u.team,
                           starCount,
-                          u.hp / Math.max(1, u.max_hp),
-                          u.shield,
+                          pose.hp / Math.max(1, u.max_hp),
+                          pose.shield,
                           u.flying,
                           latestFrame?.actor_uid === u.uid,
                           u.dying,
                           u.is_summon,
                           motionCls,
+                          pose.lagHp / Math.max(1, u.max_hp),
+                          pose.hit,
                         )}
                       </g>
                     );
@@ -2269,7 +2350,12 @@ export function AutoChessPage({
                 {activeMatch.phase !== 'prep' && (
                   <AutoChessVfxLayer
                     events={latestVfxEvents}
-                    frameKey={frameSeq}
+                    frameKey={`${playback.view}:${latestFrame?.seq ?? -1}`}
+                    playback={playback}
+                    width={svgW}
+                    height={svgH}
+                    reduced={reduced}
+                    quality={motionQuality}
                     cellCenter={cellCenter}
                   />
                 )}
@@ -2392,7 +2478,7 @@ export function AutoChessPage({
 
           {/* Post-Round Telemetry & MVP */}
           {activeMatch.last_round_report &&
-            (activeMatch.phase === 'round_result' || activeMatch.phase === 'finished') && (
+            (activeMatch.phase === 'round_result' || activeMatch.phase === 'finished') && !playback.settling && (
               <section
                 className={
                   'panel ac-telemetry-panel ' +
@@ -2491,6 +2577,8 @@ export function AutoChessPage({
                   <button
                     key={u.id}
                     type="button"
+                    data-ac-owned-id={u.id}
+                    data-ac-bench-idx={idx}
                     data-ac-serial={u.serial}
                     className={
                       'ac-bench-slot filled ' +
@@ -2526,7 +2614,7 @@ export function AutoChessPage({
                     <Lock size={16} aria-hidden="true" />
                   </div>
                 ) : (
-                  <div key={`empty_${idx}`} className="ac-bench-slot">
+                  <div key={`empty_${idx}`} className="ac-bench-slot" data-ac-bench-idx={idx}>
                     <span className="muted">空位 {idx + 1}</span>
                   </div>
                 ),
@@ -2577,7 +2665,7 @@ export function AutoChessPage({
                 slot ? (
                   <div
                     key={idx}
-                    className="ac-shop-slot-wrap"
+                    className="ac-shop-slot-wrap" data-ac-shop-idx={idx}
                     data-ac-serial={slot.serial}
                     onMouseEnter={e => {
                       if (!slot.bought) hoverWiki.startHover(slot.serial, 1, e.currentTarget);
@@ -2587,7 +2675,7 @@ export function AutoChessPage({
                     <button
                       type="button"
                       disabled={busy || activeMatch.phase !== 'prep' || slot.bought || p.gold < slot.cost}
-                      className={`ac-shop-card cost-${slot.cost} ${slot.bought ? 'bought' : ''}`}
+                      className={`ac-shop-card cost-${slot.cost} ${slot.bought ? 'bought' : ''} ${slot.hint?.includes('★') ? 'ac-can-merge' : ''}`}
                       onClick={() => {
                         hoverWiki.closeNow();
                         void act('buy', { slot_index: slot.slot_index });
@@ -2667,7 +2755,7 @@ export function AutoChessPage({
       )}
 
       <AutoChessRankedSummaryModal
-        settlement={rankedSettlement}
+        settlement={playback.settling ? null : rankedSettlement}
         onClose={() => setRankedSettlement(null)}
         onPlayAgain={() => {
           setRankedSettlement(null);

@@ -20,6 +20,7 @@ class MiniGameApp {
   private account: AutoChessAccount | null = null;
   private readonly catalogs = new Map<AutoChessRuleset, AutoChessCatalog>();
   private activeName: ActiveSceneName = 'lobby';
+  private foreground = true;
   private shareRoomCode: string | null = null;
 
   private readonly lobby: LobbyScene;
@@ -81,18 +82,21 @@ class MiniGameApp {
   }
 
   private switchToLobby(): void {
+    this.stage.cancelTouch(); this.stage.feedback.mixer.stop();
     this.leaveCurrent();
     this.activeName = 'lobby';
     this.lobby.onEnter();
   }
 
   private switchToRooms(initialCode?: string): void {
+    this.stage.cancelTouch(); this.stage.feedback.mixer.stop();
     this.leaveCurrent();
     this.activeName = 'rooms';
     this.rooms.onEnter(initialCode);
   }
 
   private switchToMatch(match: AutoChessMatchState, room?: AutoChessRoomState): void {
+    this.stage.cancelTouch(); this.stage.feedback.mixer.stop();
     this.leaveCurrent();
     this.activeName = 'match';
     this.match.onEnter(match, room);
@@ -133,6 +137,7 @@ class MiniGameApp {
   private setupLifecycle(): void {
     wx.onWindowResize?.(() => this.stage.resize());
     wx.onShow(res => {
+      this.foreground = true; this.stage.feedback.setForeground(true);
       this.stage.resize();
       if (this.activeName === 'rooms') this.rooms.setForeground(true);
       if (this.activeName === 'match') this.match.setForeground(true);
@@ -141,6 +146,7 @@ class MiniGameApp {
       }
     });
     wx.onHide(() => {
+      this.foreground = false; this.stage.cancelTouch(); this.stage.feedback.setForeground(false);
       if (this.activeName === 'rooms') this.rooms.setForeground(false);
       if (this.activeName === 'match') this.match.setForeground(false);
     });
@@ -166,7 +172,12 @@ class MiniGameApp {
   }
 
   private startLoop(): void {
-    const tick = () => {
+    let lastFrame = -Infinity;
+    const tick = (time: number) => {
+      // Static menus do not need sixty complete Canvas redraws per second.
+      const interval = this.activeName === 'match' ? 0 : 1000 / 30;
+      if (!this.foreground || time - lastFrame < interval) { requestAnimationFrame(tick); return; }
+      lastFrame = time;
       this.stage.beginFrame();
       if (this.activeName === 'lobby') this.lobby.render();
       else if (this.activeName === 'rooms') this.rooms.render();

@@ -1,0 +1,104 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const { createRequire } = require('node:module');
+const esbuild = createRequire(path.resolve(__dirname, '../../frontend/package.json'))('esbuild');
+const root = path.resolve(__dirname, '../..');
+function bundle(relative) {
+  const code = esbuild.buildSync({ entryPoints: [path.join(root, relative)], bundle: true, platform: 'node', format: 'cjs', write: false,
+    define: { 'import.meta.env': '{}' }, alias: { '@shared': path.join(root, 'frontend/src') }, logLevel: 'silent' }).outputFiles[0].text;
+  const module = { exports: {} }; new Function('module', 'exports', 'require', code)(module, module.exports, require); return module.exports;
+}
+function setup() {
+  const handlers = {}, drawn = [], saves = [];
+  const createCanvas = () => {
+    let depth = 0;
+    const methods = { save: () => { depth++; }, restore: () => { assert.ok(depth > 0, 'balanced canvas restore'); depth--; },
+      measureText: s => ({ width: String(s).length * 8 }), fillText: s => drawn.push(String(s)), strokeText: () => {},
+      createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }) };
+    const ctx = new Proxy(methods, { get: (t, key) => key in t ? t[key] : () => {}, set: (t, key, value) => (t[key] = value, true) });
+    const canvas = { width: 0, height: 0, getContext: () => ctx }; saves.push(() => depth); return canvas;
+  };
+  global.wx = { createCanvas, createImage: () => ({}), getWindowInfo: () => ({ windowWidth: 1280, windowHeight: 720, pixelRatio: 1 }),
+    getStorageSync: () => '', setStorageSync() {}, onTouchStart: cb => handlers.start = cb, onTouchMove: cb => handlers.move = cb,
+    onTouchEnd: cb => handlers.end = cb, onTouchCancel: cb => handlers.cancel = cb, showModal() {} };
+  const { Stage } = bundle('minigame/src/rendering/ui.ts'); const stage = new Stage();
+  return { stage, handlers, drawn, saves };
+}
+const touch = (id, x, y) => ({ changedTouches: [{ identifier: id, clientX: x, clientY: y }], touches: [{ identifier: id, clientX: x, clientY: y }] });
+function matchFixture() {
+  const u = { id: 'owned', serial: 'Y1', name: '测试棋子', cost: 1, role: 'tank', traits: [], range: 1, tag: '', star: 1,
+    location: 'board', bench_idx: null, coord: 'A1', stance: 'balanced' };
+  return { id: 'm', motion_protocol: 1, mode: 'lobby4', ruleset: 'standard', arena_name: '测试棋盘', arena_preset: 'test', round_num: 1,
+    phase: 'prep', watching_cid: 'p', lineup: null, prep_deadline: 0, winner_id: null, combat_frames: [],
+    map: { width: 10, height: 7, terrain: { C2: 'wall' }, deploy_cols: { Y: [0, 1, 2], X: [7, 8, 9] } },
+    player: { id: 'p', name: '棋手', hp: 100, max_hp: 100, gold: 20, level: 2, xp: 0, xp_to_next: 4, max_pop: 2,
+      max_interest: 5, free_rerolls: 0, streak: 0, shop_locked: false, shop: [null, null, null, null, null],
+      board: [u], bench: [], bench_capacity: 6, synergies: [], augments: [], pending_augments: [], placement: null },
+    commanders: [], last_round_report: null, logs: [] };
+}
+test('native touch capture keeps dragging separate from scrolling and ignores a second finger', () => {
+  const { stage, handlers } = setup(); const events = [];
+  stage.addHitRegion({ x: 100, y: 100, w: 100, h: 100, onTap: () => events.push('tap'), onDragStart: () => events.push('start'),
+    onDragMove: () => events.push('move'), onDrop: () => events.push('drop'), onDragCancel: () => events.push('cancel') });
+  stage.addScrollZone({ x: 0, y: 0, w: 1280, h: 720, key: 's', contentHeight: 1400, getOffset: () => 100, onScroll: () => events.push('scroll') });
+  handlers.start(touch(1, 120, 120)); handlers.move(touch(2, 500, 500)); handlers.end(touch(2, 500, 500));
+  handlers.move(touch(1, 140, 140)); handlers.end(touch(1, 200, 200)); assert.deepEqual(events, ['start', 'move', 'drop']);
+  handlers.start(touch(1, 120, 120)); handlers.end(touch(1, 120, 120)); assert.equal(events.at(-1), 'tap');
+  handlers.start(touch(1, 120, 120)); handlers.move(touch(1, 150, 150)); stage.cancelTouch(); assert.equal(events.at(-1), 'cancel');
+});
+test('scene renders with balanced canvas state and dispatches exact board, bench and sell drops', async () => {
+  const { stage, saves } = setup(); const { MatchScene } = bundle('minigame/src/scenes/MatchScene.ts');
+  const scene = new MatchScene({ stage, getAccount: () => null, setAccount() {}, getCatalog: () => null, backToLobby() {} });
+  const m = matchFixture(); scene.onEnter(m); stage.beginFrame(); scene.render(); stage.endFrame();
+  for (const depth of saves) assert.equal(depth(), 0);
+  const calls = []; scene.dispatchAction = async (action, payload) => { calls.push({ action, payload }); scene.drag = null; };
+  const unit = m.player.board[0], g = scene.boardGeometry;
+  const handlers = scene.dragHandlers(unit);
+  handlers.onDragStart(200, 200); handlers.onDrop(g.gx + g.cell * 1.5, g.gy + g.cell * 0.5);
+  assert.deepEqual(calls.pop(), { action: 'deploy', payload: { unit_id: unit.id, coord: 'B1' } });
+  const rect = scene.benchRects.get(4); handlers.onDragStart(200, 200); handlers.onDrop(rect.x + 5, rect.y + 5);
+  assert.deepEqual(calls.pop(), { action: 'recall', payload: { unit_id: unit.id, bench_idx: 4 } });
+  handlers.onDragStart(200, 200); handlers.onDrop(800, 650);
+  assert.deepEqual(calls.pop(), { action: 'sell', payload: { unit_id: unit.id } });
+  handlers.onDragStart(200, 200); handlers.onDrop(g.gx + g.cell * 2.5, g.gy + g.cell * 1.5);
+  assert.equal(calls.length, 0); assert.equal(scene.drag.phase, 'returning');
+  scene.drag = null; scene.onLeave();
+});
+test('changing authoritative phase cancels an in-progress drag and does not replay baseline combat', () => {
+  const { stage } = setup(); const { MatchScene } = bundle('minigame/src/scenes/MatchScene.ts');
+  const scene = new MatchScene({ stage, getAccount: () => null, setAccount() {}, getCatalog: () => null, backToLobby() {} });
+  const m = matchFixture(); scene.onEnter(m); scene.scheduleCombatStep = () => {};
+  scene.dragHandlers(m.player.board[0]).onDragStart(400, 400);
+  assert.equal(scene.drag.phase, 'dragging');
+  scene.applyMatchUpdate({ ...m, phase: 'combat' }); assert.equal(scene.drag, null);
+  scene.setForeground(false); assert.equal(scene.playback.pending, 0); assert.equal(scene.foreground, false); scene.onLeave();
+});
+
+test('first touch yields before native audio creation and hiding cancels pending preload work', () => {
+  const { stage } = setup();
+  const originalSet = global.setTimeout, originalClear = global.clearTimeout;
+  const timers = new Map(); let nextId = 0, created = 0, destroyed = 0;
+  global.setTimeout = cb => { timers.set(++nextId, cb); return nextId; };
+  global.clearTimeout = id => timers.delete(id);
+  wx.createInnerAudioContext = () => { created++; return { onCanplay() {}, onError() {}, stop() {}, destroy() { destroyed++; } }; };
+  try {
+    stage.feedback.unlock(); assert.equal(created, 0); assert.equal(timers.size, 1);
+    const [id, run] = timers.entries().next().value; timers.delete(id); run();
+    assert.equal(created, 1); assert.equal(timers.size, 1);
+    stage.feedback.setForeground(false); assert.equal(timers.size, 0); assert.equal(destroyed, 1);
+  } finally { global.setTimeout = originalSet; global.clearTimeout = originalClear; stage.feedback.mixer.dispose(); }
+});
+
+test('legacy servers receive only supported recall actions and never a move_bench request', () => {
+  const { stage } = setup(); const { MatchScene } = bundle('minigame/src/scenes/MatchScene.ts');
+  const scene = new MatchScene({ stage, getAccount: () => null, setAccount() {}, getCatalog: () => null, backToLobby() {} });
+  const m = matchFixture(); delete m.motion_protocol; scene.onEnter(m); stage.beginFrame(); scene.render(); stage.endFrame();
+  const calls = []; scene.dispatchAction = async (action, payload) => { calls.push({ action, payload }); scene.drag = null; };
+  const rect = scene.benchRects.get(4), u = m.player.board[0];
+  scene.dragHandlers(u).onDragStart(300, 300); scene.dropUnit(rect.x + 5, rect.y + 5);
+  assert.deepEqual(calls.pop(), { action: 'recall', payload: { unit_id: u.id } });
+  u.location = 'bench'; u.bench_idx = 0; u.coord = null; m.player.board = []; m.player.bench = [u];
+  scene.dragHandlers(u).onDragStart(300, 300); scene.dropUnit(rect.x + 5, rect.y + 5);
+  assert.equal(calls.length, 0); assert.equal(scene.drag.phase, 'returning'); scene.onLeave();
+});

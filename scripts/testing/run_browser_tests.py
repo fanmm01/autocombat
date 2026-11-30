@@ -21,6 +21,7 @@ def main():
     parser.add_argument(
         '--suite',
         choices=[
+            'motion',
             'knowledge',
             'simulation',
             'ai-difficulty',

@@ -25,6 +25,14 @@ def _classify_vfx_kind(serial, cmd, skill_name, lines):
         return 'summon'
     if any(k in text for k in ('冰', '雪', '寒霜', '冻')):
         return 'frost'
+    if any(k in (skill_name or '') for k in ('雷', '闪电', '电弧')):
+        return 'lightning'
+    if any(k in (skill_name or '') for k in ('暗影', '影袭', '暗夜')):
+        return 'shadow'
+    if any(k in (skill_name or '') for k in ('奥术', '秘法')):
+        return 'arcane'
+    if '护盾' in (skill_name or ''):
+        return 'shield'
     if any(k in text for k in ('回复HP', '治愈', '蛋糕', '护盾', '生命之歌', '急救', '复活', '返生')):
         return 'heal'
     if any(k in text for k in ('火', '炎', '燃', '爆破', '焚', '熔')):
@@ -508,7 +516,7 @@ class AutoChessMatch:
                 hints.append(None)
         return hints
 
-    def _check_star_up(self, cid):
+    def _check_star_up(self, cid, ui_events=None):
         cmd = self.commanders[cid]
         msgs = []
         changed = True
@@ -528,6 +536,10 @@ class AutoChessMatch:
                         )
                         keeper = group_sorted[0]
                         sacrificed = {group_sorted[1]['id'], group_sorted[2]['id']}
+                        if ui_events is not None:
+                            ui_events.append({'type': 'merge', 'serial': serial, 'to_star': star + 1,
+                                              'sources': [self._ui_source(u) for u in group_sorted[:3]],
+                                              'target': self._ui_source(keeper)})
                         keeper['star'] = star + 1
                         cmd['units'] = [u for u in cmd['units'] if u['id'] not in sacrificed]
                         name = UNIT_CATALOG[serial]['name']
@@ -540,7 +552,11 @@ class AutoChessMatch:
 
     # ---- Player / AI Prep Actions ----
 
-    def buy_unit(self, cid, shop_idx):
+    @staticmethod
+    def _ui_source(unit):
+        return {key: unit.get(key) for key in ('id', 'location', 'coord', 'bench_idx')}
+
+    def buy_unit(self, cid, shop_idx, ui_events=None):
         if self.phase != 'prep':
             return False, '当前非备战阶段'
         cmd = self.commanders[cid]
@@ -582,7 +598,10 @@ class AutoChessMatch:
             'stance': 'balanced',
         }
         cmd['units'].append(unit)
-        up_msgs = self._check_star_up(cid)
+        if ui_events is not None:
+            ui_events.append({'type': 'purchase', 'serial': serial, 'shop_index': shop_idx,
+                              'target': self._ui_source(unit)})
+        up_msgs = self._check_star_up(cid, ui_events)
         if cid == self.player_id:
             for m in up_msgs:
                 self.logs.append(f'✨ {m}')
@@ -675,20 +694,37 @@ class AutoChessMatch:
         unit['coord'] = coord
         return True, f'部署至 {coord}'
 
-    def recall_unit(self, cid, unit_id):
+    def recall_unit(self, cid, unit_id, bench_idx=None):
         if self.phase != 'prep':
             return False, '当前非备战阶段'
         cmd = self.commanders[cid]
         unit = next((u for u in cmd['units'] if u['id'] == unit_id), None)
         if not unit or unit['location'] != 'board':
             return False, '该棋子不在场上'
-        slot = self._free_bench_slot(cid)
+        slot = self._free_bench_slot(cid) if bench_idx is None else bench_idx
         if slot is None:
             return False, '备战席已满'
+        if type(slot) is not int or not 0 <= slot < self.bench_capacity(cid):
+            return False, '备战席位置无效'
+        if any(u['bench_idx'] == slot for u in self.bench_units(cid)):
+            return False, '备战席位置已占用'
         unit['location'] = 'bench'
         unit['coord'] = None
         unit['bench_idx'] = slot
         return True, '已撤回备战席'
+
+    def move_bench_unit(self, cid, unit_id, bench_idx):
+        if self.phase != 'prep':
+            return False, '当前非备战阶段'
+        if type(bench_idx) is not int or not 0 <= bench_idx < self.bench_capacity(cid):
+            return False, '备战席位置无效'
+        unit = next((u for u in self.bench_units(cid) if u['id'] == unit_id), None)
+        if unit is None:
+            return False, '该棋子不在备战席'
+        if any(u['bench_idx'] == bench_idx and u['id'] != unit_id for u in self.bench_units(cid)):
+            return False, '备战席位置已占用'
+        unit['bench_idx'] = bench_idx
+        return True, '备战席位置已调整'
 
     def swap_units(self, cid, id_a, id_b):
         if self.phase != 'prep':
@@ -1108,6 +1144,7 @@ class AutoChessMatch:
                 'to_coord': actor_coord_end,
                 'path': move_path,
                 'flying': bool(eng._is_flying(base)),
+                'move_kind': 'fly' if eng._is_flying(base) else 'walk',
             })
         for u_id, aft in after_units.items():
             bef = before_units.get(u_id)
@@ -1144,18 +1181,18 @@ class AutoChessMatch:
                 target_uids.append(u_id)
                 if coord:
                     to_coords.append(coord)
-                    popups.append({'uid': u_id, 'coord': coord, 'text': f'{hp_diff}', 'kind': 'dmg'})
-            elif sh_diff < 0:
+                    popups.append({'uid': u_id, 'coord': coord, 'text': f'{hp_diff}', 'kind': 'dmg', 'kill': bef['hp'] > 0 and aft['hp'] <= 0})
+            if sh_diff < 0:
                 target_uids.append(u_id)
                 if coord:
                     to_coords.append(coord)
                     popups.append({'uid': u_id, 'coord': coord, 'text': f'盾{sh_diff}', 'kind': 'shield'})
-            elif hp_diff > 0:
+            if hp_diff > 0:
                 target_uids.append(u_id)
                 if coord:
                     to_coords.append(coord)
                     popups.append({'uid': u_id, 'coord': coord, 'text': f'+{hp_diff}', 'kind': 'heal'})
-            elif sh_diff > 0:
+            if sh_diff > 0:
                 target_uids.append(u_id)
                 if coord:
                     to_coords.append(coord)
@@ -1185,6 +1222,9 @@ class AutoChessMatch:
                 'target_uids': target_uids,
                 'to_coords': to_coords or ([actor_coord_end] if actor_coord_end else []),
                 'skill_name': skill_name or non_move_cmd,
+                'delivery': ('melee' if UNIT_CATALOG.get(actor_serial, {}).get('range', 1) <= 1 else 'projectile')
+                if non_move_cmd.startswith(('.a att', 'att')) else 'self' if not target_uids else
+                'projectile' if vfx_kind in ('fire', 'frost', 'star') else 'aoe' if vfx_kind in ('heal', 'summon', 'shield') else 'beam',
                 'vfx_kind': vfx_kind,
                 'popups': popups,
             })
@@ -1808,7 +1848,7 @@ class AutoChessMatch:
             return self.next_round()
         return False, '等待其他玩家'
 
-    def handle_action(self, cid, action, payload=None):
+    def handle_action(self, cid, action, payload=None, *, ui_events=None):
         payload = payload or {}
         if self.mode == 'pvp_room':
             if action in {'start_combat', 'step_combat', 'resolve_combat', 'next_round'}:
@@ -1817,7 +1857,7 @@ class AutoChessMatch:
             if not commander or not commander.get('is_human') or commander.get('eliminated'):
                 return False, '该玩家当前不可操作'
         if action == 'buy':
-            return self.buy_unit(cid, int(payload.get('slot_index', -1)))
+            return self.buy_unit(cid, int(payload.get('slot_index', -1)), ui_events)
         if action == 'sell':
             return self.sell_unit(cid, payload.get('unit_id', ''))
         if action == 'reroll':
@@ -1832,7 +1872,9 @@ class AutoChessMatch:
         if action == 'deploy':
             return self.deploy_unit(cid, payload.get('unit_id', ''), payload.get('coord'))
         if action == 'recall':
-            return self.recall_unit(cid, payload.get('unit_id', ''))
+            return self.recall_unit(cid, payload.get('unit_id', ''), payload.get('bench_idx'))
+        if action == 'move_bench':
+            return self.move_bench_unit(cid, payload.get('unit_id', ''), payload.get('bench_idx'))
         if action == 'swap':
             return self.swap_units(cid, payload.get('unit_a', ''), payload.get('unit_b', ''))
         if action == 'set_stance':
@@ -2010,6 +2052,7 @@ class AutoChessMatch:
 
         return {
             'id': self.id,
+            'motion_protocol': 1,
             'mode': self.mode,
             'ruleset': self.ruleset,
             'ranked_tier': getattr(self, 'ranked_tier', None) if self.mode == 'ranked' else None,

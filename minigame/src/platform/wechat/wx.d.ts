@@ -39,6 +39,7 @@ interface WxCanvasRenderingContext2D {
   textAlign: 'left' | 'right' | 'center' | 'start' | 'end';
   textBaseline: 'top' | 'hanging' | 'middle' | 'alphabetic' | 'ideographic' | 'bottom';
   globalAlpha: number;
+  globalCompositeOperation: string;
   shadowColor: string;
   shadowBlur: number;
   shadowOffsetX: number;
@@ -106,7 +107,23 @@ interface WxLaunchOptions {
   query: Record<string, string>;
 }
 
+interface WxInnerAudioContext {
+  src: string;
+  volume: number;
+  autoplay: boolean;
+  loop: boolean;
+  obeyMuteSwitch: boolean;
+  onCanplay(cb: () => void): void;
+  onError(cb: () => void): void;
+  play(): void;
+  stop(): void;
+  destroy(): void;
+}
 interface WxApi {
+  createInnerAudioContext?(): WxInnerAudioContext;
+  vibrateShort?(options: { type: 'light' | 'medium' | 'heavy'; fail?: () => void }): void;
+  onAudioInterruptionBegin?(cb: () => void): void;
+  onAudioInterruptionEnd?(cb: () => void): void;
   createCanvas(): WxCanvas;
   createImage(): WxImage;
   getWindowInfo?(): WxWindowInfo;

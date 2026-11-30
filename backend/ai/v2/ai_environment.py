@@ -6,10 +6,11 @@ import random
 from ai.ai_policy import BattleAction, battle_observation, step
 from ai.v2.ai_combat import choose_combat_action, combat_features, legal_actions
 from ai.v2.commander_planner import (
-    apply_commander_action,
+    PrepContext,
     commander_observation,
     choose_commander_action,
-    deploy_best_board,
+    execute_prep_action,
+    finish_prep,
 )
 
 
@@ -238,7 +239,7 @@ class CommanderEnvironment:
         self.match.player_id = self.seat
         for cid, cmd in self.match.commanders.items():
             cmd['is_human'] = cid == self.seat
-        self.prep_steps = 0
+        self.prep_context = None
         self.total_steps = 0
         self.done = self.truncated = False
         self.failures = 0
@@ -258,7 +259,11 @@ class CommanderEnvironment:
             )
             self.match.pick_augment(self.seat, selected)
         self.observation = commander_observation(self.match, self.seat)
-        decision = choose_commander_action(self.observation, dict(strength=100))
+        if self.prep_context is None:
+            self.prep_context = PrepContext.start(self.observation)
+        decision = choose_commander_action(
+            self.observation, dict(strength=100), context=self.prep_context
+        )
         self.rows = decision['rows']
         return dict(
             domain='commander',
@@ -270,14 +275,11 @@ class CommanderEnvironment:
 
     def transition(self, index):
         action = tuple(self.rows[index]['action'])
-        self.prep_steps += 1
         self.total_steps += 1
-        if action[0] != 'end' and self.prep_steps < 64:
-            if not apply_commander_action(self.match, self.seat, action):
-                self.failures += 1
-        else:
-            deploy_best_board(self.match, self.seat)
-            self.match.auto_arrange(self.seat)
+        if not execute_prep_action(self.match, self.seat, action, self.prep_context):
+            self.failures += 1
+        if self.prep_context.termination:
+            finish_prep(self.match, self.seat, self.strength)
             ok, message = self.match.resolve_combat()
             if not ok:
                 if getattr(self.match, '_ai_combat_truncated', False):
@@ -298,7 +300,7 @@ class CommanderEnvironment:
             self.done = self.match.phase == 'finished' or own.get('eliminated', False)
             if not self.done:
                 self.match.next_round()
-                self.prep_steps = 0
+                self.prep_context = None
             if self.match.round_num > 40:
                 self.done = self.truncated = True
         place = self.match.commanders[self.seat].get('placement')

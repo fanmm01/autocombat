@@ -9,7 +9,9 @@ __pycache__/
 *.zip
 archive/
 dev/
-docs/
+# The frontend imports this rulebook as a raw build dependency.
+docs/*
+!docs/游戏总机制.md
 minigame/
 plugins/
 releases/

@@ -4310,3 +4310,23 @@
   max-height: 100%;
   height: 100%;
 }
+
+/* Shared timeline owns combat transforms; CSS remains responsible for prep/UI. */
+.ac-playback-unit { transition: none !important; }
+.ac-canvas-vfx { pointer-events: none; overflow: hidden; }
+.ac-motion-settings { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.ac-motion-settings label { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.ac-page-playing[data-motion="minimal"] *, :root[data-reduced="true"] .ac-page-playing * { animation: none !important; transition: none !important; }
+.ac-token-starup { animation-duration: calc(.85s * var(--ac-speed-scale, 1)); }
+
+@keyframes ac-shop-enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@keyframes ac-can-merge { 50% { box-shadow: inset 0 0 0 2px #f4c86a88; } }
+.ac-shop-slot-wrap, .ac-aug-card { animation: ac-shop-enter .2s ease-out both; }
+.ac-shop-slot-wrap:nth-child(2), .ac-aug-card:nth-child(2) { animation-delay: 35ms; }
+.ac-shop-slot-wrap:nth-child(3), .ac-aug-card:nth-child(3) { animation-delay: 70ms; }
+.ac-shop-slot-wrap:nth-child(4) { animation-delay: 105ms; }
+.ac-shop-slot-wrap:nth-child(5) { animation-delay: 140ms; }
+.ac-shop-card.ac-can-merge { animation: ac-can-merge 1.4s ease-in-out infinite; }
+.ac-motion-settings input[type=range] { width: 90px; }
+.ac-tel-bar { animation: ac-shop-enter .4s ease-out both; transform-origin: left; }
+@media(prefers-reduced-motion: reduce) { .ac-page-playing *, .ac-prep-motion-canvas { animation: none !important; transition: none !important; } }

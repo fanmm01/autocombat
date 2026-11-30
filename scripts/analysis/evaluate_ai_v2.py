@@ -187,7 +187,9 @@ def run_commander_seat(task, seat):
         reference_policy,
         model_path,
         baseline_model_path,
+        *options,
     ) = task
+    commander_ms = options[0] if options else 0
     from ai.v2.ai_model import load_model
 
     if candidate_policy == 'network-v2':
@@ -195,7 +197,12 @@ def run_commander_seat(task, seat):
     if reference_policy == 'network-v2':
         load_model(baseline_model_path, 'commander', ruleset)
     seats = 8 if mode == 'ranked' else 4
-    match = AutoChessMatch(mode=mode, seed=seed, ruleset=ruleset, ai_config={'commander_ms': 0})
+    match = AutoChessMatch(
+        mode=mode,
+        seed=seed,
+        ruleset=ruleset,
+        ai_config={'commander_ms': commander_ms, 'combat_policy': 'heuristic-v2'},
+    )
     match._ai_full_table = True
     match._ai_capture_replay = False
     match._commander_configs = {}
@@ -218,6 +225,7 @@ def run_commander_seat(task, seat):
     actions = Counter()
     total_regret = 0.0
     prep_rounds = 0
+    trace = []
     while match.phase != 'finished' and match.round_num <= 40:
         active = not candidate.get('eliminated')
         ok, reason = match.resolve_combat()
@@ -227,11 +235,21 @@ def run_commander_seat(task, seat):
             raise RuntimeError(f'运营评测未能结算第 {match.round_num} 回合: {reason}')
         if active:
             prep_rounds += 1
-            decisions = (
-                getattr(match, '_ai_diagnostics', {}).get(candidate_id, {}).get('actions', [])
-            )
+            diagnostics = getattr(match, '_ai_diagnostics', {}).get(candidate_id, {})
+            decisions = diagnostics.get('actions', [])
             actions.update(row['action'][0] for row in decisions)
             total_regret += sum(row['regret'] for row in decisions)
+            if diagnostics:
+                trace.append(
+                    dict(
+                        round=match.round_num,
+                        **diagnostics,
+                        board=diagnostics.get('board_after_prep')
+                        or [(u['serial'], u['star']) for u in match.board_units(candidate_id)],
+                        gold=candidate['gold'],
+                        level=candidate['level'],
+                    )
+                )
         if match.phase == 'round_result':
             match.next_round()
     place = candidate.get('placement')
@@ -242,6 +260,7 @@ def run_commander_seat(task, seat):
         survived_rounds=prep_rounds,
         decisions=dict(actions) if candidate_policy != 'legacy' else None,
         total_regret=total_regret if candidate_policy != 'legacy' else None,
+        prep_trace=trace,
         score=(seats - place) / (seats - 1) if place else None,
         ranking=[
             f'candidate-{strength}'
@@ -308,6 +327,11 @@ def summarize(results, kind, min_blocks=20):
         actions = Counter()
         for match in matches:
             actions.update(match.get('decisions') or {})
+        trace = [r for match in matches for r in match.get('prep_trace', ())]
+        latencies = sorted(r['elapsed_ms'] for r in trace)
+        attempts = [a for r in trace for a in r['actions']]
+        successful = [a for a in attempts if a.get('success')]
+        endings = Counter(r['termination'] for r in trace if 'termination' in r)
         regret = [m['total_regret'] for m in matches if m.get('total_regret') is not None]
         report.update(
             mean_placement=statistics.mean(places) if places else None,
@@ -325,6 +349,40 @@ def summarize(results, kind, min_blocks=20):
             decisions=dict(actions) if actions else None,
             mean_decision_regret=sum(regret) / sum(actions.values())
             if regret and actions
+            else None,
+            prep_rounds_logged=len(trace),
+            prep_ms=dict(
+                p50=statistics.median(latencies),
+                p95=latencies[math.ceil(len(latencies) * 0.95) - 1],
+            )
+            if latencies
+            else None,
+            terminations=dict(endings) if endings else None,
+            budget_trigger_rate=endings['budget'] / len(trace) if endings else None,
+            unfinished_plan_rate=sum(bool(r.get('unfinished_plan')) for r in trace) / len(trace)
+            if endings
+            else None,
+            action_success_rate=len(successful) / len(attempts) if attempts and endings else None,
+            reverse_sales=sum(bool(a.get('reverse_sale')) for a in successful) if endings else None,
+            invalid_locks=sum(
+                a['action'][0] == 'lock' and (a.get('lock_gain') is None or a['lock_gain'] <= 0)
+                for a in successful
+            )
+            if endings
+            else None,
+            reached_two_star_rate=statistics.mean(
+                any(star >= 2 for r in m['prep_trace'] for _, star in r['board'])
+                for m in matches
+                if m.get('prep_trace')
+            )
+            if trace
+            else None,
+            reached_three_star_rate=statistics.mean(
+                any(star >= 3 for r in m['prep_trace'] for _, star in r['board'])
+                for m in matches
+                if m.get('prep_trace')
+            )
+            if trace
             else None,
         )
     return report
@@ -380,6 +438,7 @@ def main():
         default='planner-v2',
     )
     parser.add_argument('--mode', choices=['ranked', 'lobby4'], default='ranked')
+    parser.add_argument('--commander-ms', type=float, default=0)
     parser.add_argument('--ruleset', choices=['standard', 'half_hs', 'both'], default='both')
     parser.add_argument('--blocks', type=int, default=4)
     parser.add_argument(
@@ -422,6 +481,7 @@ def main():
         or args.workers < 1
         or not 0 <= args.search_ms <= 1000
         or not 0 <= args.search_nodes <= 512
+        or not 0 <= args.commander_ms <= 5000
     ):
         parser.error('blocks/workers 必须为正数；搜索预算为 0–1000ms 或 0–512 节点')
     if args.kind == 'combat' and args.baseline not in (
@@ -507,6 +567,7 @@ def main():
                             args.commander_reference,
                             args.model_path,
                             args.baseline_model_path,
+                            args.commander_ms,
                         )
                     )
     manifest = dict(
@@ -669,7 +730,7 @@ def main():
                 {
                     'commander_policy': args.commander_candidate,
                     'commander_model_path': args.model_path,
-                    'commander_ms': 0,
+                    'commander_ms': args.commander_ms,
                 },
                 mode=args.mode,
             ),

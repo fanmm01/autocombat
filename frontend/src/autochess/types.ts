@@ -145,9 +145,22 @@ export interface AutoChessCombatSnapshot {
   units: AutoChessCombatUnit[];
 }
 
-export type AutoChessVfxKind = 'fire' | 'frost' | 'star' | 'blood' | 'heal' | 'summon' | 'slash';
+export type AutoChessVfxKind = 'fire' | 'frost' | 'star' | 'blood' | 'heal' | 'summon' | 'slash' | 'lightning' | 'shadow' | 'arcane' | 'shield';
+
+export interface AutoChessUiSource {
+  id: string;
+  location: 'board' | 'bench';
+  coord: string | null;
+  bench_idx: number | null;
+}
+export type AutoChessUiEvent =
+  | { type: 'purchase'; serial: string; shop_index: number; target: AutoChessUiSource }
+  | { type: 'merge'; serial: string; to_star: number; sources: AutoChessUiSource[]; target: AutoChessUiSource };
 
 export interface AutoChessVfxPopup {
+  crit?: boolean;
+  kill?: boolean;
+  block?: boolean;
   uid: string;
   coord: string;
   text: string;
@@ -156,6 +169,8 @@ export interface AutoChessVfxPopup {
 
 export interface AutoChessVfxEvent {
   type: 'move' | 'action';
+  delivery?: 'melee' | 'projectile' | 'beam' | 'aoe' | 'self';
+  move_kind?: 'walk' | 'fly' | 'knockback' | 'pull' | 'blink';
   uid?: string;
   actor_uid?: string;
   from_coord?: string;
@@ -208,6 +223,8 @@ export interface AutoChessRoundReport {
 }
 
 export interface AutoChessMatchState {
+  /** Missing on servers predating the animation protocol. */
+  motion_protocol?: 1;
   ruleset?: AutoChessRuleset;
   id: string;
   mode: 'lobby4' | 'pve12' | 'pvp_room' | 'ranked';
