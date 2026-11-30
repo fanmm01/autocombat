@@ -1,4 +1,6 @@
 import { usePrepMotion } from './usePrepMotion';
+import { usePrepDrag } from './usePrepDrag';
+import { canDragInPrep, shopDragSource } from './playback/prepDrag';
 import type { AutoChessUiEvent } from './types';
 import { useCombatPlayback } from './useCombatPlayback';
 import { unitPoses } from './playback/visuals';
@@ -239,7 +241,7 @@ export function AutoChessPage({
   const prepMotion = usePrepMotion(reduced, () => feedbackRef.current?.mixer.play('merge'));
   useEffect(() => { prepMotion.clear(); }, [activeMatch?.id, activeMatch?.round_num, activeMatch?.phase, activeMatch?.watching_cid]);
   const actionFeedback = (action: string, events: AutoChessUiEvent[] = []) => {
-    const sound: Record<string, Sound> = { buy: 'purchase', sell: 'sell', reroll: 'reroll', deploy: 'drop', recall: 'drop', swap: 'drop', move_bench: 'drop', pick_augment: 'augment' };
+    const sound: Record<string, Sound> = { buy: 'purchase', buy_to: 'purchase', sell: 'sell', reroll: 'reroll', deploy: 'drop', recall: 'drop', swap: 'drop', move_bench: 'drop', pick_augment: 'augment' };
     if (sound[action]) feedbackRef.current?.mixer.play(sound[action]);
     if (reduced && events.some(e => e.type === 'merge')) feedbackRef.current?.mixer.play('merge');
     prepMotion.start(events);
@@ -451,6 +453,8 @@ export function AutoChessPage({
   const act = async (action: string, payload: Record<string, unknown> = {}, silent = false) => {
     if (!activeMatch || inFlight.current) return;
     inFlight.current = true;
+    const requestTarget = room ? roomView.current : soloView.current?.target;
+    const requestView = soloView.current;
     if (action !== 'step_combat') setBusy(true);
     if (['skip_combat', 'resolve_combat'].includes(action)) presentation.reset();
     try {
@@ -458,7 +462,7 @@ export function AutoChessPage({
         const target = roomView.current;
         const res = await sendRoomAction(room.code, action, payload, target);
         setRoom(current => current?.code === room.code && target === roomView.current ? res.room : current);
-        if (res.ok && target === roomView.current && res.room.match) actionFeedback(action, preparationEvents(activeMatch, res.room.match, res.ui_events));
+        if (res.ok && target === roomView.current && res.room.match) actionFeedback(action, preparationEvents(activeMatch, res.room.match, res.ui_events, action));
         if (res.message && (!silent || !res.ok)) setNotice(res.message);
       } else if (match) {
         const view = soloView.current;
@@ -479,13 +483,26 @@ export function AutoChessPage({
           setRankedSettlement(res.ranked_settlement);
         }
         if (res.match.phase === 'finished') setConfirmSurrender(false);
-        if (res.ok) actionFeedback(action, preparationEvents(match, res.match, res.ui_events));
+        if (res.ok) actionFeedback(action, preparationEvents(match, res.match, res.ui_events, action));
         if (res.message && (!silent || !res.ok)) setNotice(res.message);
         if (res.match.phase !== 'combat' || match.phase !== 'combat') setAutoPlay(true);
       }
     } catch (e) {
       onError((e as Error).message);
       setAutoPlay(false);
+      if (action === 'buy_to' || action === 'swap' && 'expected_a' in payload) {
+        // A lost response may follow a committed transaction. Refresh without resending it.
+        try {
+          if (room) {
+            const fresh = await getRoom(room.code, requestTarget);
+            setRoom(current => current?.code === room.code && requestTarget === roomView.current ? fresh : current);
+          } else if (match) {
+            const fresh = await getAutoChessMatch(match.id, playerName, requestTarget);
+            if (soloView.current === requestView && requestTarget === requestView?.target)
+              setMatch(current => current?.id === match.id ? fresh : current);
+          }
+        } catch { /* The original error remains visible. */ }
+      }
     } finally {
       resolveAfterStep.current = false;
       inFlight.current = false;
@@ -493,6 +510,12 @@ export function AutoChessPage({
       void flushSoloSpectate();
     }
   };
+
+  const prepDragHandlers = usePrepDrag(
+    activeMatch, busy,
+    (action, payload) => { setSelectedId(null); void act(action, payload, true); },
+    setNotice, hoverWiki.closeNow,
+  );
 
   const resolveCombat = () => {
     if (busy) return;
@@ -1779,7 +1802,7 @@ export function AutoChessPage({
   );
 
   return (
-    <div className="page ac-page ac-page-playing" data-motion={reduced ? 'minimal' : motionQuality}>
+    <div className="page ac-page ac-page-playing" data-motion={reduced ? 'minimal' : motionQuality} {...prepDragHandlers}>
       <div className="ac-motion-settings">
         <label>动效 <select aria-label="动效品质" value={motionQuality} onChange={e => {
           const quality = e.target.value as 'standard' | 'smooth' | 'minimal'; setMotionQuality(quality);
@@ -2236,6 +2259,7 @@ export function AutoChessPage({
                     return (
                       <g
                         key={coord}
+                        data-ac-drop-cell={canEditBoard ? coord : undefined}
                         onClick={() => onBoardCellClick(coord, prepUnit)}
                         style={{ cursor: isDeployY || prepUnit ? 'pointer' : 'default' }}
                       >
@@ -2278,6 +2302,8 @@ export function AutoChessPage({
                         className="ac-board-unit ac-unit-group"
                         style={{ transform: `translate(${cx}px, ${cy}px)` }}
                         data-ac-owned-id={u.id}
+                        data-ac-unit-coord={canEditBoard ? u.coord : undefined}
+                        data-ac-drag-source={canDragInPrep(activeMatch) ? 'owned' : undefined}
                         data-ac-serial={u.serial}
                         onMouseEnter={e => hoverWiki.startHover(u.serial, u.star, e.currentTarget)}
                         onMouseLeave={hoverWiki.leaveTarget}
@@ -2582,6 +2608,7 @@ export function AutoChessPage({
                     type="button"
                     data-ac-owned-id={u.id}
                     data-ac-bench-idx={idx}
+                    data-ac-drag-source={canDragInPrep(activeMatch) ? 'owned' : undefined}
                     data-ac-serial={u.serial}
                     className={
                       'ac-bench-slot filled ' +
@@ -2669,6 +2696,7 @@ export function AutoChessPage({
                   <div
                     key={idx}
                     className="ac-shop-slot-wrap" data-ac-shop-idx={idx}
+                    data-ac-drag-source={canDragInPrep(activeMatch) && shopDragSource(activeMatch, slot) ? 'shop' : undefined}
                     data-ac-serial={slot.serial}
                     onMouseEnter={e => {
                       if (!slot.bought) hoverWiki.startHover(slot.serial, 1, e.currentTarget);

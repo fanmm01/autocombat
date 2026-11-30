@@ -26,8 +26,27 @@ export class UiMotion {
   ): void {
     this.clear();
     const origins = new Map<string, Point>();
-    let offset = 0;
+    const relocating = new Set<string>();
     for (const ev of events) {
+      if (ev.type !== 'relocate') continue;
+      const from = locate(ev.from),
+        to = locate(ev.target);
+      if (!from || !to) continue;
+      relocating.add(ev.target.id);
+      this.motions.push({
+        start: now,
+        duration: 180,
+        from: [{ point: from, id: ev.target.id }],
+        to,
+        ids: [ev.target.id],
+        star: 0,
+        serial: ev.serial,
+        sounded: true,
+      });
+    }
+    let offset = relocating.size ? 180 : 0;
+    for (const ev of events) {
+      if (ev.type === 'relocate') continue;
       const target = locate(ev.target);
       if (!target) continue;
       if (ev.type === 'purchase') {
@@ -84,7 +103,6 @@ export class UiMotion {
             !this.motions.some(
               (earlier) =>
                 earlier.start < m.start &&
-                now >= earlier.start &&
                 now < earlier.start + earlier.duration &&
                 earlier.ids.includes(source.id),
             )
@@ -94,7 +112,7 @@ export class UiMotion {
         continue;
       }
       const p = clamp01((now - m.start) / m.duration),
-        flight = easeOut(p / 0.55);
+        flight = easeOut(m.star ? p / 0.55 : p);
       ctx.save();
       if (!m.star || p < 0.55) {
         for (const source of m.from) {

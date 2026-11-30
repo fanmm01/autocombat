@@ -4,6 +4,8 @@ import type { AutoChessUiEvent, AutoChessUiSource } from '@shared/autochess/type
 import type { Sound } from '@shared/autochess/playback/feedback';
 import { UiMotion } from '../rendering/uiMotion';
 import { preparationEvents, synergyUpgraded } from '@shared/autochess/playback/prepFeedback';
+import { ownedDragSource, prepDrop, shopDragSource, validDragSource,
+  type PrepDragSource, type PrepDropTarget } from '@shared/autochess/playback/prepDrag';
 import {
   AUTOCHESS_ROLE_LABELS,
   getAutoChessMatch,
@@ -17,6 +19,7 @@ import {
   type AutoChessOwnedUnit,
   type AutoChessRoomState,
   type AutoChessRuleset,
+  type AutoChessShopSlot,
 } from '../net/autochessApi';
 import { LongPoller } from '../net/poller';
 import { ApiError } from '../platform/wechat/transport';
@@ -32,6 +35,7 @@ import {
   drawProgressBar,
   drawWrappedText,
   fillRoundRect,
+  pointInRect,
   strokeRoundRect,
   tierColor,
 } from '../rendering/ui';
@@ -99,7 +103,7 @@ export class MatchScene {
   private boardGeometry: { gx: number; gy: number; cell: number; cols: number; rows: number } | null = null;
   private readonly benchRects = new Map<number, { x: number; y: number; w: number; h: number }>();
   private readonly shopPoints = new Map<number, Point>();
-  private drag: { id: string; x: number; y: number; phase: 'dragging' | 'submitting' | 'returning'; started: number; from: Point } | null = null;
+  private drag: { source: PrepDragSource; x: number; y: number; phase: 'dragging' | 'submitting' | 'returning'; started: number; from: Point } | null = null;
   private boardCache: { key: string; canvas: WxCanvas } | null = null;
   private economyNotice = '';
   private economyAt = 0;
@@ -356,6 +360,10 @@ export class MatchScene {
     const prev = this.authoritativeMatch;
     const prevPhase = prev?.phase;
     this.authoritativeMatch = next;
+    if (this.drag?.phase === 'dragging' && !validDragSource(next, this.drag.source)) {
+      this.drag = null;
+      this.host.stage.cancelTouch();
+    }
     const now = Date.now();
     if (prevPhase !== next.phase) {
       this.phaseAt = now; this.resultSounded = false; this.drag = null;
@@ -485,7 +493,7 @@ export class MatchScene {
         const res = await sendRoomAction(this.room.code, action, payload, target);
         if (session !== this.viewSession) return;
         if (target === this.spectateCid) this.applyRoomUpdate(res.room);
-        if (res.ok && target === this.spectateCid && res.room.match) this.actionFeedback(action, preparationEvents(before, res.room.match, res.ui_events));
+        if (res.ok && target === this.spectateCid && res.room.match) this.actionFeedback(action, preparationEvents(before, res.room.match, res.ui_events, action));
         if (!res.ok) shouldBackoff = true;
         if (!res.ok || !silentSuccess) {
           if (res.message) this.host.stage.showToast(res.message);
@@ -500,7 +508,7 @@ export class MatchScene {
           res.match.ranked_settlement = res.ranked_settlement;
         }
         if (target === this.spectateCid) this.applyMatchUpdate(res.match);
-        if (res.ok && target === this.spectateCid) this.actionFeedback(action, preparationEvents(before, res.match, res.ui_events));
+        if (res.ok && target === this.spectateCid) this.actionFeedback(action, preparationEvents(before, res.match, res.ui_events, action));
         if (!res.ok) shouldBackoff = true;
         if (!res.ok || !silentSuccess) {
           if (res.message) this.host.stage.showToast(res.message);
@@ -545,79 +553,115 @@ export class MatchScene {
     const [c, r] = parseCoord(source.coord); return { x: g.gx + (c + 0.5) * g.cell, y: g.gy + (r + 0.5) * g.cell };
   }
   private actionFeedback(action: string, events: AutoChessUiEvent[]): void {
-    const sounds: Record<string, Sound> = { buy: 'purchase', reroll: 'reroll', sell: 'sell', deploy: 'drop', swap: 'drop', recall: 'drop', move_bench: 'drop', pick_augment: 'augment' };
+    const sounds: Record<string, Sound> = { buy: 'purchase', buy_to: 'purchase', reroll: 'reroll', sell: 'sell', deploy: 'drop', swap: 'drop', recall: 'drop', move_bench: 'drop', pick_augment: 'augment' };
     if (sounds[action]) this.host.stage.feedback.play(sounds[action], action === 'pick_augment');
     if (action === 'reroll') this.shopAt = Date.now();
     if (this.quality === 'minimal' && events.some(e => e.type === 'merge')) this.host.stage.feedback.play('merge', true);
     if (this.quality !== 'minimal') this.uiMotion.start(events, s => this.locate(s), i => this.shopPoints.get(i) ?? null, Date.now());
-    if (this.drag?.phase === 'submitting') { this.drag.phase = 'returning'; this.drag.started = Date.now(); }
+    if (this.drag?.phase === 'submitting') this.drag = null;
   }
-  private dragHandlers(unit: AutoChessOwnedUnit): Pick<import('../rendering/ui').HitRegion, 'onDragStart' | 'onDragMove' | 'onDrop' | 'onDragCancel'> {
+
+  private dragHandlers(item: AutoChessOwnedUnit | AutoChessShopSlot): Pick<import('../rendering/ui').HitRegion, 'onDragStart' | 'onDragMove' | 'onDrop' | 'onDragCancel'> {
+    const initial = this.authoritativeMatch;
+    const source = initial && ('id' in item ? ownedDragSource(initial, item) : shopDragSource(initial, item));
     return {
       onDragStart: (x, y) => {
         const m = this.authoritativeMatch;
-        if (this.busy || !m || m.phase !== 'prep' || m.lineup || m.player.pending_augments.length || this.isPlayerEliminated(m)) return;
-        this.uiMotion.clear(); this.selectedUnitId = null;
-        this.drag = { id: unit.id, x, y, phase: 'dragging', started: Date.now(), from: this.locate(unit) ?? { x, y } };
+        if (this.busy || !m || !source || !validDragSource(m, source)) return;
+        const from = source.kind === 'owned' ? this.locate(source.position) : this.shopPoints.get(source.index);
+        this.uiMotion.clear();
+        this.selectedUnitId = null;
+        this.drag = { source, x, y, phase: 'dragging', started: Date.now(), from: from ?? { x, y } };
       },
-      onDragMove: (x, y) => { if (this.drag?.phase === 'dragging') { this.drag.x = x; this.drag.y = y; } },
+      onDragMove: (x, y) => {
+        if (this.drag?.phase !== 'dragging') return;
+        this.drag.x = x;
+        this.drag.y = y;
+      },
       onDrop: (x, y) => this.dropUnit(x, y),
       onDragCancel: () => { this.drag = null; },
     };
   }
-  private dropUnit(x: number, y: number): void {
-    const drag = this.drag, m = this.authoritativeMatch;
-    if (!drag || drag.phase !== 'dragging') return;
-    drag.x = x; drag.y = y;
-    const unit = m && this.allOwnedUnits(m).find(u => u.id === drag.id);
-    let action = '', payload: Record<string, unknown> = {};
-    if (unit && m?.phase === 'prep' && !m.lineup && !this.busy && !m.player.pending_augments.length && !this.isPlayerEliminated(m)) {
-      if (y >= 606 && y <= 710 && x >= 250 && x <= 1230) { action = 'sell'; payload = { unit_id: unit.id }; }
-      else {
-        const g = this.boardGeometry;
-        const c = g ? Math.floor((x - g.gx) / g.cell) : -1, r = g ? Math.floor((y - g.gy) / g.cell) : -1;
-        if (g && c >= 0 && r >= 0 && c < g.cols && r < g.rows) {
-          const coord = formatCoord(c, r), occupant = m.player.board.find(u => u.coord === coord);
-          if (m.map.deploy_cols.Y.includes(c) && m.map.terrain[coord] !== 'wall' &&
-            (unit.location === 'board' || occupant || m.player.board.length < m.player.max_pop)) {
-            action = occupant ? 'swap' : 'deploy'; payload = occupant ? { unit_a: unit.id, unit_b: occupant.id } : { unit_id: unit.id, coord };
-          }
-        } else for (const [idx, rect] of this.benchRects) {
-          if (x < rect.x || x > rect.x + rect.w || y < rect.y || y > rect.y + rect.h) continue;
-          const occupant = m.player.bench.find(u => u.bench_idx === idx);
-          if (occupant) { action = 'swap'; payload = { unit_a: unit.id, unit_b: occupant.id }; }
-          else if (m.motion_protocol === 1) {
-            action = unit.location === 'board' ? 'recall' : 'move_bench'; payload = { unit_id: unit.id, bench_idx: idx };
-          } else if (unit.location === 'board') {
-            action = 'recall'; payload = { unit_id: unit.id };
-            this.host.stage.showToast('当前服务器将撤回到第一个空槽');
-          } else this.host.stage.showToast('当前服务器暂不支持指定空槽移动，可交换两枚棋子');
-          break;
-        }
-      }
+
+  private dropTargetAt(x: number, y: number): PrepDropTarget | null {
+    if (pointInRect(x, y, this.cancelDragRect)) return { location: 'cancel' };
+    if (pointInRect(x, y, this.sellRect)) return { location: 'sell' };
+    if (this.drag?.source.kind === 'shop' && this.shopDragRect &&
+      pointInRect(x, y, this.shopDragRect)) return { location: 'cancel' };
+    const g = this.boardGeometry;
+    if (g && pointInRect(x, y, { x: g.gx, y: g.gy, w: g.cell * g.cols, h: g.cell * g.rows })) {
+      const col = Math.floor((x - g.gx) / g.cell);
+      const row = Math.floor((y - g.gy) / g.cell);
+      if (col < g.cols && row < g.rows) return { location: 'board', coord: formatCoord(col, row) };
     }
-    if (action) { drag.phase = 'submitting'; void this.dispatchAction(action, payload, true); }
-    else { drag.phase = 'returning'; drag.started = Date.now(); this.host.stage.showToast('请选择合法落点'); }
+    for (const [bench_idx, rect] of this.benchRects) {
+      if (pointInRect(x, y, rect)) return { location: 'bench', bench_idx };
+    }
+    return null;
   }
+
+  private readonly sellRect = { x: 250, y: 606, w: 980, h: 104 };
+  private readonly cancelDragRect = { x: 45, y: 606, w: 190, h: 104 };
+  private shopDragRect: { x: number; y: number; w: number; h: number } | null = null;
+
+  private dropUnit(x: number, y: number): void {
+    const drag = this.drag, match = this.authoritativeMatch;
+    if (!drag || drag.phase !== 'dragging' || !match) return;
+    drag.x = x;
+    drag.y = y;
+    const decision = this.busy ? {} : prepDrop(match, drag.source, this.dropTargetAt(x, y));
+    if ('action' in decision) {
+      drag.phase = 'submitting';
+      if (decision.notice) this.host.stage.showToast(decision.notice);
+      void this.dispatchAction(decision.action, decision.payload, true);
+    } else {
+      drag.phase = 'returning';
+      drag.started = Date.now();
+      if (decision.reason) this.host.stage.showToast(decision.reason);
+    }
+  }
+
+  private isDraggedUnit(id: string): boolean {
+    const source = this.drag?.source;
+    return source?.kind === 'owned' && source.position.id === id;
+  }
+
   private renderDrag(now: number): void {
-    const drag = this.drag, m = this.authoritativeMatch; if (!drag || !m) return;
-    const unit = this.allOwnedUnits(m).find(u => u.id === drag.id); if (!unit) { this.drag = null; return; }
+    const drag = this.drag, match = this.authoritativeMatch;
+    if (!drag || !match) return;
+    const { source } = drag;
     const ctx = this.host.stage.ctx;
-    let x = drag.x, y = drag.y;
+    let { x, y } = drag;
     if (drag.phase === 'returning') {
       const t = this.quality === 'minimal' ? 1 : easeOut((now - drag.started) / 180);
-      const destination = this.locate(unit) ?? drag.from;
-      x += (destination.x - x) * t; y += (destination.y - y) * t;
+      const current = source.kind === 'owned'
+        ? this.allOwnedUnits(match).find(unit => unit.id === source.position.id)
+        : undefined;
+      if (source.kind === 'owned' && !current) { this.drag = null; return; }
+      const destination = (current ? this.locate(current) : null) ?? drag.from;
+      x += (destination.x - x) * t;
+      y += (destination.y - y) * t;
       if (t >= 1) { this.drag = null; return; }
     }
     if (drag.phase === 'dragging') {
-      const refund = unit.star === 1 ? unit.cost : Math.max(unit.cost, Math.round(unit.cost * 3 ** (unit.star - 1) * 0.7));
-      const hover = drag.y >= 606 && drag.y <= 710 && drag.x >= 250 && drag.x <= 1230;
-      fillRoundRect(ctx, 250, 606, 980, 104, 12, hover ? '#672a43' : '#341e35');
-      strokeRoundRect(ctx, 250, 606, 980, 104, 12, PALETTE.rose, 2);
-      drawClippedText(ctx, `出售 ${unit.name} · 返还 ${refund}G · 松手确认`, 740, 658, 920, PALETTE.rose, '700 22px sans-serif', 'center', 'middle');
+      const cancel = this.cancelDragRect;
+      const hover = pointInRect(drag.x, drag.y, cancel);
+      fillRoundRect(ctx, cancel.x, cancel.y, cancel.w, cancel.h, 12, hover ? '#424269' : PALETTE.bgCard);
+      strokeRoundRect(ctx, cancel.x, cancel.y, cancel.w, cancel.h, 12, hover ? PALETTE.gold : PALETTE.borderBright, 2);
+      drawClippedText(ctx, '撤回拖拽', cancel.x + cancel.w / 2, cancel.y + cancel.h / 2,
+        cancel.w - 24, PALETTE.textMain, '700 17px sans-serif', 'center', 'middle');
     }
-    drawEmblemBadge(ctx, x, y - 15, this.quality === 'minimal' ? 19 : 24, this.unitEmblem(unit.serial), this.unitAccent(unit.serial), PALETTE.gold, this.unitCustomImage(unit.serial, 'Y', false, m));
+    if (drag.phase === 'dragging' && source.kind === 'owned') {
+      const refund = source.star === 1 ? source.cost : Math.max(source.cost, Math.round(source.cost * 3 ** (source.star - 1) * 0.7));
+      const rect = this.sellRect;
+      const hover = pointInRect(drag.x, drag.y, rect);
+      fillRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, 12, hover ? '#672a43' : '#341e35');
+      strokeRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, 12, PALETTE.rose, 2);
+      drawClippedText(ctx, '出售 ' + source.name + ' · 返还 ' + refund + 'G · 松手确认',
+        rect.x + rect.w / 2, rect.y + rect.h / 2, rect.w - 60, PALETTE.rose, '700 22px sans-serif', 'center', 'middle');
+    }
+    drawEmblemBadge(ctx, x, y - 15, this.quality === 'minimal' ? 19 : 24,
+      this.unitEmblem(source.serial), this.unitAccent(source.serial), PALETTE.gold, this.unitCustomImage(source.serial, 'Y', false, match));
   }
 
   private unitAccent(serial: string): string {
@@ -1165,12 +1209,11 @@ export class MatchScene {
       const coord = formatCoord(c, r), cx = gx + c * cellSize, cy = gy + r * cellSize;
       const unit = boardUnitByCoord.get(coord);
       if (canEditBoard) stage.addHitRegion({ x: cx, y: cy, w: cellSize, h: cellSize, onTap: () => this.handleTapBoardCell(coord, unit) });
-      if (canEditBoard && this.drag?.phase === 'dragging' && deployColsY.includes(c) && terrain[coord] !== 'wall') {
-        const dragging = m.player.bench.concat(m.player.board).find(u => u.id === this.drag?.id);
-        if (dragging?.location === 'board' || unit || m.player.board.length < m.player.max_pop) {
-          const hover = this.drag.x >= cx && this.drag.x < cx + cellSize && this.drag.y >= cy && this.drag.y < cy + cellSize;
-          strokeRoundRect(ctx, cx + 2, cy + 2, cellSize - 4, cellSize - 4, 3, hover ? PALETTE.gold : '#487886', hover ? 2.5 : 1);
-        }
+      if (canEditBoard && this.drag?.phase === 'dragging' &&
+        'action' in prepDrop(m, this.drag.source, { location: 'board', coord })) {
+        const hover = this.dropTargetAt(this.drag.x, this.drag.y);
+        const hovering = hover?.location === 'board' && hover.coord === coord;
+        strokeRoundRect(ctx, cx + 2, cy + 2, cellSize - 4, cellSize - 4, 3, hovering ? PALETTE.gold : '#487886', hovering ? 2.5 : 1);
       }
       if (terrain[coord] === 'leyline' && this.quality === 'standard') {
         ctx.save(); ctx.globalAlpha = 0.12 + (Math.sin(Date.now() / 700) + 1) * 0.08;
@@ -1199,7 +1242,7 @@ export class MatchScene {
         if (!center) continue;
         if (canEditBoard) stage.addHitRegion({ x: center.x - cellSize / 2, y: center.y - cellSize / 2, w: cellSize, h: cellSize,
           onTap: () => this.handleTapUnit(u), ...this.dragHandlers(u) });
-        if (this.drag?.id === u.id || (this.quality !== 'minimal' && this.uiMotion.hidden(u.id, Date.now()))) continue;
+        if (this.isDraggedUnit(u.id) || (this.quality !== 'minimal' && this.uiMotion.hidden(u.id, Date.now()))) continue;
         const sel = !scouting && this.selectedUnitId === u.id;
         const radius = Math.max(14, Math.floor(cellSize * 0.33));
         const accent = this.unitAccent(u.serial);
@@ -1318,11 +1361,12 @@ export class MatchScene {
         locked ? '#292c3a' : selected ? PALETTE.gold : unit ? costColor(unit.cost) : '#252e4c',
         selected ? 2 : 1.1,
       );
-      if (!locked && this.drag?.phase === 'dragging') strokeRoundRect(ctx, sx + 2, by0 + 2, slotW - 4, slotH - 4, 7,
+      if (!locked && this.drag?.phase === 'dragging' &&
+        'action' in prepDrop(m, this.drag.source, { location: 'bench', bench_idx: i })) strokeRoundRect(ctx, sx + 2, by0 + 2, slotW - 4, slotH - 4, 7,
         this.drag.x >= sx && this.drag.x < sx + slotW && this.drag.y >= by0 && this.drag.y < by0 + slotH ? PALETTE.gold : PALETTE.cyan, 1.7);
       if (unit) {
         stage.addHitRegion({ x: sx, y: by0, w: slotW, h: slotH, onTap: () => this.handleTapUnit(unit), ...this.dragHandlers(unit) });
-        if (this.drag?.id === unit.id || (this.quality !== 'minimal' && this.uiMotion.hidden(unit.id, Date.now()))) continue;
+        if (this.isDraggedUnit(unit.id) || (this.quality !== 'minimal' && this.uiMotion.hidden(unit.id, Date.now()))) continue;
         drawEmblemBadge(
           ctx,
           sx + 22,
@@ -1335,13 +1379,6 @@ export class MatchScene {
         );
         drawClippedText(ctx, unit.name, sx + 42, by0 + 18, slotW - 48, PALETTE.textMain, '700 12px "PingFang SC", sans-serif');
         drawClippedText(ctx, `${'★'.repeat(unit.star)} ${unit.cost}G`, sx + 42, by0 + 38, slotW - 48, PALETTE.gold, '600 11px sans-serif');
-        stage.addHitRegion({
-          x: sx,
-          y: by0,
-          w: slotW,
-          h: slotH,
-          onTap: () => this.handleTapUnit(unit), ...this.dragHandlers(unit),
-        });
       } else {
         drawClippedText(ctx, locked ? '未解锁' : `席${i + 1}`, sx + slotW / 2, by0 + slotH / 2, slotW - 8,
           locked ? PALETTE.textMuted : '#3d476c', '11px sans-serif', 'center', 'middle');
@@ -1447,6 +1484,7 @@ export class MatchScene {
     const boardFull = p.board.length >= p.max_pop;
     const ownedAll = this.allOwnedUnits(m);
 
+    this.shopDragRect = { x: ctrlX, y: shopY, w: rightX - 14 - ctrlX, h: ctrlH };
     this.shopPoints.clear();
     for (let i = 0; i < 5; i += 1) {
       const slot = p.shop[i];
@@ -1557,6 +1595,7 @@ export class MatchScene {
           w: cardW,
           h: ctrlH,
           onTap: () => void this.dispatchAction('buy', { slot_index: slot.slot_index }, true),
+          ...(shopDragSource(m, slot) ? this.dragHandlers(slot) : {}),
         });
       }
       ctx.restore();

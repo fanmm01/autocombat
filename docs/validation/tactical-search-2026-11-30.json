@@ -1,0 +1,527 @@
+{
+  "date": "2026-11-30",
+  "timezone": "Asia/Singapore",
+  "completed_at": "2026-12-01T00:12:13.952083+08:00",
+  "status": "no_candidate_qualified",
+  "production_behavior_changed": false,
+  "default_policy_changed": false,
+  "engine_fingerprint": "f43ebd759df5518c1b8dd1ddf59557e55007153454746cb8ec8d0ef445ad1968",
+  "protocol": {
+    "objective": "Validate candidate coverage, action ordering and search budget; merge only a demonstrated improvement into the opt-in production search implementation.",
+    "baseline_commit": "3ba32e3",
+    "development": {
+      "seed": 960000,
+      "blocks_per_rule": 27,
+      "rules": [
+        "standard",
+        "half_hs"
+      ],
+      "variants": [
+        "original8",
+        "original16",
+        "anytime16",
+        "diverse16"
+      ],
+      "baseline": "heuristic-v2",
+      "eligible_candidates": [
+        "anytime16",
+        "diverse16"
+      ],
+      "controls": [
+        "original8",
+        "original16"
+      ]
+    },
+    "confirmation": {
+      "seed": 970000,
+      "blocks_per_rule": 324,
+      "rules": [
+        "standard",
+        "half_hs"
+      ],
+      "baseline": "heuristic-v2",
+      "selection": "Select at most one new implementation (anytime16 or diverse16), maximizing its minimum ruleset score subject to both means >= .5. Original8/original16 are budget controls. Fix this choice before the held-out confirmation. No confirmation if neither new implementation qualifies."
+    },
+    "promotion_gate": {
+      "point_estimate_min": 0.55,
+      "per_rule_interval_lower": 0.5,
+      "alpha_per_rule": 0.025,
+      "method": "Fixed-sample empirical Bernstein; each rule alpha .025 for two-rule family .05; mirrored games clustered by independent seed.",
+      "no_truncations": true,
+      "legal_action_rate_min": 0.995,
+      "production_scope": "Existing search-v2 opt-in path; no ranked/default policy or model installation changes."
+    },
+    "online_budget": "Simulation budget starts after mandatory candidate generation, soft deadline checked before atomic simulations. Zero remains no-search. Add diagnostics and verify default20ms action behavior under measured host load.",
+    "runtime_checks": "Fixed node caps, live state/RNG isolation, deterministic repeatability, completed-round-only decisions, action-order cases, original heuristic unchanged."
+  },
+  "selection": {
+    "protocol_sha256": "75580c4b211eb3421dee34a1cf660f3702287a7a5caddc3e755c1c7c39f7a156",
+    "development_checks": {
+      "complete": true,
+      "mirrored_games": 432,
+      "seed_blocks": 216,
+      "rosters_match_across_variants": true,
+      "frozen_source_and_prototype_match": true
+    },
+    "eligible": [],
+    "winner": null,
+    "confirmation_started": false,
+    "development_scores": {
+      "original8": {
+        "standard": {
+          "mean": 0.4444444444444444,
+          "low": 0.0,
+          "high": 0.9819507543096634,
+          "independent_blocks": 27
+        },
+        "half_hs": {
+          "mean": 0.48148148148148145,
+          "low": 0.0,
+          "high": 1.0,
+          "independent_blocks": 27
+        }
+      },
+      "original16": {
+        "standard": {
+          "mean": 0.4444444444444444,
+          "low": 0.0,
+          "high": 1.0,
+          "independent_blocks": 27
+        },
+        "half_hs": {
+          "mean": 0.6851851851851852,
+          "low": 0.11266181268185693,
+          "high": 1.0,
+          "independent_blocks": 27
+        }
+      },
+      "anytime16": {
+        "standard": {
+          "mean": 0.3333333333333333,
+          "low": 0.0,
+          "high": 0.8634373367559471,
+          "independent_blocks": 27
+        },
+        "half_hs": {
+          "mean": 0.5370370370370371,
+          "low": 0.0,
+          "high": 1.0,
+          "independent_blocks": 27
+        }
+      },
+      "diverse16": {
+        "standard": {
+          "mean": 0.35185185185185186,
+          "low": 0.0,
+          "high": 0.8994247774196182,
+          "independent_blocks": 27
+        },
+        "half_hs": {
+          "mean": 0.4444444444444444,
+          "low": 0.0,
+          "high": 1.0,
+          "independent_blocks": 27
+        }
+      }
+    },
+    "reason": "No new implementation met the fixed development gate; do not start confirmation."
+  },
+  "development": {
+    "original8": {
+      "standard": {
+        "score": {
+          "mean": 0.4444444444444444,
+          "low": 0.0,
+          "high": 0.9819507543096634,
+          "independent_blocks": 27
+        },
+        "incomplete_blocks": 0,
+        "truncated_matches": 0,
+        "timeout_matches": 0,
+        "rejections": 0,
+        "legal_action_rate": 1.0,
+        "decision_ms": {
+          "p50": 227.16790000413312,
+          "p95": 817.8958999924362
+        },
+        "diagnostics": {
+          "nodes_cap": 216,
+          "decisions": 530,
+          "simulated_roots": 3562,
+          "changed_from_greedy": 348
+        },
+        "paired_difference_vs_original16": {
+          "mean": 0.0,
+          "low": -0.9955521013173396,
+          "high": 0.9955521013173396,
+          "independent_blocks": 27
+        }
+      },
+      "half_hs": {
+        "score": {
+          "mean": 0.48148148148148145,
+          "low": 0.0,
+          "high": 1.0,
+          "independent_blocks": 27
+        },
+        "incomplete_blocks": 0,
+        "truncated_matches": 0,
+        "timeout_matches": 0,
+        "rejections": 0,
+        "legal_action_rate": 1.0,
+        "decision_ms": {
+          "p50": 386.8074500205694,
+          "p95": 1266.4068999874871
+        },
+        "diagnostics": {
+          "nodes_cap": 216,
+          "decisions": 1534,
+          "simulated_roots": 10696,
+          "changed_from_greedy": 1098
+        },
+        "paired_difference_vs_original16": {
+          "mean": -0.2037037037037037,
+          "low": -1.0,
+          "high": 0.7804791904332141,
+          "independent_blocks": 27
+        }
+      }
+    },
+    "original16": {
+      "standard": {
+        "score": {
+          "mean": 0.4444444444444444,
+          "low": 0.0,
+          "high": 1.0,
+          "independent_blocks": 27
+        },
+        "incomplete_blocks": 0,
+        "truncated_matches": 0,
+        "timeout_matches": 0,
+        "rejections": 0,
+        "legal_action_rate": 1.0,
+        "decision_ms": {
+          "p50": 441.2417999992613,
+          "p95": 1489.168999993126
+        },
+        "diagnostics": {
+          "nodes_cap": 432,
+          "decisions": 565,
+          "simulated_roots": 3948,
+          "changed_from_greedy": 336
+        }
+      },
+      "half_hs": {
+        "score": {
+          "mean": 0.6851851851851852,
+          "low": 0.11266181268185693,
+          "high": 1.0,
+          "independent_blocks": 27
+        },
+        "incomplete_blocks": 0,
+        "truncated_matches": 0,
+        "timeout_matches": 0,
+        "rejections": 0,
+        "legal_action_rate": 1.0,
+        "decision_ms": {
+          "p50": 589.9695999978576,
+          "p95": 2114.150899986271
+        },
+        "diagnostics": {
+          "nodes_cap": 432,
+          "decisions": 1624,
+          "simulated_roots": 10980,
+          "changed_from_greedy": 853
+        }
+      }
+    },
+    "anytime16": {
+      "standard": {
+        "score": {
+          "mean": 0.3333333333333333,
+          "low": 0.0,
+          "high": 0.8634373367559471,
+          "independent_blocks": 27
+        },
+        "incomplete_blocks": 0,
+        "truncated_matches": 0,
+        "timeout_matches": 0,
+        "rejections": 0,
+        "legal_action_rate": 1.0,
+        "decision_ms": {
+          "p50": 281.04280000843573,
+          "p95": 1056.9433999917237
+        },
+        "diagnostics": {
+          "simulated_nodes": 4589,
+          "decisions_completed_round": 444,
+          "decisions_with_continuation": 444,
+          "decisions": 463,
+          "simulated_roots": 3290,
+          "changed_from_greedy": 281
+        },
+        "paired_difference_vs_original16": {
+          "mean": -0.1111111111111111,
+          "low": -1.0,
+          "high": 0.8398739552398451,
+          "independent_blocks": 27
+        }
+      },
+      "half_hs": {
+        "score": {
+          "mean": 0.5370370370370371,
+          "low": 0.0,
+          "high": 1.0,
+          "independent_blocks": 27
+        },
+        "incomplete_blocks": 0,
+        "truncated_matches": 0,
+        "timeout_matches": 1,
+        "rejections": 0,
+        "legal_action_rate": 1.0,
+        "decision_ms": {
+          "p50": 463.748799986206,
+          "p95": 1641.314999986207
+        },
+        "diagnostics": {
+          "simulated_nodes": 20477,
+          "decisions_completed_round": 1666,
+          "decisions_with_continuation": 1666,
+          "decisions": 1775,
+          "simulated_roots": 12270,
+          "changed_from_greedy": 994
+        },
+        "paired_difference_vs_original16": {
+          "mean": -0.14814814814814814,
+          "low": -1.0,
+          "high": 0.7926835779672743,
+          "independent_blocks": 27
+        }
+      }
+    },
+    "diverse16": {
+      "standard": {
+        "score": {
+          "mean": 0.35185185185185186,
+          "low": 0.0,
+          "high": 0.8994247774196182,
+          "independent_blocks": 27
+        },
+        "incomplete_blocks": 0,
+        "truncated_matches": 0,
+        "timeout_matches": 0,
+        "rejections": 0,
+        "legal_action_rate": 1.0,
+        "decision_ms": {
+          "p50": 328.49670000723563,
+          "p95": 1017.77539998875
+        },
+        "diagnostics": {
+          "simulated_nodes": 4745,
+          "decisions_completed_round": 455,
+          "decisions_with_continuation": 455,
+          "decisions": 477,
+          "simulated_roots": 3346,
+          "changed_from_greedy": 271
+        },
+        "paired_difference_vs_original16": {
+          "mean": -0.09259259259259259,
+          "low": -1.0,
+          "high": 0.903511780493619,
+          "independent_blocks": 27
+        }
+      },
+      "half_hs": {
+        "score": {
+          "mean": 0.4444444444444444,
+          "low": 0.0,
+          "high": 1.0,
+          "independent_blocks": 27
+        },
+        "incomplete_blocks": 0,
+        "truncated_matches": 0,
+        "timeout_matches": 1,
+        "rejections": 0,
+        "legal_action_rate": 1.0,
+        "decision_ms": {
+          "p50": 460.828750008659,
+          "p95": 1831.9164999993518
+        },
+        "diagnostics": {
+          "simulated_nodes": 18104,
+          "decisions_completed_round": 1468,
+          "decisions_with_continuation": 1468,
+          "decisions": 1560,
+          "simulated_roots": 10834,
+          "changed_from_greedy": 854
+        },
+        "paired_difference_vs_original16": {
+          "mean": -0.24074074074074073,
+          "low": -1.0,
+          "high": 0.7602700989146653,
+          "independent_blocks": 27
+        }
+      }
+    }
+  },
+  "development_checks": {
+    "complete": true,
+    "mirrored_games": 432,
+    "seed_blocks": 216,
+    "rosters_match_across_variants": true,
+    "frozen_source_and_prototype_match": true
+  },
+  "runtime_tests": {
+    "passed": 6,
+    "log_sha256": "136975c1f6d0a7d76feb7d9874854798eb9b2b83766cd1f96ab3c64858095b96",
+    "cases": [
+      "zero budget does not simulate",
+      "all executed actions obey node cap",
+      "repeatability and live state/RNG isolation",
+      "candidate coverage preserves alternate commands",
+      "incomplete second sample cannot override complete comparison",
+      "candidate generation and simulation budgets are separate"
+    ]
+  },
+  "budget_probe": {
+    "purpose": "Engineering check only; no match-strength inference. Soft budgets checked before atomic operations, under concurrent workstation load.",
+    "seed": 980000,
+    "summary": {
+      "original": {
+        "0": {
+          "observations": 54,
+          "with_simulation": 0,
+          "changed_from_greedy": 0,
+          "completed_round": null,
+          "elapsed_ms": {
+            "p50": 22.705350012984127,
+            "p95": 71.03659998392686
+          }
+        },
+        "20": {
+          "observations": 54,
+          "with_simulation": 23,
+          "changed_from_greedy": 0,
+          "completed_round": null,
+          "elapsed_ms": {
+            "p50": 35.508050001226366,
+            "p95": 90.2879000059329
+          }
+        },
+        "100": {
+          "observations": 54,
+          "with_simulation": 51,
+          "changed_from_greedy": 14,
+          "completed_round": null,
+          "elapsed_ms": {
+            "p50": 113.41279999760445,
+            "p95": 157.85489999689162
+          }
+        }
+      },
+      "anytime": {
+        "0": {
+          "observations": 54,
+          "with_simulation": 0,
+          "changed_from_greedy": 0,
+          "completed_round": 0,
+          "elapsed_ms": {
+            "p50": 23.438349991920404,
+            "p95": 67.13879999006167
+          }
+        },
+        "20": {
+          "observations": 54,
+          "with_simulation": 53,
+          "changed_from_greedy": 1,
+          "completed_round": 3,
+          "elapsed_ms": {
+            "p50": 53.26395000156481,
+            "p95": 186.02629998349585
+          }
+        },
+        "100": {
+          "observations": 54,
+          "with_simulation": 53,
+          "changed_from_greedy": 40,
+          "completed_round": 50,
+          "elapsed_ms": {
+            "p50": 130.78315000166185,
+            "p95": 217.3925999959465
+          }
+        }
+      },
+      "diverse": {
+        "0": {
+          "observations": 54,
+          "with_simulation": 0,
+          "changed_from_greedy": 0,
+          "completed_round": 0,
+          "elapsed_ms": {
+            "p50": 22.559549994184636,
+            "p95": 77.82149998820387
+          }
+        },
+        "20": {
+          "observations": 54,
+          "with_simulation": 53,
+          "changed_from_greedy": 1,
+          "completed_round": 3,
+          "elapsed_ms": {
+            "p50": 49.78859999391716,
+            "p95": 104.41560001345351
+          }
+        },
+        "100": {
+          "observations": 54,
+          "with_simulation": 53,
+          "changed_from_greedy": 39,
+          "completed_round": 48,
+          "elapsed_ms": {
+            "p50": 135.61115000629798,
+            "p95": 215.85880001657642
+          }
+        }
+      }
+    },
+    "skipped": []
+  },
+  "artifacts": {
+    "protocol.json": {
+      "path": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\tactical-improvement-20261130\\protocol.json",
+      "sha256": "75580c4b211eb3421dee34a1cf660f3702287a7a5caddc3e755c1c7c39f7a156"
+    },
+    "prototype.py": {
+      "path": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\tactical-improvement-20261130\\prototype.py",
+      "sha256": "560cc73447cb7b5db9183e682c394b32efc83dad75d9a4d17c9dbd20bbf95308"
+    },
+    "run_validation.py": {
+      "path": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\tactical-improvement-20261130\\run_validation.py",
+      "sha256": "d3ba06dab26fbeee5dc4a2c3ad15167a0f8bdbbe3389ff3e624d6e1818857f3d"
+    },
+    "test_prototype.py": {
+      "path": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\tactical-improvement-20261130\\test_prototype.py",
+      "sha256": "e9ed94528788a36cb0a1ab9d4f307cea7cf0d60cdcac91972c1348e57bafa867"
+    },
+    "development/report.json": {
+      "path": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\tactical-improvement-20261130\\development\\report.json",
+      "sha256": "d7f955057fd9d498e6ebaf98e5810aad0dbfc64226b078406ee331edbcad7e76"
+    },
+    "budget-probe.json": {
+      "path": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\tactical-improvement-20261130\\budget-probe.json",
+      "sha256": "ac3742eae7e5abf9cecde7dbdefebb84de97e2e2e25c3e902c8114c925526596"
+    },
+    "selection.json": {
+      "path": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\tactical-improvement-20261130\\selection.json",
+      "sha256": "9280ddf26f01b798713d36e79d059920be3bd401dc6a52aad856d3ae87c7ecd8"
+    }
+  },
+  "interpretation": [
+    "Development has 27 independent mirrored seed blocks per rule and variant; intervals are exploratory and do not establish equivalence.",
+    "The new anytime implementation uses complete root rounds plus one greedy continuation. Unlike the original beam search, it does not sample enemy responses; development therefore tests the whole implementation rather than isolating each mechanism.",
+    "The diverse variant also increases the candidate pool from 16 to 32 and prioritizes distinct action commands among four roots.",
+    "Budget probes are action-level engineering measurements under concurrent host load, not match-strength or deployment-latency certification.",
+    "The working tree received unrelated combat/presentation edits during this run. All experiments use the baseline immutable snapshot; results do not certify those later game-rule changes.",
+    "Neither new implementation met the predefined development gate. Held-out confirmation was not started, and no production search implementation was replaced."
+  ]
+}

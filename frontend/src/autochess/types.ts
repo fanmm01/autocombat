@@ -155,6 +155,7 @@ export interface AutoChessUiSource {
 }
 export type AutoChessUiEvent =
   | { type: 'purchase'; serial: string; shop_index: number; target: AutoChessUiSource }
+  | { type: 'relocate'; serial: string; from: AutoChessUiSource; target: AutoChessUiSource }
   | { type: 'merge'; serial: string; to_star: number; sources: AutoChessUiSource[]; target: AutoChessUiSource };
 
 export interface AutoChessVfxPopup {
@@ -225,6 +226,7 @@ export interface AutoChessRoundReport {
 export interface AutoChessMatchState {
   /** Missing on servers predating the animation protocol. */
   motion_protocol?: 1;
+  shop_drag_protocol?: 1;
   ruleset?: AutoChessRuleset;
   id: string;
   mode: 'lobby4' | 'pve12' | 'pvp_room' | 'ranked';
@@ -277,6 +279,7 @@ export interface AutoChessMatchState {
     streak: number;
     shop_locked: boolean;
     shop: (AutoChessShopSlot | null)[];
+    shop_revision?: number;
     board: AutoChessOwnedUnit[];
     bench: AutoChessOwnedUnit[];
     bench_capacity?: number;

@@ -24,6 +24,7 @@ def main():
             'classic-mobile',
             'classic-vfx',
             'motion',
+            'prep-drag',
             'knowledge',
             'simulation',
             'ai-difficulty',

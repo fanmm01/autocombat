@@ -4328,5 +4328,40 @@
 .ac-shop-slot-wrap:nth-child(5) { animation-delay: 140ms; }
 .ac-shop-card.ac-can-merge { animation: ac-can-merge 1.4s ease-in-out infinite; }
 .ac-motion-settings input[type=range] { width: 90px; }
+
+.ac-page-playing [data-ac-drag-source],
+.ac-page-playing [data-ac-drag-source] button {
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+.ac-drag-origin { opacity: .45; }
+.ac-drag-piece, .ac-drag-sell, .ac-drag-cancel {
+  z-index: 110;
+  padding: 10px 15px;
+  border: 1px solid #a88ae3;
+  border-radius: 12px;
+  background: #f7f1ff;
+  color: #403260;
+  box-shadow: 0 4px 18px #38255b2c;
+  font-weight: 700;
+}
+.ac-drag-piece { position: fixed; pointer-events: none; transform: translate(-50%, calc(-100% - 12px)); }
+.ac-drag-zones {
+  position: fixed;
+  z-index: 109;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 10px;
+  white-space: nowrap;
+}
+.ac-drag-sell { border-color: #b84367; }
+.ac-drag-unavailable { opacity: .55; }
+.ac-bench-slot.ac-drop-valid { outline: 1px solid #5d82b8; outline-offset: -2px; }
+.ac-bench-slot.ac-drop-hover, .ac-drag-sell.ac-drop-hover, .ac-drag-cancel.ac-drop-hover { outline: 2px solid #98712a; background: #fff2cd; }
+[data-ac-drop-cell].ac-drop-valid > rect:first-of-type { stroke: #587cae; stroke-width: 1.5; }
+[data-ac-drop-cell].ac-drop-hover > rect:first-of-type { stroke: #98712a; stroke-width: 3; }
 .ac-tel-bar { animation: ac-shop-enter .4s ease-out both; transform-origin: left; }
 @media(prefers-reduced-motion: reduce) { .ac-page-playing *, .ac-prep-motion-canvas { animation: none !important; transition: none !important; } }

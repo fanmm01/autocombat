@@ -65,6 +65,59 @@ test('scene renders with balanced canvas state and dispatches exact board, bench
   assert.equal(calls.length, 0); assert.equal(scene.drag.phase, 'returning');
   scene.drag = null; scene.onLeave();
 });
+
+test('shop touch capture buys once and board and bench pieces can trade places in either direction', () => {
+  const { stage, handlers } = setup();
+  const { MatchScene } = bundle('minigame/src/scenes/MatchScene.ts');
+  const scene = new MatchScene({ stage, getAccount: () => null, setAccount() {}, getCatalog: () => null, backToLobby() {} });
+  const m = matchFixture();
+  m.shop_drag_protocol = 1;
+  m.player.shop_revision = 3;
+  const shopCard = { slot_index: 0, serial: 'Y2', name: '商店测试', cost: 1, bought: false, role: 'tank', traits: [] };
+  m.player.shop[0] = shopCard;
+  const board = m.player.board[0];
+  const bench = { ...board, id: 'bench', coord: null, location: 'bench', bench_idx: 0 };
+  m.player.bench = [bench];
+  scene.onEnter(m);
+  const render = () => { stage.beginFrame(); scene.render(); stage.endFrame(); };
+  render();
+  const calls = [];
+  scene.dispatchAction = async (action, payload) => { calls.push({ action, payload }); scene.drag = null; };
+  const hand = (from, to) => {
+    handlers.start(touch(1, from.x, from.y));
+    handlers.move(touch(1, to.x, to.y));
+    handlers.end(touch(1, to.x, to.y));
+  };
+  const shop = scene.shopPoints.get(0);
+  const onBoard = scene.locate(board), onBench = scene.locate(bench);
+  hand(shop, onBoard);
+  assert.deepEqual(calls.pop(), { action: 'buy_to', payload: { slot_index: 0, serial: 'Y2', shop_revision: 3, round_num: 1,
+    target: { location: 'board', coord: 'A1', occupant_id: board.id } } });
+  hand(onBench, onBoard);
+  hand(onBoard, onBench);
+  assert.deepEqual(calls.map(({ action, payload }) => [action, payload.unit_a, payload.unit_b]), [
+    ['swap', bench.id, board.id], ['swap', board.id, bench.id],
+  ]);
+  calls.length = 0;
+  const cancel = { x: scene.cancelDragRect.x + 5, y: scene.cancelDragRect.y + 5 };
+  hand(shop, { x: shop.x + 20, y: shop.y });
+  hand(shop, { x: scene.sellRect.x + 5, y: scene.sellRect.y + 5 });
+  hand(shop, cancel);
+  hand(onBench, cancel);
+  assert.deepEqual(calls, []);
+  scene.drag.started = 0;
+  render();
+  handlers.start(touch(1, shop.x, shop.y));
+  m.player.shop_revision++;
+  render();
+  handlers.move(touch(1, onBoard.x, onBoard.y));
+  handlers.end(touch(1, onBoard.x, onBoard.y));
+  assert.deepEqual(calls, []);
+  handlers.start(touch(1, shop.x, shop.y));
+  handlers.end(touch(1, shop.x, shop.y));
+  assert.deepEqual(calls, [{ action: 'buy', payload: { slot_index: 0 } }]);
+  scene.onLeave();
+});
 test('changing authoritative phase cancels an in-progress drag and does not replay baseline combat', () => {
   const { stage } = setup(); const { MatchScene } = bundle('minigame/src/scenes/MatchScene.ts');
   const scene = new MatchScene({ stage, getAccount: () => null, setAccount() {}, getCatalog: () => null, backToLobby() {} });

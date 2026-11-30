@@ -490,6 +490,7 @@ class AutoChessUI:
             raise BadRequest('缺少 action 参数')
         updated_acc = None
         ui_events = []
+        dragging = action == 'buy_to' or action == 'swap' and 'expected_a' in payload
         with self.registry.locked('match', mid):
             match, rec = self._load_match(mid, owner)
             stats_recorded = bool(rec.get('stats_recorded', False))
@@ -498,6 +499,8 @@ class AutoChessUI:
                 if pending:
                     match.pick_augment(match.player_id, pending[0]['id'])
                 ok, msg = match.start_combat()
+                if dragging:
+                    ok, msg = False, '备战时间已结束，拖拽已取消'
             elif action in ('resolve_combat', 'skip_combat'):
                 ok, msg = self._resolve_live_batches(mid, match, owner, rec)
             else:
@@ -1009,6 +1012,7 @@ class AutoChessUI:
         spectate_cid = payload.get('spectate_cid') or request.args.get('spectate') or None
 
         ui_events = []
+        dragging = action == 'buy_to' or action == 'swap' and 'expected_a' in payload
         with self.registry.locked('room', code):
             room, match = self._load_room_locked(code)
             if not room:
@@ -1022,9 +1026,9 @@ class AutoChessUI:
                 raise Forbidden('未找到您的指挥官席位')
 
             if self._maybe_advance_prep_deadline_locked(room, match):
-                ok, msg = True, '备战倒计时结束，自动进入战斗阶段'
+                ok, msg = (False, '备战时间已结束，拖拽已取消') if dragging else (True, '备战倒计时结束，自动进入战斗阶段')
             elif self._maybe_advance_round_result_deadline_locked(room, match):
-                ok, msg = True, '结算倒计时结束，自动进入下一回合备战'
+                ok, msg = (False, '回合已变化，拖拽已取消') if dragging else (True, '结算倒计时结束，自动进入下一回合备战')
             else:
                 ok, msg = match.handle_action(cid, action, payload, ui_events=ui_events)
                 if ok:

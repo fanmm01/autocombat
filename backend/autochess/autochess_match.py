@@ -235,6 +235,7 @@ class AutoChessMatch:
             'free_rerolls': 0,
             'shop_locked': False,
             'shop': [],
+            'shop_revision': 0,
             'units': [],
             'augments': [],
             'pending_augments': [],
@@ -442,6 +443,7 @@ class AutoChessMatch:
             temp_pool[picked] -= 1
             slots.append({'serial': picked, 'bought': False})
         cmd['shop'] = slots
+        cmd['shop_revision'] = cmd.get('shop_revision', 0) + 1
         cmd['shop_locked'] = False
         return True
 
@@ -585,6 +587,13 @@ class AutoChessMatch:
         if not auto_deploy and bench_slot is None and not will_merge:
             return False, f'备战席已满（{len(self.bench_units(cid))}/{self.bench_capacity(cid)}）且上阵人口已满'
 
+        return self._commit_shop_purchase(cid, shop_idx, board_coord, bench_slot, ui_events)
+
+    def _commit_shop_purchase(self, cid, shop_idx, board_coord, bench_slot, ui_events):
+        cmd = self.commanders[cid]
+        slot = cmd['shop'][shop_idx]
+        serial = slot['serial']
+        cost = get_unit_cost(serial, self.ruleset)
         cmd['gold'] -= cost
         self.pool[serial] -= 1
         slot['bought'] = True
@@ -592,9 +601,9 @@ class AutoChessMatch:
             'id': self._next_unit_id(),
             'serial': serial,
             'star': 1,
-            'location': 'board' if auto_deploy else 'bench',
-            'bench_idx': None if auto_deploy else (bench_slot if bench_slot is not None else 0),
-            'coord': board_coord if auto_deploy else None,
+            'location': 'board' if board_coord is not None else 'bench',
+            'bench_idx': None if board_coord is not None else (bench_slot if bench_slot is not None else 0),
+            'coord': board_coord,
             'stance': 'balanced',
         }
         cmd['units'].append(unit)
@@ -606,6 +615,73 @@ class AutoChessMatch:
             for m in up_msgs:
                 self.logs.append(f'✨ {m}')
         return True, f'购买 {UNIT_CATALOG[serial]["name"]}' + (f'（{up_msgs[-1]}）' if up_msgs else '')
+
+    def buy_unit_to(self, cid, payload, ui_events=None):
+        """Validate the offer and placement under the action endpoint's match lock."""
+        cmd = self.commanders[cid]
+        if not self._can_apply_drag(cmd, payload):
+            return False, '备战状态已变化，请重新拖拽'
+        revision = payload.get('shop_revision')
+        if type(revision) is not int or revision != cmd.get('shop_revision', 0):
+            return False, '商店已刷新，请重新选择'
+        index = payload.get('slot_index')
+        if type(index) is not int or not 0 <= index < len(cmd['shop']):
+            return False, '商店栏位无效'
+        slot = cmd['shop'][index]
+        if not slot or slot.get('bought') or slot['serial'] != payload.get('serial'):
+            return False, '该商品已变化，请重新选择'
+        serial = slot['serial']
+        if not self._shop_unit_unlocked(serial, cmd['level']):
+            return False, '当前等级无法购买该棋子'
+        if cmd['gold'] < get_unit_cost(serial, self.ruleset):
+            return False, '金币不足'
+        if self.pool.get(serial, 0) <= 0:
+            return False, '公共牌库该棋子已售罄'
+
+        target = payload.get('target')
+        if not isinstance(target, dict) or 'occupant_id' not in target:
+            return False, '拖拽落点无效'
+        coord = bench_slot = None
+        if target.get('location') == 'board':
+            coord = target.get('coord')
+            arena = build_arena_map(self.arena_preset)
+            if not isinstance(coord, str) or len(coord) > 3 or not is_in_deploy_zone(arena, 'Y', coord):
+                return False, '请选择有效的己方部署格'
+            col, row = parse_coord(coord)
+            if coord != f'{chr(65 + col)}{row + 1}':
+                return False, '请选择有效的己方部署格'
+            board = self.board_units(cid)
+            occupant = next((unit for unit in board if unit['coord'] == coord), None)
+        elif target.get('location') == 'bench':
+            bench_slot = target.get('bench_idx')
+            if type(bench_slot) is not int or not 0 <= bench_slot < self.bench_capacity(cid):
+                return False, '备战席位置无效'
+            occupant = next((unit for unit in self.bench_units(cid) if unit['bench_idx'] == bench_slot), None)
+        else:
+            return False, '拖拽落点无效'
+        if (occupant['id'] if occupant else None) != target['occupant_id']:
+            return False, '目标格已变化，请重新拖拽'
+        if coord is not None and not occupant and len(board) >= self.max_pop(cid):
+            return False, '人口已满，可拖到已有棋子的部署格进行替换'
+        if occupant:
+            free_slot = self._free_bench_slot(cid)
+            if free_slot is None:
+                return False, '需要一个空备战槽接收被替换的棋子'
+
+            origin = self._ui_source(occupant)
+            occupant.update(location='bench', coord=None, bench_idx=free_slot)
+            self._record_relocation(ui_events, occupant, origin)
+        return self._commit_shop_purchase(cid, index, coord, bench_slot, ui_events)
+
+    def _can_apply_drag(self, commander, payload):
+        return (self.phase == 'prep' and type(payload.get('round_num')) is int
+                and payload['round_num'] == self.round_num and not commander.get('pending_augments')
+                and not commander.get('eliminated') and commander['hp'] > 0)
+
+    def _record_relocation(self, ui_events, unit, origin):
+        if ui_events is not None:
+            ui_events.append({'type': 'relocate', 'serial': unit['serial'],
+                              'from': origin, 'target': self._ui_source(unit)})
 
     def sell_unit(self, cid, unit_id):
         if self.phase != 'prep':
@@ -726,7 +802,7 @@ class AutoChessMatch:
         unit['bench_idx'] = bench_idx
         return True, '备战席位置已调整'
 
-    def swap_units(self, cid, id_a, id_b):
+    def swap_units(self, cid, id_a, id_b, *, expected=None, ui_events=None):
         if self.phase != 'prep':
             return False, '当前非备战阶段'
         cmd = self.commanders[cid]
@@ -734,9 +810,18 @@ class AutoChessMatch:
         ub = next((u for u in cmd['units'] if u['id'] == id_b), None)
         if not ua or not ub or ua['id'] == ub['id']:
             return False, '交换目标无效'
+        source_a, source_b = self._ui_source(ua), self._ui_source(ub)
+        if expected is not None and (
+            not self._can_apply_drag(cmd, expected)
+            or source_a != expected.get('expected_a')
+            or source_b != expected.get('expected_b')
+        ):
+            return False, '棋子位置或备战状态已变化，请重新拖拽'
         loc_a, idx_a, coord_a = ua['location'], ua['bench_idx'], ua['coord']
         ua['location'], ua['bench_idx'], ua['coord'] = ub['location'], ub['bench_idx'], ub['coord']
         ub['location'], ub['bench_idx'], ub['coord'] = loc_a, idx_a, coord_a
+        self._record_relocation(ui_events, ua, source_a)
+        self._record_relocation(ui_events, ub, source_b)
         return True, '换位完成'
 
     def set_stance(self, cid, unit_id, stance):
@@ -1858,6 +1943,8 @@ class AutoChessMatch:
                 return False, '该玩家当前不可操作'
         if action == 'buy':
             return self.buy_unit(cid, int(payload.get('slot_index', -1)), ui_events)
+        if action == 'buy_to':
+            return self.buy_unit_to(cid, payload, ui_events)
         if action == 'sell':
             return self.sell_unit(cid, payload.get('unit_id', ''))
         if action == 'reroll':
@@ -1876,7 +1963,9 @@ class AutoChessMatch:
         if action == 'move_bench':
             return self.move_bench_unit(cid, payload.get('unit_id', ''), payload.get('bench_idx'))
         if action == 'swap':
-            return self.swap_units(cid, payload.get('unit_a', ''), payload.get('unit_b', ''))
+            checked = any(key in payload for key in ('expected_a', 'expected_b', 'round_num'))
+            return self.swap_units(cid, payload.get('unit_a', ''), payload.get('unit_b', ''),
+                                   expected=payload if checked else None, ui_events=ui_events)
         if action == 'set_stance':
             return self.set_stance(cid, payload.get('unit_id', ''), payload.get('stance', 'balanced'))
         if action == 'auto_arrange':
@@ -2053,6 +2142,7 @@ class AutoChessMatch:
         return {
             'id': self.id,
             'motion_protocol': 1,
+            'shop_drag_protocol': 1,
             'mode': self.mode,
             'ruleset': self.ruleset,
             'ranked_tier': getattr(self, 'ranked_tier', None) if self.mode == 'ranked' else None,
@@ -2092,6 +2182,7 @@ class AutoChessMatch:
                 'streak': p1['streak'],
                 'shop_locked': p1['shop_locked'],
                 'shop': shop_view,
+                'shop_revision': p1.get('shop_revision', 0),
                 'board': [dict(u, **catalog_units[u['serial']]) for u in p1_board],
                 'bench_capacity': self.bench_capacity(vcid),
                 'bench': [dict(u, **catalog_units[u['serial']]) for u in self.bench_units(vcid)],

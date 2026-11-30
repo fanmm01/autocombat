@@ -2,6 +2,7 @@ import copy
 import unittest
 
 from autochess.autochess_match import AutoChessMatch
+from autochess.autochess_catalog import get_unit_cost
 
 
 class AutoChessMotionTests(unittest.TestCase):
@@ -88,6 +89,109 @@ class AutoChessMotionTests(unittest.TestCase):
         self.assertTrue(mirrored['popups'][0]['crit']); self.assertTrue(mirrored['popups'][0]['kill'])
         self.assertEqual(mirrored['delivery'], 'projectile')
         self.assertEqual(frame['vfx_events'][0]['from_coord'], 'A1')
+
+    def purchase_payload(self, match, target, occupant=None):
+        cmd = match.commanders[match.player_id]
+        return {'slot_index': 0, 'serial': cmd['shop'][0]['serial'],
+                'shop_revision': cmd['shop_revision'], 'round_num': match.round_num,
+                'target': dict(target, occupant_id=occupant and occupant['id'])}
+
+    def assert_drag_rejected(self, match, action, payload):
+        before = match.to_dict()
+        events = []
+        self.assertFalse(match.handle_action(match.player_id, action, payload, ui_events=events)[0])
+        self.assertEqual(events, [])
+        self.assertEqual(match.to_dict(), before)
+
+    def test_drag_purchase_places_at_exact_empty_targets_in_both_rulesets(self):
+        for ruleset in ('standard', 'half_hs'):
+            for location in ('board', 'bench'):
+                with self.subTest(ruleset=ruleset, location=location):
+                    match = AutoChessMatch(match_id='drag-purchase', seed=17, ruleset=ruleset)
+                    cid = match.player_id
+                    cmd = match.commanders[cid]
+                    cmd['gold'] = 100
+                    target = ({'location': 'board', 'coord': match._free_board_coord(cid)}
+                              if location == 'board' else {'location': 'bench', 'bench_idx': 4})
+                    self.assertTrue(target.get('coord') or location == 'bench')
+                    payload = self.purchase_payload(match, target)
+                    serial = payload['serial']
+                    remaining = match.pool[serial]
+                    events = []
+                    self.assertTrue(match.handle_action(cid, 'buy_to', payload, ui_events=events)[0])
+                    self.assertEqual(events[0]['type'], 'purchase')
+                    self.assertEqual(events[0]['target']['location'], location)
+                    field = 'coord' if location == 'board' else 'bench_idx'
+                    self.assertEqual(events[0]['target'][field], target[field])
+                    self.assertEqual(cmd['gold'], 100 - get_unit_cost(serial, ruleset))
+                    self.assertEqual(match.pool[serial], remaining - 1)
+                    self.assertTrue(cmd['shop'][0]['bought'])
+                    self.assert_drag_rejected(match, 'buy_to', payload)
+
+    def test_drag_purchase_replaces_owned_piece_and_can_chain_merge(self):
+        for location in ('board', 'bench'):
+            with self.subTest(location=location):
+                match = self.match()
+                cid = match.player_id
+                cmd = match.commanders[cid]
+                serial = cmd['shop'][0]['serial']
+                other = next(s['serial'] for s in cmd['shop'] if s and s['serial'] != serial)
+                occupant = self.unit(match, star=3, location=location, idx=2, serial=other)
+                cmd['units'] = [occupant, self.unit(match, idx=1, serial=serial),
+                                self.unit(match, idx=3, serial=serial),
+                                self.unit(match, star=2, idx=4, serial=serial),
+                                self.unit(match, star=2, idx=5, serial=serial)]
+                if location == 'board':
+                    cmd['pop_bonus'] = 0
+                    while len(match.board_units(cid)) < match.max_pop(cid):
+                        filler = self.unit(match, star=3, location='board', serial=other)
+                        filler['coord'] = match._free_board_coord(cid)
+                        cmd['units'].append(filler)
+                    target = {'location': 'board', 'coord': occupant['coord']}
+                else:
+                    target = {'location': 'bench', 'bench_idx': 2}
+                events = []
+                self.assertTrue(match.handle_action(cid, 'buy_to', self.purchase_payload(match, target, occupant),
+                                                    ui_events=events)[0])
+                self.assertEqual([e['type'] for e in events], ['relocate', 'purchase', 'merge', 'merge'])
+                self.assertEqual(occupant['bench_idx'], 0)
+                self.assertEqual(occupant['location'], 'bench')
+                self.assertEqual(events[0]['from']['location'], location)
+                self.assertEqual(events[1]['target']['location'], location)
+                self.assertEqual([e['to_star'] for e in events[2:]], [2, 3])
+
+    def test_drag_purchase_rejects_stale_offer_target_and_full_bench_atomically(self):
+        match = self.match()
+        cid = match.player_id
+        cmd = match.commanders[cid]
+        target = {'location': 'bench', 'bench_idx': 0}
+        stale_offer = self.purchase_payload(match, target)
+        shop = copy.deepcopy(cmd['shop'])
+        match._roll_shop_for(cid, free=True)
+        cmd['shop'] = shop  # Even an identical reroll invalidates the old pointer gesture.
+        self.assert_drag_rejected(match, 'buy_to', stale_offer)
+        stale_target = self.purchase_payload(match, target)
+        for i in range(match.bench_capacity(cid)):
+            cmd['units'].append(self.unit(match, star=3, idx=i))
+        self.assert_drag_rejected(match, 'buy_to', stale_target)
+        full_bench = self.purchase_payload(match, target, match.bench_units(cid)[0])
+        self.assert_drag_rejected(match, 'buy_to', full_bench)
+        self.assert_drag_rejected(match, 'buy_to', dict(full_bench, round_num=match.round_num + 1))
+
+    def test_drag_swap_checks_both_positions_and_records_the_exchange(self):
+        match = self.match()
+        cid = match.player_id
+        board = match.board_units(cid)[0]
+        bench = self.unit(match, idx=2)
+        match.commanders[cid]['units'].append(bench)
+        start = {'unit_a': bench['id'], 'unit_b': board['id'], 'round_num': match.round_num,
+                 'expected_a': match._ui_source(bench), 'expected_b': match._ui_source(board)}
+        events = []
+        self.assertTrue(match.handle_action(cid, 'swap', start, ui_events=events)[0])
+        self.assertEqual([event['type'] for event in events], ['relocate', 'relocate'])
+        self.assertEqual(bench['coord'], start['expected_b']['coord'])
+        self.assertEqual(board['bench_idx'], 2)
+        self.assert_drag_rejected(match, 'swap', start)
 
 
 if __name__ == '__main__':
