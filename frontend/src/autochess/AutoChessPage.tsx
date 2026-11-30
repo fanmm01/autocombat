@@ -3,6 +3,7 @@ import type { AutoChessUiEvent } from './types';
 import { useCombatPlayback } from './useCombatPlayback';
 import { unitPoses } from './playback/visuals';
 import { IMPACT } from './playback/CombatPlayback';
+import { preparationEvents } from './playback/prepFeedback';
 import { createBrowserFeedback } from './browserFeedback';
 import type { Sound } from './playback/feedback';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
@@ -240,6 +241,7 @@ export function AutoChessPage({
   const actionFeedback = (action: string, events: AutoChessUiEvent[] = []) => {
     const sound: Record<string, Sound> = { buy: 'purchase', sell: 'sell', reroll: 'reroll', deploy: 'drop', recall: 'drop', swap: 'drop', move_bench: 'drop', pick_augment: 'augment' };
     if (sound[action]) feedbackRef.current?.mixer.play(sound[action]);
+    if (reduced && events.some(e => e.type === 'merge')) feedbackRef.current?.mixer.play('merge');
     prepMotion.start(events);
   };
 
@@ -456,7 +458,7 @@ export function AutoChessPage({
         const target = roomView.current;
         const res = await sendRoomAction(room.code, action, payload, target);
         setRoom(current => current?.code === room.code && target === roomView.current ? res.room : current);
-        if (res.ok) actionFeedback(action, res.ui_events);
+        if (res.ok && target === roomView.current && res.room.match) actionFeedback(action, preparationEvents(activeMatch, res.room.match, res.ui_events));
         if (res.message && (!silent || !res.ok)) setNotice(res.message);
       } else if (match) {
         const view = soloView.current;
@@ -466,6 +468,7 @@ export function AutoChessPage({
           res = await sendAutoChessAction(match.id, 'resolve_combat', {}, playerName, target);
         }
         if (view && soloView.current !== view) return;
+        if (view && target !== view.target) return;
         if (view) {
           view.confirmed = res.match.watching_cid === res.match.player.id ? null : res.match.watching_cid ?? null;
           if (!view.pending) view.target = view.confirmed;
@@ -476,7 +479,7 @@ export function AutoChessPage({
           setRankedSettlement(res.ranked_settlement);
         }
         if (res.match.phase === 'finished') setConfirmSurrender(false);
-        if (res.ok) actionFeedback(action, res.ui_events);
+        if (res.ok) actionFeedback(action, preparationEvents(match, res.match, res.ui_events));
         if (res.message && (!silent || !res.ok)) setNotice(res.message);
         if (res.match.phase !== 'combat' || match.phase !== 'combat') setAutoPlay(true);
       }

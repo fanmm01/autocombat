@@ -21,6 +21,8 @@ def main():
     parser.add_argument(
         '--suite',
         choices=[
+            'classic-mobile',
+            'classic-vfx',
             'motion',
             'knowledge',
             'simulation',

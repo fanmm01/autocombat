@@ -3,6 +3,7 @@ from web import ui_battle_views as _ui_battle_views
 from web import ui_battle_runner as _ui_battle_runner
 from web import ui_battle_actions as _ui_battle_actions
 from web.ui_battle_context import create_context
+from combat.presentation import capture, recording
 
 """Local/LAN browser adapter. All combat execution stays in the existing engine.
 
@@ -102,10 +103,17 @@ def register_ui(app, ns):
     @contextmanager
     def room_random(room):
         eng = engine_for(room)
-        try:
-            yield
-        finally:
-            room['rng'] = eng._rng.getstate()
+        with capture(eng, room['revision'] + 1) as steps:
+            try:
+                yield
+            except Exception:
+                room.pop('_presentation', None)
+                raise
+            else:
+                if steps:
+                    room.setdefault('_presentation', []).extend(steps)
+            finally:
+                room['rng'] = eng._rng.getstate()
 
     def active(eng):
         il, st = eng._get_initiative(), eng._get_state() or {}
@@ -162,6 +170,18 @@ def register_ui(app, ns):
         if extra:
             output += '\n' + '\n'.join(extra)
         event = dict(id=room['revision'], kind=kind, output=output.strip(), time=time.time(), snapshot=snapshot(room))
+        current = recording(eng)
+        steps = room.pop('_presentation', [])
+        if current:
+            steps.extend(current.rows)
+            current.rows.clear()
+        pending = pending_for(room)
+        if pending and pending.get('restim_mode') == 1:
+            for step in steps:
+                if step['kind'] == 'roll':
+                    step.pop('value', None)
+                    step.pop('rank', None)
+        event['presentation'] = steps
         room['history'].append(event)
         room['history'] = room['history'][-room['settings']['ROOM_HISTORY_LIMIT']:]
         if room.get('story') and 'stories' in app.extensions['combat_ui']:
@@ -423,7 +443,8 @@ def register_ui(app, ns):
                 elif op == 'start':
                     if not all(m['ready'] for m in room['members'].values() if not m['spectator']):
                         raise Conflict('请等待所有玩家准备')
-                    result = invoke('prepare_ready', room['battle_id'])
+                    with room_random(room):
+                        result = invoke('prepare_ready', room['battle_id'])
                     room['running'] = True
                     emit(room, 'start', result.get('output', '演习开始'))
                     return jsonify(public(room))

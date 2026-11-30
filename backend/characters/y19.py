@@ -176,6 +176,10 @@ def _sunset_round_start(self, rnd):
         self.set_json('sunset_casts', sunsets)
         caster_entry = self._unit_il_entry(uid, self._get_initiative()) or {}
         center = cast['center'] if burst else caster_entry.get('coord', cast['center'])
+        from combat import presentation
+        presentation.emit(self, 'sunset', uid, coord=center, radius=8, value=rnd - cast['start'],
+                          skill_id='Y19-S004', action_id=cast.get('presentation_action_id'),
+                          change='burst' if burst else 'hunt')
         for entry in self._season_targets(center, 8):
             tid = entry['userId']
             if burst:
@@ -190,7 +194,12 @@ def _sunset_round_start(self, rnd):
                 damage = hp if hp <= max(r['sunset_exec_hp_min'], int(maximum*r['sunset_exec_hp_ratio'])) else min(
                     int(maximum*r['sunset_stalk_cap_ratio']),
                     int(hp*(r['sunset_stalk_base_pct'] + marks*r['sunset_stalk_mark_pct'])) + roll_dice('1d6', rng=self._rng))
-            self._season_damage(uid, tid, damage, execute=not burst and damage >= self._hp_safe(tid))
+            if not burst:
+                presentation.emit(self, 'sunset', uid, tid, coord=center, skill_id='Y19-S004',
+                                  action_id=cast.get('presentation_action_id'),
+                                  change='execute' if damage >= self._hp_safe(tid) else 'marked')
+            with presentation.resume_action(self, cast.get('presentation_action_id'), 'Y19-S004'):
+                self._season_damage(uid, tid, damage, execute=not burst and damage >= self._hp_safe(tid))
         if burst and self._unit_il_entry(uid, self._get_initiative()):
             self.process_command(uid, '.unh')
             self._init_combat_hp(uid, 0)
@@ -324,6 +333,12 @@ def on_execute_spell_8_combatengine(self, _context):
                 entry = self._unit_il_entry(caster_id, self._get_initiative())
                 casts = self.get_json('sunset_casts', {})
                 casts[caster_id] = dict(start=rnd, lastRound=rnd, center=entry['coord'], team=entry['team'], spent=char.get_attr('魔力'), rules=r)
+                from combat import presentation
+                current = presentation.recording(self)
+                if current and current.action:
+                    casts[caster_id]['presentation_action_id'] = current.action['action_id']
+                    presentation.emit(self, 'sunset', caster_id, coord=entry['coord'], radius=8,
+                                      change='prepare', value=casts[caster_id]['spent'])
                 self.set_json('sunset_casts', casts)
                 char.set_attr('魔力', 0)
                 self._set_combat_hp(caster_id, min(self._hp_safe(caster_id), max(1, int(char.get_attr('体力上限') * r['sunset_self_hp_ratio']))), bypass_conversion=True)

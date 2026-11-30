@@ -1,4 +1,5 @@
 from infrastructure.project_paths import runtime_file, model_path
+from combat import presentation
 from characters.events import character_method as _character_method
 from characters.registry import emit as _emit_character_event, query as _query_character_event
 #!/usr/bin/env python3
@@ -626,7 +627,10 @@ class Character:
         return self.attrs.get(name, fallback)
 
     def set_attr(self, name, value):
+        before = self.attrs.get(name, 0)
         self.attrs[name] = value
+        if name in ('魔力', '理智'):
+            presentation.character_resource(self, name, before, value)
 
     def get_str(self, name):
         return self.str_attrs.get(name, '')
@@ -1531,7 +1535,10 @@ class CombatEngine:
                 _sync_coords(step, update_map=False)
                 self._settle_zone_enters()
 
+        origin = entry.get('coord')
         _sync_coords(new_coord, update_map=True)
+        if origin != new_coord:
+            presentation.emit(self, 'move', map_uid, origin=origin, coord=new_coord, path=path, label=reason)
         self._settle_zone_enters()
         if move_cost > 0 and (getattr(self, 'autochess_mode', False) or getattr(self, '_track_stats', False)):
             self._stat_bucket(base)['tiles_moved'] += move_cost
@@ -1630,6 +1637,7 @@ class CombatEngine:
                 if self._resolve_uid(slot['userId']) == base:
                     slot['coord'] = coord
             self._set_initiative(il)
+        presentation.emit(self, 'move', map_uid, origin=old, coord=coord, label='移动')
         self._settle_zone_enters()
         return ActionExecutionResult(f'{self.get_char(uid).name} 移动至 {coord}', slot='附加')
 
@@ -2004,7 +2012,14 @@ class CombatEngine:
         return [m for m in members if (self._get_combat_hp(m) or 0) > 0]
 
     def _init_combat_hp(self, uid, hp):
-        s = self.get_json(self._combat_hp_key(), {}); s[self._resolve_uid(uid)] = hp; self.set_json(self._combat_hp_key(), s)
+        s = self.get_json(self._combat_hp_key(), {})
+        base = self._resolve_uid(uid)
+        before = s.get(base)
+        s[base] = hp
+        self.set_json(self._combat_hp_key(), s)
+        if before is not None and before != hp and presentation.recording(self):
+            presentation.emit(self, 'resource', base, resource='hp', before=before, after=hp,
+                              maximum=self.get_char(base).get_attr('体力上限'))
     def _get_combat_hp(self, uid):
         return self.get_json(self._combat_hp_key(), {}).get(self._resolve_uid(uid))
     def _set_combat_hp(self, uid, hp, source_dmg=0, damage_source=None, is_counter=False, *, bypass_conversion=False):
@@ -2030,6 +2045,9 @@ class CombatEngine:
         new_hp = _role_event.values['new_hp']
         s[base] = new_hp
         self.set_json(self._combat_hp_key(), s)
+        if old_hp is not None and new_hp != old_hp and presentation.recording(self):
+            presentation.emit(self, 'resource', base, resource='hp', before=old_hp, after=new_hp,
+                              maximum=self.get_char(base).get_attr('体力上限'), source=damage_source)
 
         if old_hp is not None and new_hp < old_hp and (getattr(self, 'autochess_mode', False) or getattr(self, '_track_stats', False)):
             actual_lost_stat = old_hp - new_hp
@@ -2236,7 +2254,13 @@ class CombatEngine:
         pass  # handled by _remove_summons_of_owner
 
     def _get_state(self): return self.get_json(f"combat_state_{self.group_id}")
-    def _set_state(self, s): self.set_json(f"combat_state_{self.group_id}", s)
+    def _set_state(self, s):
+        self.set_json(f"combat_state_{self.group_id}", s)
+        current = presentation.recording(self)
+        if current:
+            if s and current.turn.get('round') != s.get('round') and s.get('phase') == 'active':
+                presentation.emit(self, 'round', value=s.get('round'))
+            current.turn = dict(s or {})
     def _get_initiative(self):
         il = self.get_json(f"combat_initiative_{self.group_id}", [])
         if _ENGINE_DEBUG_ENABLED and il:
@@ -2638,6 +2662,7 @@ class CombatEngine:
                 self.get_char(old['sourceUserId']).phase = 1
         self._buff_cache.clear()  # Invalidate buff cache (preserves references)
         self.set_json(f"combat_effects_{self.group_id}", e if e else [])
+        presentation.effects_changed(self, e or [])
     def _get_map(self): return self.get_json(f"combat_map_{self.group_id}")
     def _set_map(self, m): self.set_json(f"combat_map_{self.group_id}", m)
 
@@ -2959,6 +2984,7 @@ class CombatEngine:
             for e in il:
                 if e['userId'] != uid and e.get('baseUserId', e['userId']) == base_uid:
                     e['coord'] = new_coord
+            presentation.emit(self, 'move', occupant_uid, origin=my_coord, coord=new_coord, label='接近')
         can_attack = (actual_move >= move_needed)
         return (can_attack, my_coord)
 
@@ -2997,6 +3023,8 @@ class CombatEngine:
             for e in il:
                 if e['userId'] != uid and e.get('baseUserId', e['userId']) == base_uid:
                     e['coord'] = new_coord
+
+            presentation.emit(self, 'move', uid, origin=my_coord, coord=new_coord, label='返回')
 
     def _calc_action_power_bp(self, atk_uid, def_uid):
         """行动力差→奖惩骰。差≥5且攻方>10→攻方奖励骰；否则防方>10→防方惩罚骰。"""
@@ -3113,6 +3141,7 @@ class CombatEngine:
         if any(g.get('uid') == base and g.get('revived') is False for g in grave.values()):
             return
         member = self._summon_members.get(base) if (entry or {}).get('isSummon') else None
+        presentation.emit(self, 'defeat', base, label=reason)
         self._y17_death(base)
         grave[base] = {
             'uid': base, 'team': ((entry or {}).get('team') or (member or {}).get('team') or self._battle_team_of(base)),
@@ -3335,6 +3364,7 @@ class CombatEngine:
             md['occupants'][cell] = uid
         self._set_map(md)
         grave_entry['revived'] = True
+        presentation.emit(self, 'revive', uid)
         return revive_hp
 
     def _remove_summons_of_owner(self, owner_uid, record_collateral=False):
@@ -3896,6 +3926,7 @@ class CombatEngine:
             if hit_event:
                 self._clone_hit_protection(uid)
             if self._consume_immunity(uid):
+                presentation.emit(self, 'immune', uid)
                 return (0, 0, ['月相的庇佑：免疫本次伤害！'])
         if dmg <= 0: return (0, 0, [])
         effects = self._get_effects(); remaining = dmg; absorbed = 0; msgs = []
@@ -3914,6 +3945,8 @@ class CombatEngine:
             else: msgs.append(f"护盾【{e.get('spellName','')}】吸收 {a} 点伤害（剩余 {e['value']}）")
             if remaining <= 0: break
         self._set_effects(effects)
+        if absorbed > 0:
+            presentation.emit(self, 'shield', uid, value=absorbed)
         if absorbed > 0 and (getattr(self, 'autochess_mode', False) or getattr(self, '_track_stats', False)):
             self._stat_bucket(resolved)['shield_absorbed'] += absorbed
         return (remaining, absorbed, msgs)
@@ -5174,6 +5207,8 @@ class CombatEngine:
         entry = char.inventory[index]
         if entry.get('item') != item_name or entry.get('count', 0) <= 0:
             return '无可用的物品', False
+        presentation.emit(self, 'item', eater_id, target_id, label=item_name,
+                          change='eat' if eater_id == target_id else 'give')
         result = self._apply_item_heal(item_name, target_id, metadata=entry)
         entry['count'] -= 1
         if entry['count'] <= 0:
@@ -5389,6 +5424,7 @@ class CombatEngine:
 
     _sunset_round_start = _character_method(_rules_y19._sunset_round_start, globals())
 
+    @presentation.observe_spell
     def _execute_spell(self, caster_id, target_id, spell):
         if not spell.get('_once_per_battle') and self._get_cooldown(caster_id, spell.get('index', 0)) > 0:
             return ActionExecutionResult('技能冷却中', False, 'spell_rejected')
@@ -5797,6 +5833,9 @@ class CombatEngine:
             if 't' in _role_event.values:
                 t = _role_event.values['t']
             effects = self._get_effects()
+            current_presentation = presentation.recording(self)
+            if current_presentation and current_presentation.action:
+                presentation.emit(self, 'prepare', caster_id, target_id, label=spell['name'])
             chant_entry = {
                 'type': 'chanting',
                 'sourceUserId': caster_id,
@@ -5820,6 +5859,10 @@ class CombatEngine:
             if spell.get('chant_interruptible'):
                 chant_entry['interrupt_hp_pct'] = spell.get('chant_interrupt_hp_pct', 0)
                 chant_entry['interrupt_mp_pct'] = spell.get('chant_interrupt_mp_pct', 0)
+            if current_presentation and current_presentation.action:
+                action = current_presentation.action
+                chant_entry.update(presentation_skill_id=action.get('skill_id'),
+                                   presentation_action_id=action['action_id'])
             effects.append(chant_entry)
             self._set_effects(effects)
             out += f'  开始吟唱【{spell["name"]}】（{chant_rounds}回合後发动）\n'
@@ -5958,6 +6001,7 @@ class CombatEngine:
                         plan = plan[:idx + 1] + rest
                     idx += 1
             except SpellInterrupted as e:
+                presentation.attach_reaction(self, getattr(e, 'data', None))
                 # 附带剩余计划；调用方（PvP）在反应结算后调用 resume
                 e.data['spell_plan'] = [list(p) for p in plan[idx + 1:]]
                 e.data['spell_plan_caster'] = caster_id
@@ -6018,6 +6062,9 @@ class CombatEngine:
         """Register one physical member's declared lifetime, independent of its group."""
         if not sid:
             return
+        if presentation.recording(self):
+            summon = self._unit_il_entry(sid, self._get_initiative()) or {}
+            presentation.emit(self, 'summon', caster_id, sid, label=summon.get('name'), size=self._unit_size(sid))
         duration = eff.get('持续回合') or 0
         if isinstance(duration, str):
             duration = roll_dice(duration, rng=self._rng)
@@ -6167,6 +6214,7 @@ class CombatEngine:
                 if eff.get('tasteBonusOwnerSerial'):
                     meta['tasteBonusOwnerSerial'] = eff.get('tasteBonusOwnerSerial')
             self.add_item_to_inventory(uid, item_name, amount, metadata=meta)
+            presentation.emit(self, 'item', caster_id, uid, label=item_name, value=amount, change='personal')
         return f'  款待分发 {item_name} ×{sum(portions.values())}（按个人库存）\n'
 
     def _execute_misc_effect(self, caster_id, target_id, eff, spell, is_passive_spell, eff_idx=0):
@@ -6196,6 +6244,9 @@ class CombatEngine:
                     'targetUserId':target_id or caster_id,'spellName':spell['name'],
                     'spellIndex':spell['index'],'persistent':spell.get('默认延续性',0)})
             self._set_effects(effects); out += f'  开始制造 {count} 个（{cr}回合）\n'
+            if count > 0:
+                presentation.emit(self, 'item', caster_id, label=eff.get('制造物模板'),
+                                  value=count, change='craft' if cr > 0 else 'shared_ready')
         elif ct == 19:  # Data-configured revive
             candidates = self._revive_candidates(caster_id, eff)
             # An explicit selection is single-use: clear it after this effect.
@@ -6745,6 +6796,7 @@ class CombatEngine:
                 sr += sum(int(b['auxVal']) for b in self._get_active_buffs(caster_id)
                           if b.get('seasonAttackOnly') and b.get('auxCode') == 15)
             atk_rank = success_rank(check_roll, sr, crit_pct, crit_flat)
+            presentation.roll(self, caster_id, target_id, check_roll, atk_rank)
             if atk_rank <= 0:
                 out += f'  成功率检定: D100={check_roll}/{sr}{bp_str} {rank_text(atk_rank)}！\n'
                 return out
@@ -7002,6 +7054,8 @@ class CombatEngine:
                 eff['craftRoundsRemaining'] -= 1
                 if eff['craftRoundsRemaining'] <= 0:
                     msgs.append(f"制造完成：【{eff.get('template',eff.get('spellName',''))}】已就绪！")
+                    presentation.emit(self, 'item', eff.get('sourceUserId'), label=eff.get('template'),
+                                      value=1, change='shared_ready')
 
             # Trigger countdown
             if eff.get('type')=='trigger':
@@ -7075,10 +7129,15 @@ class CombatEngine:
                     caster_char = self.get_char(caster_id) if caster_id else None
                     chant_out = f'{caster_char.name if caster_char else "?"} 吟唱完成【{spell_name}】→ 发动！\n'
                     fake_spell = {'name': spell_name, 'index': spell_index, 'effects': stored_effects}
+                    presentation.emit(self, 'release', caster_id, target_id, label=spell_name,
+                                      skill_id=eff.get('presentation_skill_id'),
+                                      action_id=eff.get('presentation_action_id'))
                     for seff in stored_effects:
                         ct = seff.get('type', 1)
                         if ct == 1:
-                            chant_out += self._handle_spell_damage_effect(caster_id, target_id, seff, fake_spell)
+                            with presentation.resume_action(self, eff.get('presentation_action_id'),
+                                                            eff.get('presentation_skill_id')):
+                                chant_out += self._handle_spell_damage_effect(caster_id, target_id, seff, fake_spell)
                         elif ct == 2:
                             sv = roll_dice(seff.get('护盾值', '1d4'), rng=self._rng)
                             dur_s = seff.get('持续回合', 1)
@@ -7130,6 +7189,7 @@ class CombatEngine:
                 if eff['remainingRounds'] <= 0:
                     expired_summons.add(sid)
                     # Natural departure must bypass death rewards, saves and conversion.
+                    presentation.emit(self, 'defeat', sid, label='召唤结束', change='expire')
                     self._init_combat_hp(sid, 0)
                     msgs.append(f"召唤【{eff.get('spellName', '')}】持续结束，召唤物退场")
                 else:
@@ -7573,6 +7633,7 @@ class CombatEngine:
         effects = self._get_effects()
         effects.pop(index)
         self._set_effects(effects)
+        presentation.emit(self, 'item', eater_id, tid, label=cake['template'], change='shared')
         result = self._apply_item_heal(cake['template'], tid, metadata=cake)
         return (result, True)
 
@@ -7739,6 +7800,7 @@ class FullBattleEngine(CombatEngine):
             state['activeIndex'] = (state['activeIndex'] + 1) % len(il)
             self._set_state(state)
 
+    @presentation.observe_attack
     @_portal_attack
     def _coc7_attack(self, atk_uid, def_uid, skill_name, skill_val, dmg_dice, pen, leth, bp_suffix="", dmg_adv=False, dmg_dis=False):
         """Full COC7 attack: roll → reaction → rank compare → damage by success level → shield → lethality."""
@@ -7809,6 +7871,7 @@ class FullBattleEngine(CombatEngine):
         # AUX 21/22: crit rate modifier
         crit_pct, crit_flat = self._get_buff_crit_adjustment(atk_uid)
         atk_result, bp_detail = roll_d100(eff_bp, rng=self._rng); atk_rank = success_rank(atk_result, eff_skill, crit_pct, crit_flat)
+        presentation.roll(self, atk_uid, def_uid, atk_result, atk_rank)
         # AUX 13/14: damage dice adv/dis from buffs (merge with command-line flags)
         buf_dmg_adv, buf_dmg_dis = self._get_buff_dmg_dice_adv_dis(atk_uid)
         dmg_adv = dmg_adv or buf_dmg_adv
@@ -8254,6 +8317,7 @@ class FullBattleEngine(CombatEngine):
                 sr += sum(int(b['auxVal']) for b in self._get_active_buffs(caster_id)
                           if b.get('seasonAttackOnly') and b.get('auxCode') == 15)
             atk_rank = success_rank(check_roll, sr, crit_pct, crit_flat)
+            presentation.roll(self, caster_id, target_id, check_roll, atk_rank)
             if atk_rank <= 0:
                 out += f'  成功率检定: D100={check_roll}/{sr}{bp_str} {rank_text(atk_rank)}！\n'
                 # 法术失败也允许反应——大失败闪避/格挡可能使法术意外命中，
@@ -8460,6 +8524,8 @@ class FullBattleEngine(CombatEngine):
             eff_atk += (2 if eff_atk == -1 else 1)
         eff_atk = max(-2, min(4, eff_atk))
 
+        presentation.emit(self, 'reaction', target_id, caster_id, choice='dodge', value=rr, rank=react_rank,
+                          outcome='成功' if eff_atk <= 0 and react_rank > 0 else '失败')
         if eff_atk <= 0:
             if react_rank > 0 and atk_rank > 0:
                 self._y14_event(target_id, 'dodge')
@@ -8479,6 +8545,7 @@ class FullBattleEngine(CombatEngine):
         def_bp = self._calc_spell_reaction_bp(target_id, eff, counter_skill)
         rr, rd = roll_d100(def_bp, rng=self._rng)
         react_rank = success_rank(rr, counter_val)
+        presentation.emit(self, 'reaction', target_id, caster_id, choice='counter', value=rr, rank=react_rank)
         rbs = f", {rd}" if rd else ""
 
         lines.append(f"{dchar.name} 的反应【反击:{counter_skill}={counter_val}】(法术):")
@@ -8587,6 +8654,8 @@ class FullBattleEngine(CombatEngine):
         if react_rank == -2:
             eff_atk += (2 if eff_atk == -1 else 1)
         eff_atk = max(-2, min(4, eff_atk))
+        presentation.emit(self, 'reaction', target_id, caster_id, choice='block', value=rr, rank=react_rank,
+                          outcome='成功' if eff_atk <= 0 else '失败')
 
         if eff_atk <= 0:
             # 格挡成功：法术伤害由盾牌承受
@@ -9275,6 +9344,8 @@ class FullBattleEngine(CombatEngine):
         if self._rng.random() < rate:
             absorbed = min(dmg, block_hp)
             self._set_summon_entry_fields(target_id, shield_block_hp=block_hp - absorbed)
+            if absorbed:
+                presentation.emit(self, 'shield', target_id, value=absorbed, before=block_hp, after=block_hp-absorbed)
             return dmg - absorbed
         return dmg
 

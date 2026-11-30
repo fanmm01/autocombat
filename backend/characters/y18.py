@@ -158,6 +158,9 @@ def _begin_portal_hit(self, attacker, defender):
         zone['portalCharges'] -= 1
         zone['portalRound'] = rnd
         self._portal_hit = (attacker, self._resolve_uid(defender), zone, rules['summer_portal_dr'])
+        from combat import presentation
+        presentation.emit(self, 'effect', source, defender, skill_id='Y18-S002',
+                          label=f"时光通道 · 剩余 {zone['portalCharges']} 次")
         self._set_effects(self._get_effects())
         break
 

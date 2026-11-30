@@ -223,6 +223,36 @@ class BrowserUITests(unittest.TestCase):
         self.assertEqual(self.submit(choice=pending['choices'][0]).status_code, 200)
         self.assertIsNone(self.state()['snapshot']['reaction'])
 
+    def test_presentation_respects_hidden_roll_and_links_reaction(self):
+        self.create()
+        self.close_range()
+        before = self.state()
+        rng = self.eng._rng.getstate()
+        preview = self.client.post(f'/api/ui/rooms/{self.code}/preview', json={
+            'command': '.s0', 'revision': before['revision'], 'restim_mode': 1,
+        })
+        self.assertEqual(preview.status_code, 200, preview.get_json())
+        self.assertEqual(rng, self.eng._rng.getstate())
+        self.assertEqual(before['history'], self.state()['history'])
+        with patch.object(self.srv, 'roll_d100', return_value=(10, '')):
+            response = self.submit(command='.s0', restim_mode=1)
+        self.assertEqual(response.status_code, 200, response.get_json())
+        room = response.get_json()
+        self.assertIsNone(room['snapshot']['reaction']['roll'])
+        self.assertTrue(room['snapshot']['reaction']['attacker_uid'])
+        event = room['latest_event']
+        self.assertEqual(event, self.state()['history'][-1])
+        action = next(step for step in event['presentation'] if step['kind'] == 'action')
+        roll = next(step for step in event['presentation'] if step['kind'] == 'roll')
+        self.assertNotIn('value', roll)
+        self.assertNotIn('rank', roll)
+        response = self.submit(choice='dodge')
+        self.assertEqual(response.status_code, 200, response.get_json())
+        steps = response.get_json()['latest_event']['presentation']
+        reaction = next(step for step in steps if step['kind'] == 'reaction')
+        self.assertEqual(reaction['action_id'], action['action_id'])
+        self.assertEqual(next(step for step in steps if step['kind'] == 'roll')['value'], 10)
+
     def test_stale_revision_and_idempotent_action(self):
         self.create()
         self.close_range()

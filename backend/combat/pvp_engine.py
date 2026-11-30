@@ -1,4 +1,5 @@
 """Existing interactive PvP engine and pause exception, independent of Flask."""
+from combat import presentation
 from config.combat_settings import value as _battle_setting
 from combat.battle_engine import FullBattleEngine, SpellInterrupted, _portal_attack, _calc_net_bp, avg_damage, max_damage, rank_text, roll_d100, roll_dice, success_rank
 
@@ -25,6 +26,7 @@ class PvPFullBattleEngine(FullBattleEngine):
         can_melee, penalty = self._can_melee(atk_uid, def_uid)
         return ('' if can_melee else '无法近战飞行目标！'), penalty
 
+    @presentation.observe_attack
     @_portal_attack
     def _coc7_attack(self, atk_uid, def_uid, skill_name, skill_val, dmg_dice, pen, leth,
                      bp_suffix="", dmg_adv=False, dmg_dis=False):
@@ -52,6 +54,7 @@ class PvPFullBattleEngine(FullBattleEngine):
 
         atk_result, bp_detail = roll_d100(eff_bp, rng=self._rng)
         atk_rank = success_rank(atk_result, eff_skill, *self._get_buff_crit_adjustment(atk_uid))
+        presentation.roll(self, atk_uid, def_uid, atk_result, atk_rank)
         bp_str = f", {bp_detail}" if bp_detail else ""
         lines.append(f"{aname} 的【{skill_name}】检定:")
         lines.append(f"  D100={atk_result}/{eff_skill}{bp_str} {rank_text(atk_rank)}")
@@ -61,6 +64,7 @@ class PvPFullBattleEngine(FullBattleEngine):
             lines.append(f"  {aname} 攻击失败！{fn}")
             # 攻击失败也允许反应——继续执行以抛出 ReactionNeeded
             if not getattr(self, '_allow_failed_reaction', True):
+                presentation.emit(self, 'miss', def_uid)
                 return (def_uid, atk_uid, lines)
 
         dodge_val = dchar.get_attr("闪避", 25)
@@ -113,6 +117,7 @@ class PvPFullBattleEngine(FullBattleEngine):
                       for view in self._zone_buff_views(uid) if view.get('seasonSource') and view['auxCode'] == code)
         return self._apply_autochess_damage_mods(attacker, defender, int(damage * (1 + percent / 100)))
 
+    @presentation.observe_reaction
     def resolve_reaction(self, state: dict, choice: str):
         previous = getattr(self, '_portal_hit', None)
         self._portal_hit = state.get('portalHit')
@@ -157,9 +162,14 @@ class PvPFullBattleEngine(FullBattleEngine):
             if react_rank == -2:
                 eff_atk += (2 if eff_atk == -1 else 1)
             eff_atk = max(-2, min(4, eff_atk))
+            presentation.emit(self, 'reaction', def_uid, atk_uid, choice='dodge',
+                              value=rr, rank=react_rank,
+                              outcome='成功' if eff_atk <= 0 and react_rank > 0 else '失败')
             if eff_atk <= 0:
                 if react_rank > 0 and atk_rank > 0:
                     self._y14_event(def_uid, 'dodge')
+                if react_rank <= 0:
+                    presentation.emit(self, 'miss', def_uid)
                 lines.append(f"  {dname} 闪避成功！" if react_rank > 0 else "  攻击未命中。")
                 return (def_uid, atk_uid, lines)
             winner_rank, winner_uid, loser_uid = eff_atk, atk_uid, def_uid
@@ -169,6 +179,7 @@ class PvPFullBattleEngine(FullBattleEngine):
             dchar = self.get_char(def_uid)
             rr, rd = roll_d100(def_bp_counter, rng=self._rng)
             react_rank = success_rank(rr, state['counter_val'])
+            presentation.emit(self, 'reaction', def_uid, atk_uid, choice='counter', value=rr, rank=react_rank)
             rbs = f", {rd}" if rd else ""
             lines.append(f"{dname} 的反应【反击:{state['counter_skill']}={state['counter_val']}】:")
             lines.append(f"  D100={rr}/{state['counter_val']}{rbs} {rank_text(react_rank)}")
@@ -317,6 +328,8 @@ class PvPFullBattleEngine(FullBattleEngine):
             if react_rank > 0: eff_atk -= react_rank
             if react_rank == -2: eff_atk += (2 if eff_atk == -1 else 1)
             eff_atk = max(-2, min(4, eff_atk))
+            presentation.emit(self, 'reaction', def_uid, atk_uid, choice='block',
+                              value=rr, rank=react_rank, outcome='成功' if eff_atk <= 0 else '失败')
             if eff_atk <= 0:
                 self._y17_weapon_used(atk_uid, blocked=True)
                 # 格挡成功：盾牌承受伤害
@@ -517,6 +530,7 @@ class PvPFullBattleEngine(FullBattleEngine):
             prefix_lines=list(prefix_lines) if prefix_lines else [],
         )
 
+    @presentation.observe_reaction
     def resolve_spell_reaction(self, state: dict, choice: str):
         previous = getattr(self, '_portal_hit', None)
         self._portal_hit = state.get('portalHit')

@@ -219,6 +219,7 @@ _serialize_battle_state = _bind_moved_function(_moved_application_battle_present
 #  Reaction handling
 # ═══════════════════════════════════════════════════════════════
 
+from combat import presentation
 from combat.pvp_engine import ReactionNeeded, PvPFullBattleEngine
 
 # Preserve existing server-level dice overrides used by integrations and tests.

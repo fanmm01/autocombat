@@ -6,7 +6,7 @@ import type { Point } from './visuals';
 interface Motion {
   start: number;
   duration: number;
-  from: Point[];
+  from: { point: Point; id: string }[];
   to: Point;
   ids: string[];
   star: number;
@@ -39,7 +39,7 @@ export class UiMotion {
         this.motions.push({
           start: now,
           duration: 220,
-          from: [source],
+          from: [{ point: source, id: ev.target.id }],
           to: target,
           ids: [ev.target.id],
           star: 0,
@@ -48,8 +48,8 @@ export class UiMotion {
         });
       } else {
         const from = ev.sources
-          .map((s) => origins.get(s.id) ?? locate(s))
-          .filter((v): v is Point => !!v);
+          .map((s) => ({ point: origins.get(s.id) ?? locate(s), id: s.id }))
+          .filter((v): v is { point: Point; id: string } => !!v.point);
         this.motions.push({
           start: now + offset,
           duration: 480,
@@ -77,14 +77,30 @@ export class UiMotion {
   ): void {
     this.motions = this.motions.filter((m) => now < m.start + m.duration);
     for (const m of this.motions) {
-      if (now < m.start) continue;
+      if (now < m.start) {
+        // Consumed sources are absent from the final snapshot. Keep waiting stages visible.
+        for (const source of m.from) {
+          if (
+            !this.motions.some(
+              (earlier) =>
+                earlier.start < m.start &&
+                now >= earlier.start &&
+                now < earlier.start + earlier.duration &&
+                earlier.ids.includes(source.id),
+            )
+          )
+            badge(m.serial, source.point.x, source.point.y, 1);
+        }
+        continue;
+      }
       const p = clamp01((now - m.start) / m.duration),
         flight = easeOut(p / 0.55);
       ctx.save();
       if (!m.star || p < 0.55) {
         for (const source of m.from) {
-          const x = source.x + (m.to.x - source.x) * flight;
-          const y = source.y + (m.to.y - source.y) * flight - Math.sin(flight * Math.PI) * 35;
+          const x = source.point.x + (m.to.x - source.point.x) * flight;
+          const y =
+            source.point.y + (m.to.y - source.point.y) * flight - Math.sin(flight * Math.PI) * 35;
           badge(m.serial, x, y, m.star ? 0.8 : 1);
         }
       } else {

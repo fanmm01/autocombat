@@ -21,7 +21,7 @@ def main():
     parser.add_argument('--output', type=Path, default=ROOT / 'releases')
     args = parser.parse_args()
     version = (ROOT / 'VERSION').read_text(encoding='utf-8').strip()
-    if not re.fullmatch(r'[0-9]+(?:\.[0-9]+){2,4}(?:-[A-Za-z0-9.-]+)?', version):
+    if not re.fullmatch(r'[0-9]+(?:\.[0-9]+){2,4}(?:(?:a|b|rc)[0-9]+)?(?:-[A-Za-z0-9.-]+)?', version):
         parser.error('VERSION must contain a three- to five-part numeric version')
     if not args.skip_frontend_build:
         npm = shutil.which('npm.cmd' if sys.platform == 'win32' else 'npm')

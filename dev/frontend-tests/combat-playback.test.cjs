@@ -7,6 +7,8 @@ const { CombatPlayback, IMPACT } = shared('CombatPlayback');
 const { unitPoses, ParticlePool } = shared('visuals');
 const { FeedbackMixer, motionSettings } = shared('feedback');
 const { DragGesture } = shared('gesture');
+const { UiMotion } = shared('UiMotion');
+const { preparationEvents, synergyUpgraded } = shared('prepFeedback');
 const unit = (hp = 100, coord = 'A1') => ({ uid: 'u', name: '测试', serial: 'Y1', team: 'Y', coord, hp, max_hp: 100, mp: 0, shield: 0, flying: false, dying: false, is_summon: false, coord_history: [] });
 const snapshot = (hp = 100, coord = 'A1') => ({ round: 1, width: 10, height: 7, terrain: {}, deploy_cols: { Y: [0, 1] }, overtime_start_round: 15, units: [unit(hp, coord)] });
 const frame = (seq, hp = 100, coord = 'A1', events = []) => ({ seq, round: 1, actor_uid: 'u', actor_name: '测试', team: 'Y', cmd: '', reason: '', lines: [], snapshot: snapshot(hp, coord), vfx_events: events });
@@ -89,4 +91,38 @@ test('feedback honors unlock/mute/readiness, limits voices, prioritizes high mom
   p.settings.sound = true; ready = false; p.play('sell'); ready = true; assert.equal(played.includes('sell'), false);
   p.setForeground(false); assert.equal(p.voices, 0); now = 2000; p.play('lose', true); assert.equal(shakes.length, 2);
   assert.equal(motionSettings({ volume: NaN }).volume, 0.35);
+});
+
+test('legacy merge feedback reports only a confirmed keeper upgrade and synergy feedback requires a tier increase', () => {
+  const keeper = { id: 'keeper', serial: 'Y1', star: 1, location: 'board', coord: 'A1', bench_idx: null };
+  const before = { id: 'm', round_num: 1, phase: 'prep', player: { id: 'p', board: [keeper], bench: [], synergies: [] } };
+  const after = structuredClone(before); after.player.board[0].star = 3;
+  const events = preparationEvents(before, after);
+  assert.equal(events.length, 1); assert.equal(events[0].to_star, 3); assert.deepEqual(events[0].sources, []);
+  assert.deepEqual(preparationEvents(before, after, []), []);
+  assert.deepEqual(preparationEvents(before, { ...after, round_num: 2 }), []);
+  after.player.board[0].id = 'unknown'; assert.deepEqual(preparationEvents(before, after), []);
+  after.player.synergies = [{ id: 'new', active_tier: null }]; assert.equal(synergyUpgraded(before, after), false);
+  after.player.synergies[0].active_tier = { count: 2 }; assert.equal(synergyUpgraded(before, after), true);
+  assert.equal(synergyUpgraded(after, after), false);
+});
+
+test('chained merges retain waiting sources and render the keeper once at each stage', () => {
+  const motion = new UiMotion();
+  const source = (id, x) => ({ id, location: 'bench', bench_idx: x, coord: null });
+  const keeper = source('keeper', 10), a = source('a', 20), b = source('b', 30), c = source('c', 40), d = source('d', 50);
+  motion.start([
+    { type: 'merge', serial: 'Y1', to_star: 2, sources: [keeper, a, b], target: keeper },
+    { type: 'merge', serial: 'Y1', to_star: 3, sources: [keeper, c, d], target: keeper },
+  ], s => ({ x: s.bench_idx, y: 0 }), () => null, 0);
+  const ctx = new Proxy({}, { get: () => () => {}, set: () => true });
+  const badges = [], merges = [];
+  motion.render(ctx, 0, (_, x) => badges.push(x), () => merges.push('merge'));
+  assert.deepEqual(badges, [10, 20, 30, 40, 50]);
+  badges.length = 0;
+  motion.render(ctx, 300, (_, x) => badges.push(x), () => merges.push('merge'));
+  assert.deepEqual(badges, [10, 40, 50]); assert.equal(merges.length, 1);
+  motion.render(ctx, 780, () => {}, () => merges.push('merge')); assert.equal(merges.length, 2);
+  motion.render(ctx, 961, () => assert.fail('expired badge'), () => assert.fail('expired merge'));
+  assert.equal(motion.hidden('keeper', 961), false);
 });

@@ -170,6 +170,10 @@ def snapshot(room):
             uid=uid, serial=getattr(ch, 'serial', ''), name=ch.name,
             team=entry.get('team', 'Y'), coord=entry.get('coord', ''),
             hp=hp if hp is not None else ch.get_attr('体力', 0), hp_max=ch.get_attr('体力上限', 1),
+            life_state='dying' if eng._is_dying(uid) else 'defeated' if hp is not None and hp <= 0 else 'active',
+            transformed=ch.hs_transformed, mode=getattr(ch, '_y14_mode', None),
+            weapon=ch.get_str('_weapon_name'), size=eng._unit_size(uid),
+            protected=eng._is_untargetable(uid),
             mp=ch.get_attr('魔力', 0), mp_max=ch.get_attr('魔力上限', 1), san=ch.get_attr('理智', 0),
             summon=bool(entry.get('isSummon')), owner=entry.get('ownerId'), representative=rep,
             group_count=len(eng._get_alive_summon_group_members(uid)) if group else 1,
@@ -201,6 +205,7 @@ def snapshot(room):
     if p:
         defender = p.get('def_uid', p.get('target_uid', ''))
         reaction = dict(defender=eng._resolve_uid(defender), attacker=p.get('atk_name', ''),
+                        attacker_uid=eng._resolve_uid(p.get('atk_uid') or p.get('caster_id') or ''),
                         defender_name=p.get('def_name', ''), skill=p.get('skill_name', ''),
                         damage=p.get('dmg_dice', ''), roll=None if p.get('restim_mode') == 1 else p.get('atk_result', p.get('atk_roll')),
                         controller=controller(room, eng, defender),
@@ -213,6 +218,11 @@ def snapshot(room):
             effect['affected'] = [u['uid'] for u in units if eng._zone_covers_uid(effect, u['uid'], il)]
     return clean(dict(state=st, map=eng._get_map(), initiative=il, units=units, turn=turn,
                       effects=effects, graveyard=grave, reaction=reaction,
+                      sunset=[dict(uid=uid, center=cast['center'], round=cast['start'])
+                              for uid, cast in eng.get_json('sunset_casts', {}).items()],
+                      chants=[dict(uid=e['sourceUserId'], target=e.get('stored_target'),
+                                   name=e.get('spellName'), remaining=e.get('remainingRounds'))
+                              for e in effects if e.get('type') == 'chanting'],
                       result=getattr(eng, '_battle_result', None), revision=room['revision']))
 
 
@@ -223,5 +233,6 @@ def public(room, history=False):
                 me=session_id(), members=list(room['members'].values()), revision=room['revision'],
                 running=room['running'], speed=room['speed'], controls=room['controls'],
                 snapshot=snapshot(room), history=room['history'] if history else [], invite_urls=invite_urls,
-                tournament=tournaments.room_context(room), story=room.get('story'))
+                tournament=tournaments.room_context(room), story=room.get('story'),
+                latest_event=room['history'][-1] if room['history'] and not history else None)
 

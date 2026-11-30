@@ -3,6 +3,7 @@ import { unitPoses, type Point } from '@shared/autochess/playback/visuals';
 import type { AutoChessUiEvent, AutoChessUiSource } from '@shared/autochess/types';
 import type { Sound } from '@shared/autochess/playback/feedback';
 import { UiMotion } from '../rendering/uiMotion';
+import { preparationEvents, synergyUpgraded } from '@shared/autochess/playback/prepFeedback';
 import {
   AUTOCHESS_ROLE_LABELS,
   getAutoChessMatch,
@@ -179,6 +180,7 @@ export class MatchScene {
 
   private update(now: number): void {
     if (!this.foreground) return;
+    if (this.quality === 'minimal') this.uiMotion.clear();
     const dt = this.lastUpdate ? now - this.lastUpdate : 16; this.lastUpdate = now;
     if (!this.perfWindowAt || dt >= 1000) { this.perfWindowAt = now; this.perfFrames = 0; }
     this.perfFrames++;
@@ -365,7 +367,7 @@ export class MatchScene {
         this.economyNotice = `${delta ? `${delta > 0 ? '+' : ''}${delta}G` : ''}${next.player.level > prev.player.level ? ' 人口 +1' : ''}`;
         this.economyAt = now;
       }
-      if (JSON.stringify(next.player.synergies) !== JSON.stringify(prev.player.synergies) && next.player.synergies.some(s => !prev.player.synergies.some(p => p.id === s.id && (p.active_tier?.count ?? 0) >= (s.active_tier?.count ?? 0)))) this.synergyAt = now;
+      if (synergyUpgraded(prev, next)) this.synergyAt = now;
 
     }
     const frames = next.combat_frames || [];
@@ -473,6 +475,7 @@ export class MatchScene {
     this.busy = true;
     const session = this.viewSession;
     const target = this.spectateCid;
+    const before = this.authoritativeMatch;
     if (action === 'skip_combat' || action === 'resolve_combat') {
       this.playback.skipToLatest(this.authoritativeMatch.live_snapshot ?? this.playback.snapshot); this.vfx.clear(); this.baselineNext = true;
     }
@@ -482,7 +485,7 @@ export class MatchScene {
         const res = await sendRoomAction(this.room.code, action, payload, target);
         if (session !== this.viewSession) return;
         if (target === this.spectateCid) this.applyRoomUpdate(res.room);
-        if (res.ok && target === this.spectateCid) this.actionFeedback(action, res.ui_events ?? []);
+        if (res.ok && target === this.spectateCid && res.room.match) this.actionFeedback(action, preparationEvents(before, res.room.match, res.ui_events));
         if (!res.ok) shouldBackoff = true;
         if (!res.ok || !silentSuccess) {
           if (res.message) this.host.stage.showToast(res.message);
@@ -496,8 +499,8 @@ export class MatchScene {
         if (res.ranked_settlement) {
           res.match.ranked_settlement = res.ranked_settlement;
         }
-        this.applyMatchUpdate(res.match);
-        if (res.ok && target === this.spectateCid) this.actionFeedback(action, res.ui_events ?? []);
+        if (target === this.spectateCid) this.applyMatchUpdate(res.match);
+        if (res.ok && target === this.spectateCid) this.actionFeedback(action, preparationEvents(before, res.match, res.ui_events));
         if (!res.ok) shouldBackoff = true;
         if (!res.ok || !silentSuccess) {
           if (res.message) this.host.stage.showToast(res.message);
@@ -565,6 +568,7 @@ export class MatchScene {
   private dropUnit(x: number, y: number): void {
     const drag = this.drag, m = this.authoritativeMatch;
     if (!drag || drag.phase !== 'dragging') return;
+    drag.x = x; drag.y = y;
     const unit = m && this.allOwnedUnits(m).find(u => u.id === drag.id);
     let action = '', payload: Record<string, unknown> = {};
     if (unit && m?.phase === 'prep' && !m.lineup && !this.busy && !m.player.pending_augments.length && !this.isPlayerEliminated(m)) {
@@ -608,7 +612,7 @@ export class MatchScene {
     }
     if (drag.phase === 'dragging') {
       const refund = unit.star === 1 ? unit.cost : Math.max(unit.cost, Math.round(unit.cost * 3 ** (unit.star - 1) * 0.7));
-      const hover = drag.y >= 606 && drag.x >= 250;
+      const hover = drag.y >= 606 && drag.y <= 710 && drag.x >= 250 && drag.x <= 1230;
       fillRoundRect(ctx, 250, 606, 980, 104, 12, hover ? '#672a43' : '#341e35');
       strokeRoundRect(ctx, 250, 606, 980, 104, 12, PALETTE.rose, 2);
       drawClippedText(ctx, `出售 ${unit.name} · 返还 ${refund}G · 松手确认`, 740, 658, 920, PALETTE.rose, '700 22px sans-serif', 'center', 'middle');
@@ -1195,7 +1199,7 @@ export class MatchScene {
         if (!center) continue;
         if (canEditBoard) stage.addHitRegion({ x: center.x - cellSize / 2, y: center.y - cellSize / 2, w: cellSize, h: cellSize,
           onTap: () => this.handleTapUnit(u), ...this.dragHandlers(u) });
-        if (this.drag?.id === u.id || this.uiMotion.hidden(u.id, Date.now())) continue;
+        if (this.drag?.id === u.id || (this.quality !== 'minimal' && this.uiMotion.hidden(u.id, Date.now()))) continue;
         const sel = !scouting && this.selectedUnitId === u.id;
         const radius = Math.max(14, Math.floor(cellSize * 0.33));
         const accent = this.unitAccent(u.serial);
@@ -1318,7 +1322,7 @@ export class MatchScene {
         this.drag.x >= sx && this.drag.x < sx + slotW && this.drag.y >= by0 && this.drag.y < by0 + slotH ? PALETTE.gold : PALETTE.cyan, 1.7);
       if (unit) {
         stage.addHitRegion({ x: sx, y: by0, w: slotW, h: slotH, onTap: () => this.handleTapUnit(unit), ...this.dragHandlers(unit) });
-        if (this.drag?.id === unit.id || this.uiMotion.hidden(unit.id, Date.now())) continue;
+        if (this.drag?.id === unit.id || (this.quality !== 'minimal' && this.uiMotion.hidden(unit.id, Date.now()))) continue;
         drawEmblemBadge(
           ctx,
           sx + 22,

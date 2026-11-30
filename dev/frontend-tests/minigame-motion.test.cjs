@@ -102,3 +102,31 @@ test('legacy servers receive only supported recall actions and never a move_benc
   scene.dragHandlers(u).onDragStart(300, 300); scene.dropUnit(rect.x + 5, rect.y + 5);
   assert.equal(calls.length, 0); assert.equal(scene.drag.phase, 'returning'); scene.onLeave();
 });
+
+test('switching to minimal restores pieces hidden by an unfinished preparation animation', () => {
+  const { stage } = setup(); const { MatchScene } = bundle('minigame/src/scenes/MatchScene.ts');
+  const scene = new MatchScene({ stage, getAccount: () => null, setAccount() {}, getCatalog: () => null, backToLobby() {} });
+  const m = matchFixture(); scene.onEnter(m); stage.beginFrame(); scene.render(); stage.endFrame();
+  scene.actionFeedback('buy', [{ type: 'merge', serial: 'Y1', to_star: 2, sources: [], target: m.player.board[0] }]);
+  assert.equal(scene.uiMotion.hidden('owned', Date.now()), true);
+  stage.feedback.settings.quality = 'minimal'; stage.beginFrame(); scene.render(); stage.endFrame();
+  assert.equal(scene.uiMotion.hidden('owned', Date.now()), false); scene.onLeave();
+});
+
+test('an action completing after a spectate switch cannot apply the old viewpoint or replay feedback', async () => {
+  const { stage } = setup(), requests = [];
+  wx.cloud = { init() {}, callContainer: opts => requests.push(opts) };
+  const { MatchScene } = bundle('minigame/src/scenes/MatchScene.ts');
+  const scene = new MatchScene({ stage, getAccount: () => null, setAccount() {}, getCatalog: () => null, backToLobby() {} });
+  const m = matchFixture(); scene.onEnter(m); let feedback = 0;
+  scene.actionFeedback = () => feedback++;
+  const action = scene.dispatchAction('buy', { slot_index: 0 });
+  assert.equal(requests.length, 1); scene.selectSpectate('other');
+  requests[0].success({ statusCode: 200, data: { ok: true, match: { ...m, logs: ['stale'] }, ui_events: [] } });
+  await action;
+  assert.equal(scene.authoritativeMatch, m); assert.equal(feedback, 0);
+  assert.equal(requests.length, 2); assert.match(requests[1].path, /spectate=other/);
+  requests[1].success({ statusCode: 200, data: { match: { ...m, watching_cid: 'other' } } });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(scene.authoritativeMatch.watching_cid, 'other'); scene.onLeave();
+});

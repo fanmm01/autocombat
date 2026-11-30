@@ -1,0 +1,36 @@
+.classic-vfx { pointer-events: none; }
+.classic-vfx path, .classic-vfx line, .classic-vfx circle, .classic-vfx polyline {
+  vector-effect: non-scaling-stroke;
+}
+.classic-vfx-cue { color: var(--vfx-color); }
+.classic-vfx-glyph { fill: currentColor; fill-opacity: .22; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.classic-vfx-impact { animation: classic-impact var(--vfx-ms) ease-out both; }
+.classic-vfx-orbit { fill: none; stroke: currentColor; stroke-width: 1.1; opacity: .7; }
+.classic-vfx-line, .classic-vfx-trail, .classic-vfx-range {
+  fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round;
+  stroke-dasharray: 6 4; animation: classic-path var(--vfx-ms) ease-out both;
+}
+.classic-vfx-cue[data-skill="Y14-S007"] .classic-vfx-line { stroke-dasharray: none; stroke-width: 4; }
+.classic-vfx-range { fill: currentColor; fill-opacity: .12; stroke-width: 3; }
+.classic-vfx-pending { fill: none; stroke: #63448f; stroke-width: 2; stroke-dasharray: 7 4; }
+.classic-vfx-sunset { color: #a33d30; fill: currentColor; fill-opacity: .1; stroke: currentColor; stroke-width: 1.5; }
+.classic-vfx-sunset circle { stroke-dasharray: 4 3; }
+.classic-vfx text {
+  text-anchor: middle; font-size: 13px; font-weight: 750;
+  paint-order: stroke; stroke: #fafafd; stroke-width: 3px; stroke-linejoin: round;
+  fill: currentColor; fill-opacity: 1;
+}
+.classic-vfx-text { animation: classic-text .7s ease-out both; }
+.classic-vfx-heading { color: #533a83; }
+.classic-hp-ghost {
+  fill: #cc7345; transform-origin: left; transform-box: fill-box;
+  animation: classic-hp-ghost .17s ease-in .08s both;
+}
+.battle-board .board-token { transition: none; }
+.board-token.dying circle { stroke: #b66b39; stroke-dasharray: 3 2; }
+.classic-sync { display: block; color: var(--muted); font-size: .8rem; padding-inline: 1rem; }
+.log-event.classic-log-playing { border-color: #8b6bbe; background: #f6f2fc; }
+@keyframes classic-impact { from { opacity: .3; transform: scale(.6); } 40% { opacity: 1; } to { opacity: .2; transform: scale(1.18); } }
+@keyframes classic-path { from { opacity: .95; stroke-dashoffset: 15; } to { opacity: .25; stroke-dashoffset: 0; } }
+@keyframes classic-text { from { opacity: 1; } 75% { opacity: 1; } to { opacity: .15; } }
+@keyframes classic-hp-ghost { to { opacity: 0; transform: scaleX(.05); } }

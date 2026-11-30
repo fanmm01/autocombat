@@ -82,6 +82,10 @@ def on_hp_conversion(self, context):
                 cur_mp = char.get_attr('魔力', 0) or 0
                 mp_consume = min(cur_mp, hp_loss)
                 if mp_consume > 0:
+                    from combat import presentation
+                    if char.serial == 'Y13':
+                        presentation.emit(self, 'effect', base, base, skill_id='Y13-S004',
+                                          label=f'魔力护体 · MP −{mp_consume}')
                     char.set_attr('魔力', cur_mp - mp_consume)
                     new_hp = old_hp - (hp_loss - mp_consume)
                     _engine_debug_log(f"AUX29 HP→MP: {char.name}({base}) hp_loss={hp_loss} mp_consume={mp_consume} old_hp={old_hp} new_hp={new_hp}")

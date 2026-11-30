@@ -1,0 +1,1462 @@
+{
+  "date": "2026-11-30",
+  "timezone": "Asia/Singapore",
+  "status": "exploratory_completed",
+  "protocol": {
+    "purpose": "Exploratory policy switches and heuristic diagnostics on original frozen autochess benchmark; no production defaults changed",
+    "frozen_reference": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\autochess-legacy-vs-heuristicv2-940000",
+    "rulesets": [
+      "standard",
+      "half_hs"
+    ],
+    "seed": 940000,
+    "blocks_per_rule": 120,
+    "mirrored_matches_per_block": 2,
+    "policies": [
+      "heuristic-v2",
+      "search-v2",
+      "network-v2"
+    ],
+    "baseline": "legacy",
+    "search_nodes": 32,
+    "workers": 6,
+    "training": {
+      "iterations": 4,
+      "imitation_iterations": 1,
+      "episodes": 6,
+      "teacher_nodes": 32,
+      "seed": 320000,
+      "ruleset": "both"
+    },
+    "statistics": "Fixed sample empirical Bernstein 95% per contrast; paired difference vs heuristic on identical ruleset/seed/rosters. Exploratory unadjusted intervals, no release certification or equivalence claim.",
+    "diagnostics": "Record actual search simulations, model fallbacks, divergence vs greedy on same candidate states; quantify original heuristic vs legacy on same sampled states. Any module ablations remain exploratory.",
+    "acceptance": "All 120 blocks/rule complete, no truncation, zero model fallback; report timeouts/rejections and stratified descriptive results."
+  },
+  "frozen_reference_manifest_sha256": "0ab2d9c753a8e3bd4df575a6db8bf4910de0b2655761a9529a6d51eac07dc300",
+  "engine_fingerprint": "eebf2519f9def9ba12100e113b705df0c414feefb5773618435366a6146e82ef",
+  "checks": {
+    "fixed_schedules_complete": true,
+    "identical_rosters_and_settings": true,
+    "control_blocks_exact_gameplay_match": 6,
+    "model_compatible": true,
+    "model_fallbacks": 0,
+    "production_defaults_modified": false,
+    "base_sources_modified": false,
+    "note": "Exploratory unadjusted intervals, 24 training episodes, one training seed. No equivalence/release/general network-strength claim."
+  },
+  "strategies": {
+    "search32": {
+      "elapsed_seconds": 3066.641008999999,
+      "manifest": {
+        "args": {
+          "policy": "search-v2",
+          "ablation": "none",
+          "blocks": 120,
+          "workers": 6,
+          "nodes": 32,
+          "model": "",
+          "output": "search32"
+        },
+        "engine_fingerprint": "eebf2519f9def9ba12100e113b705df0c414feefb5773618435366a6146e82ef",
+        "frozen_reference": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\autochess-legacy-vs-heuristicv2-940000",
+        "runner_sha256": "fda3328f4aa2900b051a0811573f0db2df66448fcdf8e4eed83f5478bc1debab",
+        "model_sha256": null,
+        "note": "In-memory overlays are explicit experimental interventions; base source is unmodified."
+      },
+      "rules": {
+        "standard": {
+          "score_vs_legacy": {
+            "mean": 0.6166666666666667,
+            "low": 0.4569764768444562,
+            "high": 0.7763568564888772,
+            "independent_blocks": 120
+          },
+          "reference_heuristic_score": {
+            "mean": 0.4625,
+            "low": 0.3061527767953795,
+            "high": 0.6188472232046205,
+            "independent_blocks": 120
+          },
+          "paired_difference_vs_heuristic": {
+            "mean": 0.15416666666666667,
+            "low": -0.11488940424399785,
+            "high": 0.4232227375773312,
+            "independent_blocks": 120
+          },
+          "paired_difference_counts": {
+            "0.5": 39,
+            "0.0": 65,
+            "-0.5": 10,
+            "-1.0": 1,
+            "1.0": 5
+          },
+          "legal_action_rate": 1.0,
+          "rejections": 0,
+          "timeout_matches": 0,
+          "truncated_matches": 0,
+          "without_timeout": {
+            "mean": 0.6166666666666667,
+            "low": 0.4569764768444562,
+            "high": 0.7763568564888772,
+            "independent_blocks": 120
+          },
+          "decision_ms": {
+            "p50": 633.7852500000736,
+            "p95": 2534.6144000068307
+          },
+          "diagnostics": {
+            "decisions": 2760,
+            "simulated_roots": 18636,
+            "decisions_with_simulation": 2594,
+            "decisions_with_alternatives": 2594,
+            "model_decisions": 0,
+            "compared_with_greedy": 2760,
+            "changed_from_greedy": 1479,
+            "chosen_spell": 1422,
+            "change_move_to_spell": 407,
+            "chosen_move": 628,
+            "change_spell_to_spell": 554,
+            "chosen_basic": 532,
+            "change_basic_to_basic": 104,
+            "change_spell_to_basic": 123,
+            "chosen_end": 54,
+            "change_spell_to_move": 70,
+            "chosen_item": 124,
+            "change_move_to_basic": 133,
+            "change_basic_to_move": 36,
+            "change_item_to_move": 12,
+            "change_end_to_move": 5,
+            "change_basic_to_spell": 28,
+            "change_move_to_move": 7
+          },
+          "changed_from_greedy_rate": 0.5358695652173913,
+          "strata_scores": {
+            "size": {
+              "2": {
+                "mean": 0.5875,
+                "low": 0.19672755549776322,
+                "high": 0.9782724445022368,
+                "independent_blocks": 40
+              },
+              "3": {
+                "mean": 0.6125,
+                "low": 0.23805392064957653,
+                "high": 0.9869460793504236,
+                "independent_blocks": 40
+              },
+              "5": {
+                "mean": 0.65,
+                "low": 0.24561375981066408,
+                "high": 1.0,
+                "independent_blocks": 40
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "mean": 0.6410256410256411,
+                "low": 0.23932892275440665,
+                "high": 1.0,
+                "independent_blocks": 39
+              },
+              "autochess_compact": {
+                "mean": 0.6282051282051282,
+                "low": 0.24102240810782039,
+                "high": 1.0,
+                "independent_blocks": 39
+              },
+              "autochess_standard": {
+                "mean": 0.5833333333333334,
+                "low": 0.20128073412961622,
+                "high": 0.9653859325370505,
+                "independent_blocks": 42
+              }
+            },
+            "stars": {
+              "1": {
+                "mean": 0.6111111111111112,
+                "low": 0.26456890477834527,
+                "high": 0.957653317443877,
+                "independent_blocks": 45
+              },
+              "2": {
+                "mean": 0.6153846153846154,
+                "low": 0.2080894681222269,
+                "high": 1.0,
+                "independent_blocks": 39
+              },
+              "3": {
+                "mean": 0.625,
+                "low": 0.19614192595847124,
+                "high": 1.0,
+                "independent_blocks": 36
+              }
+            }
+          }
+        },
+        "half_hs": {
+          "score_vs_legacy": {
+            "mean": 0.6166666666666667,
+            "low": 0.4472217916327287,
+            "high": 0.7861115417006047,
+            "independent_blocks": 120
+          },
+          "reference_heuristic_score": {
+            "mean": 0.5125,
+            "low": 0.3533752912961098,
+            "high": 0.6716247087038901,
+            "independent_blocks": 120
+          },
+          "paired_difference_vs_heuristic": {
+            "mean": 0.10416666666666667,
+            "low": -0.17263065179967224,
+            "high": 0.3809639851330056,
+            "independent_blocks": 120
+          },
+          "paired_difference_counts": {
+            "0.5": 31,
+            "-0.5": 14,
+            "0.0": 67,
+            "1.0": 6,
+            "-1.0": 2
+          },
+          "legal_action_rate": 1.0,
+          "rejections": 0,
+          "timeout_matches": 0,
+          "truncated_matches": 0,
+          "without_timeout": {
+            "mean": 0.6166666666666667,
+            "low": 0.4472217916327287,
+            "high": 0.7861115417006047,
+            "independent_blocks": 120
+          },
+          "decision_ms": {
+            "p50": 1209.008999998332,
+            "p95": 4853.595199994743
+          },
+          "diagnostics": {
+            "decisions": 7455,
+            "simulated_roots": 51056,
+            "decisions_with_simulation": 7008,
+            "decisions_with_alternatives": 7008,
+            "model_decisions": 0,
+            "compared_with_greedy": 7455,
+            "changed_from_greedy": 4306,
+            "chosen_spell": 3742,
+            "change_move_to_spell": 1173,
+            "chosen_move": 1041,
+            "chosen_basic": 2327,
+            "change_basic_to_basic": 509,
+            "change_spell_to_spell": 1314,
+            "change_spell_to_basic": 512,
+            "change_move_to_basic": 491,
+            "change_spell_to_move": 112,
+            "change_basic_to_move": 123,
+            "chosen_end": 67,
+            "chosen_item": 278,
+            "change_item_to_move": 18,
+            "change_basic_to_spell": 49,
+            "change_move_to_move": 4,
+            "change_end_to_move": 1
+          },
+          "changed_from_greedy_rate": 0.5775989268947015,
+          "strata_scores": {
+            "size": {
+              "2": {
+                "mean": 0.625,
+                "low": 0.22512963709114264,
+                "high": 1.0,
+                "independent_blocks": 40
+              },
+              "3": {
+                "mean": 0.6,
+                "low": 0.1770707520441296,
+                "high": 1.0,
+                "independent_blocks": 40
+              },
+              "5": {
+                "mean": 0.625,
+                "low": 0.22512963709114264,
+                "high": 1.0,
+                "independent_blocks": 40
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "mean": 0.6410256410256411,
+                "low": 0.2186468432368499,
+                "high": 1.0,
+                "independent_blocks": 39
+              },
+              "autochess_compact": {
+                "mean": 0.5512820512820513,
+                "low": 0.12094968129276928,
+                "high": 0.9816144212713334,
+                "independent_blocks": 39
+              },
+              "autochess_standard": {
+                "mean": 0.6547619047619048,
+                "low": 0.28720160395526595,
+                "high": 1.0,
+                "independent_blocks": 42
+              }
+            },
+            "stars": {
+              "1": {
+                "mean": 0.5444444444444444,
+                "low": 0.18918802430312925,
+                "high": 0.8997008645857596,
+                "independent_blocks": 45
+              },
+              "2": {
+                "mean": 0.6923076923076923,
+                "low": 0.29438032263633285,
+                "high": 1.0,
+                "independent_blocks": 39
+              },
+              "3": {
+                "mean": 0.625,
+                "low": 0.15229810326351723,
+                "high": 1.0,
+                "independent_blocks": 36
+              }
+            }
+          }
+        }
+      }
+    },
+    "network": {
+      "elapsed_seconds": 2278.9899780000123,
+      "manifest": {
+        "args": {
+          "policy": "network-v2",
+          "ablation": "none",
+          "blocks": 120,
+          "workers": 4,
+          "nodes": 32,
+          "model": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\strategy-switches-20261130\\training-compatible\\model.json",
+          "output": "network"
+        },
+        "engine_fingerprint": "eebf2519f9def9ba12100e113b705df0c414feefb5773618435366a6146e82ef",
+        "frozen_reference": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\autochess-legacy-vs-heuristicv2-940000",
+        "runner_sha256": "fda3328f4aa2900b051a0811573f0db2df66448fcdf8e4eed83f5478bc1debab",
+        "model_sha256": "c262fdefdfeb13aeca6633b8e6bfc31caf6fc249bd45a9b474670b83b1758405",
+        "note": "In-memory overlays are explicit experimental interventions; base source is unmodified."
+      },
+      "rules": {
+        "standard": {
+          "score_vs_legacy": {
+            "mean": 0.6125,
+            "low": 0.44355413958652523,
+            "high": 0.7814458604134749,
+            "independent_blocks": 120
+          },
+          "reference_heuristic_score": {
+            "mean": 0.4625,
+            "low": 0.3061527767953795,
+            "high": 0.6188472232046205,
+            "independent_blocks": 120
+          },
+          "paired_difference_vs_heuristic": {
+            "mean": 0.15,
+            "low": -0.12782174888727274,
+            "high": 0.42782174888727276,
+            "independent_blocks": 120
+          },
+          "paired_difference_counts": {
+            "0.5": 38,
+            "0.0": 60,
+            "1.0": 7,
+            "-1.0": 1,
+            "-0.5": 14
+          },
+          "legal_action_rate": 1.0,
+          "rejections": 0,
+          "timeout_matches": 1,
+          "truncated_matches": 0,
+          "without_timeout": {
+            "mean": 0.6092436974789915,
+            "low": 0.4394353440361894,
+            "high": 0.7790520509217937,
+            "independent_blocks": 119
+          },
+          "decision_ms": {
+            "p50": 201.55529999465216,
+            "p95": 747.1616999973776
+          },
+          "diagnostics": {
+            "model_predictions": 22008,
+            "decisions": 3749,
+            "simulated_roots": 0,
+            "decisions_with_simulation": 0,
+            "decisions_with_alternatives": 3333,
+            "model_decisions": 3749,
+            "compared_with_greedy": 3749,
+            "changed_from_greedy": 1828,
+            "chosen_move": 1116,
+            "chosen_spell": 2034,
+            "change_spell_to_spell": 1121,
+            "change_move_to_spell": 162,
+            "change_basic_to_spell": 33,
+            "change_spell_to_move": 265,
+            "chosen_end": 51,
+            "change_item_to_move": 63,
+            "chosen_item": 150,
+            "chosen_basic": 398,
+            "change_basic_to_basic": 102,
+            "change_end_to_move": 8,
+            "change_spell_to_basic": 7,
+            "change_basic_to_move": 58,
+            "change_move_to_move": 9
+          },
+          "changed_from_greedy_rate": 0.48759669245132037,
+          "strata_scores": {
+            "size": {
+              "2": {
+                "mean": 0.5875,
+                "low": 0.16732458228929237,
+                "high": 1.0,
+                "independent_blocks": 40
+              },
+              "3": {
+                "mean": 0.6125,
+                "low": 0.2153336445235453,
+                "high": 1.0,
+                "independent_blocks": 40
+              },
+              "5": {
+                "mean": 0.6375,
+                "low": 0.2352281171436284,
+                "high": 1.0,
+                "independent_blocks": 40
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "mean": 0.6538461538461539,
+                "low": 0.23933456501025585,
+                "high": 1.0,
+                "independent_blocks": 39
+              },
+              "autochess_compact": {
+                "mean": 0.6025641025641025,
+                "low": 0.1877921020999178,
+                "high": 1.0,
+                "independent_blocks": 39
+              },
+              "autochess_standard": {
+                "mean": 0.5833333333333334,
+                "low": 0.19201385057971443,
+                "high": 0.9746528160869523,
+                "independent_blocks": 42
+              }
+            },
+            "stars": {
+              "1": {
+                "mean": 0.5555555555555556,
+                "low": 0.20582682078137454,
+                "high": 0.9052842903297367,
+                "independent_blocks": 45
+              },
+              "2": {
+                "mean": 0.6538461538461539,
+                "low": 0.22025566564861565,
+                "high": 1.0,
+                "independent_blocks": 39
+              },
+              "3": {
+                "mean": 0.6388888888888888,
+                "low": 0.19512226914036157,
+                "high": 1.0,
+                "independent_blocks": 36
+              }
+            }
+          }
+        },
+        "half_hs": {
+          "score_vs_legacy": {
+            "mean": 0.6791666666666667,
+            "low": 0.5193465957081242,
+            "high": 0.8389867376252091,
+            "independent_blocks": 120
+          },
+          "reference_heuristic_score": {
+            "mean": 0.5125,
+            "low": 0.3533752912961098,
+            "high": 0.6716247087038901,
+            "independent_blocks": 120
+          },
+          "paired_difference_vs_heuristic": {
+            "mean": 0.16666666666666666,
+            "low": -0.10930507898126471,
+            "high": 0.442638412314598,
+            "independent_blocks": 120
+          },
+          "paired_difference_counts": {
+            "0.0": 57,
+            "0.5": 41,
+            "-0.5": 15,
+            "1.0": 7
+          },
+          "legal_action_rate": 1.0,
+          "rejections": 0,
+          "timeout_matches": 1,
+          "truncated_matches": 0,
+          "without_timeout": {
+            "mean": 0.680672268907563,
+            "low": 0.5196360995170869,
+            "high": 0.8417084382980392,
+            "independent_blocks": 119
+          },
+          "decision_ms": {
+            "p50": 215.20459999737795,
+            "p95": 1010.2679999981774
+          },
+          "diagnostics": {
+            "model_predictions": 53681,
+            "decisions": 9542,
+            "simulated_roots": 0,
+            "decisions_with_simulation": 0,
+            "decisions_with_alternatives": 8514,
+            "model_decisions": 9542,
+            "compared_with_greedy": 9542,
+            "changed_from_greedy": 4097,
+            "chosen_move": 1952,
+            "chosen_spell": 5101,
+            "change_spell_to_spell": 2449,
+            "chosen_basic": 2068,
+            "change_basic_to_move": 189,
+            "change_move_to_spell": 257,
+            "change_spell_to_move": 494,
+            "change_spell_to_basic": 100,
+            "change_basic_to_basic": 399,
+            "chosen_end": 93,
+            "change_item_to_move": 111,
+            "chosen_item": 328,
+            "change_basic_to_spell": 74,
+            "change_end_to_move": 17,
+            "change_move_to_move": 7
+          },
+          "changed_from_greedy_rate": 0.42936491301613916,
+          "strata_scores": {
+            "size": {
+              "2": {
+                "mean": 0.65,
+                "low": 0.24561375981066408,
+                "high": 1.0,
+                "independent_blocks": 40
+              },
+              "3": {
+                "mean": 0.6875,
+                "low": 0.2989307148708058,
+                "high": 1.0,
+                "independent_blocks": 40
+              },
+              "5": {
+                "mean": 0.7,
+                "low": 0.32171046119068475,
+                "high": 1.0,
+                "independent_blocks": 40
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "mean": 0.6923076923076923,
+                "low": 0.28337670897654155,
+                "high": 1.0,
+                "independent_blocks": 39
+              },
+              "autochess_compact": {
+                "mean": 0.6794871794871795,
+                "low": 0.2952292549516844,
+                "high": 1.0,
+                "independent_blocks": 39
+              },
+              "autochess_standard": {
+                "mean": 0.6666666666666666,
+                "low": 0.28703376541025616,
+                "high": 1.0,
+                "independent_blocks": 42
+              }
+            },
+            "stars": {
+              "1": {
+                "mean": 0.6888888888888889,
+                "low": 0.34831868552875794,
+                "high": 1.0,
+                "independent_blocks": 45
+              },
+              "2": {
+                "mean": 0.6153846153846154,
+                "low": 0.2080894681222269,
+                "high": 1.0,
+                "independent_blocks": 39
+              },
+              "3": {
+                "mean": 0.7361111111111112,
+                "low": 0.3058471084229727,
+                "high": 1.0,
+                "independent_blocks": 36
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "ablations": {
+    "ablation-targets": {
+      "elapsed_seconds": 772.0188450000132,
+      "manifest": {
+        "args": {
+          "policy": "heuristic-v2",
+          "ablation": "targets",
+          "blocks": 54,
+          "workers": 3,
+          "nodes": 32,
+          "model": "",
+          "output": "ablation-targets"
+        },
+        "engine_fingerprint": "eebf2519f9def9ba12100e113b705df0c414feefb5773618435366a6146e82ef",
+        "frozen_reference": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\autochess-legacy-vs-heuristicv2-940000",
+        "runner_sha256": "fda3328f4aa2900b051a0811573f0db2df66448fcdf8e4eed83f5478bc1debab",
+        "model_sha256": null,
+        "note": "In-memory overlays are explicit experimental interventions; base source is unmodified."
+      },
+      "rules": {
+        "standard": {
+          "score_vs_legacy": {
+            "mean": 0.48148148148148145,
+            "low": 0.1930113974656234,
+            "high": 0.7699515654973395,
+            "independent_blocks": 54
+          },
+          "reference_heuristic_score": {
+            "mean": 0.48148148148148145,
+            "low": 0.2013908328929303,
+            "high": 0.7615721300700327,
+            "independent_blocks": 54
+          },
+          "paired_difference_vs_heuristic": {
+            "mean": 0.0,
+            "low": -0.48936536609561715,
+            "high": 0.48936536609561715,
+            "independent_blocks": 54
+          },
+          "paired_difference_counts": {
+            "0.0": 43,
+            "1.0": 1,
+            "0.5": 4,
+            "-0.5": 6
+          },
+          "legal_action_rate": 1.0,
+          "rejections": 0,
+          "timeout_matches": 0,
+          "truncated_matches": 0,
+          "without_timeout": {
+            "mean": 0.48148148148148145,
+            "low": 0.1930113974656234,
+            "high": 0.7699515654973395,
+            "independent_blocks": 54
+          },
+          "decision_ms": {
+            "p50": 19.497100001899526,
+            "p95": 107.94180000084452
+          },
+          "diagnostics": {
+            "decisions": 1397,
+            "simulated_roots": 0,
+            "decisions_with_simulation": 0,
+            "decisions_with_alternatives": 1309,
+            "model_decisions": 0,
+            "compared_with_greedy": 1397,
+            "changed_from_greedy": 0,
+            "chosen_move": 381,
+            "chosen_spell": 748,
+            "chosen_basic": 188,
+            "chosen_end": 26,
+            "chosen_item": 54
+          },
+          "changed_from_greedy_rate": 0.0,
+          "strata_scores": {
+            "size": {
+              "2": {
+                "mean": 0.4444444444444444,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "5": {
+                "mean": 0.5277777777777778,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_compact": {
+                "mean": 0.3888888888888889,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_standard": {
+                "mean": 0.5833333333333334,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "stars": {
+              "1": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "2": {
+                "mean": 0.5,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            }
+          }
+        },
+        "half_hs": {
+          "score_vs_legacy": {
+            "mean": 0.4722222222222222,
+            "low": 0.18823419242054823,
+            "high": 0.7562102520238962,
+            "independent_blocks": 54
+          },
+          "reference_heuristic_score": {
+            "mean": 0.5,
+            "low": 0.2112336341182588,
+            "high": 0.7887663658817412,
+            "independent_blocks": 54
+          },
+          "paired_difference_vs_heuristic": {
+            "mean": -0.027777777777777776,
+            "low": -0.5127357195174398,
+            "high": 0.4571801639618842,
+            "independent_blocks": 54
+          },
+          "paired_difference_counts": {
+            "-0.5": 4,
+            "0.0": 47,
+            "1.0": 1,
+            "0.5": 1,
+            "-1.0": 1
+          },
+          "legal_action_rate": 1.0,
+          "rejections": 0,
+          "timeout_matches": 1,
+          "truncated_matches": 0,
+          "without_timeout": {
+            "mean": 0.4811320754716981,
+            "low": 0.1956771386933686,
+            "high": 0.7665870122500276,
+            "independent_blocks": 53
+          },
+          "decision_ms": {
+            "p50": 32.10835000209045,
+            "p95": 131.17729999066796
+          },
+          "diagnostics": {
+            "decisions": 3672,
+            "simulated_roots": 0,
+            "decisions_with_simulation": 0,
+            "decisions_with_alternatives": 3435,
+            "model_decisions": 0,
+            "compared_with_greedy": 3672,
+            "changed_from_greedy": 0,
+            "chosen_move": 575,
+            "chosen_spell": 2036,
+            "chosen_basic": 907,
+            "chosen_end": 27,
+            "chosen_item": 127
+          },
+          "changed_from_greedy_rate": 0.0,
+          "strata_scores": {
+            "size": {
+              "2": {
+                "mean": 0.3888888888888889,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.5555555555555556,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "5": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "mean": 0.4166666666666667,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_compact": {
+                "mean": 0.5555555555555556,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_standard": {
+                "mean": 0.4444444444444444,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "stars": {
+              "1": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "2": {
+                "mean": 0.5555555555555556,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.3888888888888889,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            }
+          }
+        }
+      }
+    },
+    "ablation-support": {
+      "elapsed_seconds": 805.8710643999948,
+      "manifest": {
+        "args": {
+          "policy": "heuristic-v2",
+          "ablation": "support",
+          "blocks": 54,
+          "workers": 3,
+          "nodes": 32,
+          "model": "",
+          "output": "ablation-support"
+        },
+        "engine_fingerprint": "eebf2519f9def9ba12100e113b705df0c414feefb5773618435366a6146e82ef",
+        "frozen_reference": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\autochess-legacy-vs-heuristicv2-940000",
+        "runner_sha256": "fda3328f4aa2900b051a0811573f0db2df66448fcdf8e4eed83f5478bc1debab",
+        "model_sha256": null,
+        "note": "In-memory overlays are explicit experimental interventions; base source is unmodified."
+      },
+      "rules": {
+        "standard": {
+          "score_vs_legacy": {
+            "mean": 0.49074074074074076,
+            "low": 0.22471390386046936,
+            "high": 0.7567675776210121,
+            "independent_blocks": 54
+          },
+          "reference_heuristic_score": {
+            "mean": 0.48148148148148145,
+            "low": 0.2013908328929303,
+            "high": 0.7615721300700327,
+            "independent_blocks": 54
+          },
+          "paired_difference_vs_heuristic": {
+            "mean": 0.009259259259259259,
+            "low": -0.4496869892104283,
+            "high": 0.4682055077289468,
+            "independent_blocks": 54
+          },
+          "paired_difference_counts": {
+            "0.0": 47,
+            "-0.5": 3,
+            "0.5": 4
+          },
+          "legal_action_rate": 1.0,
+          "rejections": 0,
+          "timeout_matches": 0,
+          "truncated_matches": 0,
+          "without_timeout": {
+            "mean": 0.49074074074074076,
+            "low": 0.22471390386046936,
+            "high": 0.7567675776210121,
+            "independent_blocks": 54
+          },
+          "decision_ms": {
+            "p50": 29.881399997975677,
+            "p95": 166.51690000435337
+          },
+          "diagnostics": {
+            "decisions": 1397,
+            "simulated_roots": 0,
+            "decisions_with_simulation": 0,
+            "decisions_with_alternatives": 1304,
+            "model_decisions": 0,
+            "compared_with_greedy": 1397,
+            "changed_from_greedy": 0,
+            "chosen_move": 392,
+            "chosen_spell": 769,
+            "chosen_basic": 168,
+            "chosen_end": 21,
+            "chosen_item": 47
+          },
+          "changed_from_greedy_rate": 0.0,
+          "strata_scores": {
+            "size": {
+              "2": {
+                "mean": 0.4444444444444444,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.5,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "5": {
+                "mean": 0.5277777777777778,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "mean": 0.5277777777777778,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_compact": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_standard": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "stars": {
+              "1": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "2": {
+                "mean": 0.4444444444444444,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.5555555555555556,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            }
+          }
+        },
+        "half_hs": {
+          "score_vs_legacy": {
+            "mean": 0.5370370370370371,
+            "low": 0.23447264861052475,
+            "high": 0.8396014254635494,
+            "independent_blocks": 54
+          },
+          "reference_heuristic_score": {
+            "mean": 0.5,
+            "low": 0.2112336341182588,
+            "high": 0.7887663658817412,
+            "independent_blocks": 54
+          },
+          "paired_difference_vs_heuristic": {
+            "mean": 0.037037037037037035,
+            "low": -0.44345804881487816,
+            "high": 0.5175321228889522,
+            "independent_blocks": 54
+          },
+          "paired_difference_counts": {
+            "-0.5": 3,
+            "0.0": 45,
+            "1.0": 1,
+            "0.5": 5
+          },
+          "legal_action_rate": 1.0,
+          "rejections": 0,
+          "timeout_matches": 0,
+          "truncated_matches": 0,
+          "without_timeout": {
+            "mean": 0.5370370370370371,
+            "low": 0.23447264861052475,
+            "high": 0.8396014254635494,
+            "independent_blocks": 54
+          },
+          "decision_ms": {
+            "p50": 47.846400004345924,
+            "p95": 199.57470000372268
+          },
+          "diagnostics": {
+            "decisions": 3715,
+            "simulated_roots": 0,
+            "decisions_with_simulation": 0,
+            "decisions_with_alternatives": 3489,
+            "model_decisions": 0,
+            "compared_with_greedy": 3715,
+            "changed_from_greedy": 0,
+            "chosen_move": 620,
+            "chosen_spell": 2028,
+            "chosen_basic": 927,
+            "chosen_end": 26,
+            "chosen_item": 114
+          },
+          "changed_from_greedy_rate": 0.0,
+          "strata_scores": {
+            "size": {
+              "2": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.6111111111111112,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "5": {
+                "mean": 0.5277777777777778,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "mean": 0.5555555555555556,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_compact": {
+                "mean": 0.6111111111111112,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_standard": {
+                "mean": 0.4444444444444444,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "stars": {
+              "1": {
+                "mean": 0.5277777777777778,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "2": {
+                "mean": 0.5,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.5833333333333334,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            }
+          }
+        }
+      }
+    },
+    "ablation-reactions": {
+      "elapsed_seconds": 745.5499696999905,
+      "manifest": {
+        "args": {
+          "policy": "heuristic-v2",
+          "ablation": "reactions",
+          "blocks": 54,
+          "workers": 3,
+          "nodes": 32,
+          "model": "",
+          "output": "ablation-reactions-corrected"
+        },
+        "engine_fingerprint": "eebf2519f9def9ba12100e113b705df0c414feefb5773618435366a6146e82ef",
+        "frozen_reference": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\autochess-legacy-vs-heuristicv2-940000",
+        "runner_sha256": "7528fc9755114d11ff7351bbf6fec125277064545157f61bc34a084f2c26d5ae",
+        "model_sha256": null,
+        "note": "In-memory overlays are explicit experimental interventions; base source is unmodified."
+      },
+      "rules": {
+        "standard": {
+          "score_vs_legacy": {
+            "mean": 0.5185185185185185,
+            "low": 0.23004843450266044,
+            "high": 0.8069886025343765,
+            "independent_blocks": 54
+          },
+          "reference_heuristic_score": {
+            "mean": 0.48148148148148145,
+            "low": 0.2013908328929303,
+            "high": 0.7615721300700327,
+            "independent_blocks": 54
+          },
+          "paired_difference_vs_heuristic": {
+            "mean": 0.037037037037037035,
+            "low": -0.4255975879858022,
+            "high": 0.4996716620598763,
+            "independent_blocks": 54
+          },
+          "paired_difference_counts": {
+            "0.0": 46,
+            "0.5": 6,
+            "-0.5": 2
+          },
+          "legal_action_rate": 1.0,
+          "rejections": 0,
+          "timeout_matches": 0,
+          "truncated_matches": 0,
+          "without_timeout": {
+            "mean": 0.5185185185185185,
+            "low": 0.23004843450266044,
+            "high": 0.8069886025343765,
+            "independent_blocks": 54
+          },
+          "decision_ms": {
+            "p50": 32.083199999760836,
+            "p95": 153.35429999686312
+          },
+          "diagnostics": {
+            "decisions": 1463,
+            "simulated_roots": 0,
+            "decisions_with_simulation": 0,
+            "decisions_with_alternatives": 1371,
+            "model_decisions": 0,
+            "compared_with_greedy": 1463,
+            "changed_from_greedy": 0,
+            "chosen_move": 409,
+            "chosen_spell": 797,
+            "chosen_basic": 177,
+            "chosen_end": 29,
+            "chosen_item": 51
+          },
+          "changed_from_greedy_rate": 0.0,
+          "strata_scores": {
+            "size": {
+              "2": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.5555555555555556,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "5": {
+                "mean": 0.5277777777777778,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "mean": 0.5555555555555556,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_compact": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_standard": {
+                "mean": 0.5277777777777778,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "stars": {
+              "1": {
+                "mean": 0.5833333333333334,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "2": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.5,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            }
+          }
+        },
+        "half_hs": {
+          "score_vs_legacy": {
+            "mean": 0.4537037037037037,
+            "low": 0.15529080643113136,
+            "high": 0.7521166009762761,
+            "independent_blocks": 54
+          },
+          "reference_heuristic_score": {
+            "mean": 0.5,
+            "low": 0.2112336341182588,
+            "high": 0.7887663658817412,
+            "independent_blocks": 54
+          },
+          "paired_difference_vs_heuristic": {
+            "mean": -0.046296296296296294,
+            "low": -0.5446517047537803,
+            "high": 0.45205911216118777,
+            "independent_blocks": 54
+          },
+          "paired_difference_counts": {
+            "0.0": 40,
+            "-0.5": 8,
+            "0.5": 5,
+            "-1.0": 1
+          },
+          "legal_action_rate": 1.0,
+          "rejections": 0,
+          "timeout_matches": 0,
+          "truncated_matches": 0,
+          "without_timeout": {
+            "mean": 0.4537037037037037,
+            "low": 0.15529080643113136,
+            "high": 0.7521166009762761,
+            "independent_blocks": 54
+          },
+          "decision_ms": {
+            "p50": 44.18339999392629,
+            "p95": 187.26469999819528
+          },
+          "diagnostics": {
+            "decisions": 3607,
+            "simulated_roots": 0,
+            "decisions_with_simulation": 0,
+            "decisions_with_alternatives": 3361,
+            "model_decisions": 0,
+            "compared_with_greedy": 3607,
+            "changed_from_greedy": 0,
+            "chosen_move": 583,
+            "chosen_spell": 1994,
+            "chosen_basic": 883,
+            "chosen_end": 26,
+            "chosen_item": 121
+          },
+          "changed_from_greedy_rate": 0.0,
+          "strata_scores": {
+            "size": {
+              "2": {
+                "mean": 0.4166666666666667,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.3888888888888889,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "5": {
+                "mean": 0.5555555555555556,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "preset": {
+              "autochess_citadel": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_compact": {
+                "mean": 0.5,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "autochess_standard": {
+                "mean": 0.3888888888888889,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            },
+            "stars": {
+              "1": {
+                "mean": 0.4722222222222222,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "2": {
+                "mean": 0.4444444444444444,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              },
+              "3": {
+                "mean": 0.4444444444444444,
+                "low": 0.0,
+                "high": 1.0,
+                "independent_blocks": 18
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "training": {
+    "model_metadata": {
+      "version": "decision-v2",
+      "feature_version": "candidate-features-v2",
+      "input_size": 48,
+      "domains": [
+        "autochess"
+      ],
+      "training": {
+        "iteration": 4,
+        "source_fingerprint": "d8e9fca1fa28ecb2e6a303718ffaa5861a4cdaa23322ecbf7ce0100514941543",
+        "seed": 320000,
+        "ruleset": "both",
+        "validation_status": "unvalidated",
+        "engine_fingerprint": "eebf2519f9def9ba12100e113b705df0c414feefb5773618435366a6146e82ef"
+      }
+    },
+    "iterations": [
+      {
+        "iteration": 1,
+        "phase": "imitation",
+        "episodes": 6,
+        "decisions": 124,
+        "loss": 1.653927206993103,
+        "mean_reward": 0.0,
+        "truncated": 0,
+        "elapsed_seconds": 53.96767009999894
+      },
+      {
+        "iteration": 2,
+        "phase": "ppo",
+        "episodes": 6,
+        "decisions": 139,
+        "loss": 0.15369277819991112,
+        "mean_reward": -0.3333333333333333,
+        "truncated": 0,
+        "elapsed_seconds": 72.71955599999637
+      },
+      {
+        "iteration": 3,
+        "phase": "ppo",
+        "episodes": 6,
+        "decisions": 171,
+        "loss": 0.12535463025172552,
+        "mean_reward": 0.0,
+        "truncated": 0,
+        "elapsed_seconds": 96.24796829999832
+      },
+      {
+        "iteration": 4,
+        "phase": "ppo",
+        "episodes": 6,
+        "decisions": 79,
+        "loss": 0.21161126593748728,
+        "mean_reward": -0.3333333333333333,
+        "truncated": 0,
+        "elapsed_seconds": 114.60359230000176
+      }
+    ],
+    "total_episodes": 24,
+    "total_decisions": 513
+  },
+  "excluded_attempts": [
+    {
+      "path": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\strategy-switches-20261130\\training.log",
+      "reason": "Windows multiprocessing cannot pickle the compatibility runpy entry point; reran direct training entry point in a fresh output directory."
+    },
+    {
+      "path": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\strategy-switches-20261130\\ablation-reactions",
+      "reason": "Auxiliary runner referenced a nonexistent BattleEngine export; corrected isolated runner patches CombatEngine, and only its complete schedule is included."
+    }
+  ],
+  "default_20ms_probe": {
+    "note": "Action-level probe on the first candidate activation for 27 scheduled seeds per rule, under concurrent workstation load. One standard battle ended before the candidate first activation (26 standard + 27 half_hs observations). This is not a match-strength or deployment-latency evaluation.",
+    "summary": {
+      "standard": {
+        "observations": 26,
+        "with_alternatives": 26,
+        "with_simulation": 6,
+        "changed_from_greedy": 0
+      },
+      "half_hs": {
+        "observations": 27,
+        "with_alternatives": 27,
+        "with_simulation": 5,
+        "changed_from_greedy": 0
+      }
+    },
+    "artifact": "D:\\Datastruct\\logai\\autocombat\\.tmpwork\\ai-eval\\strategy-switches-20261130\\default-20ms-probe.json"
+  }
+}

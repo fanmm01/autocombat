@@ -1,8 +1,10 @@
 """Seasonal domains, physical summons and delayed finishers across both engines."""
 import unittest
+import random
 from unittest.mock import patch
 
 from combat import battle_engine as be
+from combat.presentation import capture
 from catalog.characters_data import MULUO, MULUO_FENQIU, ZHANGSHIYAO, load_character_to_engine
 from autochess.autochess_catalog import apply_autochess_modifiers, build_unit_wiki
 
@@ -190,6 +192,36 @@ class SeasonalCombatTests(unittest.TestCase):
             advance(engine, 4)
             self.assertLess(engine._hp_safe('old'), before)
             self.assertFalse(engine.get_json('sunset_casts'))
+
+    def test_classic_sunset_cues_retain_original_cell_and_action_after_death(self):
+        engine = next(battles())
+        engine._rng = random.Random(19)
+        with capture(engine, 1) as rejected:
+            cast(engine, 'leaf', 4)
+        self.assertFalse(any(step['kind'] == 'sunset' for step in rejected))
+        engine.get_char('bard').set_attr('leaf_marks', 2)
+        with capture(engine, 2) as start:
+            cast(engine, 'leaf', 4)
+        marker = next(step for step in start if step['kind'] == 'sunset')
+        self.assertEqual((marker['coord'], marker['change'], marker['skill_id']), ('F3', 'prepare', 'Y19-S004'))
+        self.assertTrue(engine._commit_unit_position('leaf', 'H3'))
+        watch = []
+        for rnd in (2, 3):
+            with capture(engine, rnd + 1) as steps:
+                advance(engine, rnd)
+            watch.extend(step for step in steps if step['kind'] == 'sunset' and step['change'] == 'hunt')
+        self.assertEqual([step['value'] for step in watch], [1, 2])
+        self.assertTrue(all(step['coord'] == 'H3' for step in watch))
+        engine._init_combat_hp('leaf', 0)
+        engine._remove_summons_of_owner('leaf')
+        with capture(engine, 5) as steps:
+            advance(engine, 4)
+        burst = next(step for step in steps if step['kind'] == 'sunset' and step['change'] == 'burst')
+        self.assertEqual(burst['coord'], 'F3')
+        self.assertEqual(burst['action_id'], marker['action_id'])
+        self.assertTrue(any(step['kind'] == 'resource' and step.get('resource') == 'hp'
+                            and step.get('action_id') == marker['action_id'] for step in steps))
+        self.assertFalse(engine.get_json('sunset_casts'))
 
     def test_autochess_sunset_burst_skips_allies(self):
         for autochess_mode in (True, False):

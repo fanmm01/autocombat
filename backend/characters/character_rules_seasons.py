@@ -66,6 +66,8 @@ def _season_damage(self, source, uid, amount, floor=0, *, execute=False):
 
 
 def _season_round_start(self):
+    from combat import presentation
+
     rnd = (self._get_state() or {}).get('round', 1)
     for zone in list(self._get_effects()):
         domain = zone.get('seasonDomain')
@@ -88,6 +90,8 @@ def _season_round_start(self):
             if not getattr(self, '_player_controllers', {}).get(uid) and not any(e['team'] != zone['sourceTeam'] for e in entries):
                 continue
             spent = char.get_attr('魔力', 0)
+            presentation.emit(self, 'release', uid, coord=center, radius=zone['radius'],
+                              skill_id='Y18-S004', label='冬之终曲', value=spent)
             char.set_attr('魔力', 0)
             base = roll_dice(r['winter_burst_base_dice'], rng=self._rng)
             for entry in entries:
@@ -95,7 +99,9 @@ def _season_round_start(self):
                 ally = entry['team'] == zone['sourceTeam']
                 dodge = self._apply_buff_skill_mod(tid, self.get_char(tid).get_attr('闪避', 0), '闪避')
                 roll, _ = self._roll_check_d100(tid, '闪避', extra_tokens=[r['winter_ally_dodge_bonus']] if ally else [])
-                if success_rank(roll, dodge) <= 0:
+                rank = success_rank(roll, dodge)
+                presentation.roll(self, tid, uid, roll, rank)
+                if rank <= 0:
                     damage = int(base * r['winter_ally_fail_ratio']) if ally else base + min(
                         r['winter_burst_mp_cap'], int(spent * r['winter_burst_mp_ratio']))
                     self._season_damage(uid, tid, damage)

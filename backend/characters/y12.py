@@ -244,6 +244,9 @@ def _check_trinity_merge(self):
                 slot_id, slot_index = row['userId'], row.get('actionIdx', 0)
                 row.update(merged, userId=slot_id, actionIdx=slot_index)
         self._set_initiative(il)
+        from combat import presentation
+        presentation.emit(self, 'summon', owner_id, uid, label='三合一', skill_id='Y12-S004',
+                          size=self._unit_size(uid), change='merge')
         self._ensure_dynamic_slots(merged["userId"])
         acts[merged["userId"]] = {"主动": self._calc_main_actions(merged["userId"]), "附加": 1}
         self._set_actions(acts)

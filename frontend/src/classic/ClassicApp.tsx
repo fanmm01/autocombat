@@ -24,6 +24,11 @@ import { RuntimeSettings, readPreferences, savePreferences, type SettingsRespons
 import { Emblem, IconButton, Tag, AiCheckbox, Modal, ArrowUpRight } from '../shared/ui';
 import { Sigil, CharacterCard, Resource, CharacterStats } from './CharacterPresentation';
 import { styleColor, cakeEffectLabel, coordPoint } from './presentationSupport';
+import { ClassicVfxLayer, TokenMotion } from './ClassicVfxLayer';
+import { useClassicPlayback } from './useClassicPlayback';
+import './classicVfx.css';
+import { MobileBattlePanel, useCompactBattle } from './MobileBattlePanel';
+import './classicMobile.css';
 
 
 const accents = ['#db775a', '#8a78c5', '#5b9b91', '#c88c45', '#c56785', '#6694bc', '#9a80b1', '#cb8b9e', '#658878', '#c29b52', '#688ab6', '#847fc0'];
@@ -54,7 +59,10 @@ export function ClassicApp({
 }) {
   const [catalog, setCatalog] = useState<Character[]>([]);
   const [presets, setPresets] = useState<Effect[]>([]);
-  const updateRoom = (r: Room) => setRoom(old => old?.code === r.code && r.revision >= old.revision ? r : old);
+  const updateRoom = (r: Room) => {
+    if (r.latest_event && roomCodeRef.current === r.code) rememberEvent(r.latest_event);
+    setRoom(old => old?.code === r.code && r.revision >= old.revision ? r : old);
+  };
   const reloadCatalog = () => { api<CatalogResponse>('/catalog').then(x=>{setCatalog(hydrateCatalog(x));const valid=new Set(x.characters.map(c=>c.serial));setTeamA(old=>old.filter(s=>valid.has(s)));setTeamB(old=>old.filter(s=>valid.has(s)));}); api<{presets:Effect[]}>('/presets').then(x=>setPresets(x.presets)); };
   useEffect(()=>{ api<{presets:Effect[]}>('/presets').then(x=>setPresets(x.presets)).catch(()=>{}); },[]);
   const [page, setPage] = useState<string>(() => {
@@ -75,10 +83,18 @@ export function ClassicApp({
     setAuthModal({ open: true, mode: authMode, prompt });
   const [room, setRoom] = useState<Room | null>(null);
   const [history, setHistory] = useState<BattleEvent[]>([]);
+  const roomCodeRef = useRef<string | undefined>(undefined);
+  roomCodeRef.current = room?.code;
+  function rememberEvent(event: BattleEvent, limit = 1500) {
+    setHistory(old => old.some(row => row.id === event.id) ? old :
+      [...old, event].sort((a, b) => a.id - b.id).slice(-limit));
+  }
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [dialog, setDialog] = useState('');
+  const compactBattle = useCompactBattle();
+  const [battlePanel, setBattlePanel] = useState<'team' | 'detail' | 'playback' | 'tactics' | 'skills' | null>(null);
   const [joinCode, setJoinCode] = useState(new URLSearchParams(location.search).get('room') || '');
   const [spectator, setSpectator] = useState(false);
   const [reduced, setReduced] = useState(readPreferences().reduced);
@@ -136,8 +152,14 @@ export function ClassicApp({
   const [cakePicker, setCakePicker] = useState(false);
   const [cell, setCell] = useState<{ coord: string; code: string; revision: number } | null>(null);
   const [options, setOptions] = useState<{ cells: string[]; targets: string[] }>({cells:[],targets:[]});
+  const optionsRevision = useRef(-1);
   const [draft, setDraft] = useState<Effect | null>(null);
-  const [replay, setReplay] = useState(-1);
+  const [replayId, setReplayId] = useState(-1);
+  const replay = replayId < 0 ? -1 : Math.max(0, history.findIndex(event => event.id >= replayId));
+  function setReplay(index: number | ((current: number) => number)) {
+    const next = typeof index === 'function' ? index(replay) : index;
+    setReplayId(next < 0 ? -1 : history[next]?.id ?? -1);
+  }
   const [logTab, setLogTab] = useState('log');
   const [logFilter, setLogFilter] = useState('');
   const [toast, setToast] = useState('');
@@ -195,8 +217,27 @@ export function ClassicApp({
   const updatePreferences = async (prefs: Preferences) => { const cleaned = {...prefs, name: prefs.name.trim()}; if (!cleaned.name) throw new Error('请填写你的称呼'); await api('/session', {name: cleaned.name}); savePreferences(cleaned); setName(cleaned.name); setReduced(cleaned.reduced); };
   const ch = (serial: string) => catalog.find(c=>c.serial===serial);
   const view = replay >= 0 ? history[replay]?.snapshot || room?.snapshot : room?.snapshot;
+  const playback = useClassicPlayback(room, history, page === 'battle' && replay < 0, reduced);
+  const visual = replay < 0 ? playback.snapshot ?? view : view;
+  const closeBattlePanel = () => setBattlePanel(null);
+  useEffect(() => { setBattlePanel(null); }, [page, room?.code, compactBattle]);
+  useEffect(() => {
+    if (compactBattle && view?.reaction?.controller === session && replay < 0) setBattlePanel(null);
+  }, [compactBattle, view?.reaction?.controller, replay, session]);
   const activeUnit = view?.units.find(u=>u.uid===view.turn?.uid);
   const selectedUnit = view?.units.find(u=>u.uid===selected) || activeUnit;
+  const selectedDisplay = visual?.units.find(u => u.uid === selectedUnit?.uid) ?? selectedUnit;
+  useEffect(() => {
+    const list = document.querySelector<HTMLElement>('.initiative-list');
+    const active = list?.querySelector<HTMLElement>('button.active');
+    if (!list || !active || playback.reduced || replay >= 0 || page !== 'battle') return;
+    const listRect = list.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    if (activeRect.left < listRect.left || activeRect.right > listRect.right) {
+      list.scrollTo({left: list.scrollLeft + activeRect.left - listRect.left -
+        (listRect.width - activeRect.width) / 2, behavior: 'smooth'});
+    }
+  }, [visual?.turn?.uid, playback.reduced, replay, page]);
   const host = room?.host === session;
   const canAct = !!room && replay < 0 && view?.turn?.controller === session && view?.state.phase === 'active' && !view?.reaction;
   const cakeUnavailableReason = view?.turn?.cake_unavailable_reason;
@@ -207,12 +248,14 @@ export function ClassicApp({
   const canPickCell = canAct && !moveMode && !giveMode && !skill;
   const activeCell = canPickCell && cell && cell.code === room?.code && cell.revision === room?.revision ? cell.coord : null;
   const isPrep = view?.state.phase === 'preparation';
+  const compactWatch = compactBattle && (replay >= 0 ||
+    (view?.state.phase === 'active' && !view.reaction && !canAct));
   const notice = (message: string) => { setToast(message); setTimeout(()=>setToast(''),3000); };
   const act = async (fn: () => Promise<void>) => { setBusy(true); setError(''); try { await fn(); } catch(e) { setError((e as Error).message); } finally { setBusy(false); } };
 
   function acceptRoom(r: Room, foreground = true) {
     setRoom(old=>!old||r.code!==old.code||r.revision>=old.revision?r:old);
-    if (r.history.length) setHistory(r.history);
+    setHistory(r.history);
     if(foreground) navigate('battle'); setDialog(''); setReplay(-1);
     if(!r.story)localStorage.setItem('combat-room',r.code);
     const url = new URL(location.href); url.searchParams.set('room',r.code); window.history.replaceState(window.history.state,'',url);
@@ -253,10 +296,17 @@ export function ClassicApp({
     stream.onmessage = message=>{
       const data = JSON.parse(message.data);
       const event: BattleEvent = data.event;
-      setHistory(old=>old.some(e=>e.id===event.id) ? old : [...old,event].slice(-Number(defaults?.ROOM_HISTORY_LIMIT)));
-      setRoom(old=>old && event.id >= old.revision ? {...old,snapshot:event.snapshot,revision:event.id,running:data.running,speed:data.speed,members:data.members,controls:data.controls,tournament:data.tournament,story:data.story} : old);
+      if (roomCodeRef.current !== room.code) return;
+      rememberEvent(event, Number(defaults?.ROOM_HISTORY_LIMIT) || 1500);
+      setRoom(old=>old?.code === room.code && event.id >= old.revision ? {...old,latest_event:event,snapshot:event.snapshot,revision:event.id,running:data.running,speed:data.speed,members:data.members,controls:data.controls,tournament:data.tournament,story:data.story} : old);
     };
-    stream.addEventListener('reset',()=>api<Room>('/rooms/'+room.code).then(r=>{setRoom(old=>!old||r.code!==old.code||r.revision>=old.revision?r:old);setHistory(r.history);setReplay(-1);}).catch(e=>setError(e.message)));
+    stream.addEventListener('reset',()=>api<Room>('/rooms/'+room.code).then(r=>{
+      if (roomCodeRef.current !== room.code) return;
+      setRoom(old=>old?.code === r.code && r.revision>=old.revision?r:old);
+      setHistory(r.history);
+      setReplay(-1);
+      playback.sync(false, r);
+    }).catch(e=>setError(e.message)));
     return ()=>stream.close();
   },[room?.code]);
   useEffect(()=>{setSkill(null);setMoveMode(false);setGiveMode(false);},[view?.turn?.slot_uid,view?.state.phase]);
@@ -264,17 +314,21 @@ export function ClassicApp({
   useEffect(() => { setCell(null); }, [page, replay, room?.code, room?.revision, canPickCell]);
   useEffect(() => { setCakePicker(false); }, [page, room?.code, room?.revision, canPickCake]);
   useEffect(()=>{
+    optionsRevision.current = -1;
     setOptions({cells:[],targets:[]});
     const command = moveMode ? 'move' : giveMode ? '.a give' : skill?.command;
     const actor = isPrep ? selectedUnit?.uid : activeUnit?.uid;
     if (!room || !command || replay>=0 || !actor) return;
     let cancelled=false;
-    api<{cells:string[];targets:string[]}>(`/rooms/${room.code}/options`,{command,actor,revision:room.revision}).then(data=>{if(!cancelled)setOptions(data);}).catch(e=>{if(!cancelled)setError(e.message);});
+    api<{cells:string[];targets:string[]}>(`/rooms/${room.code}/options`,{command,actor,revision:room.revision}).then(data=>{if(!cancelled){optionsRevision.current=room.revision;setOptions(data);}}).catch(e=>{if(!cancelled)setError(e.message);});
     return ()=>{cancelled=true;};
   },[room?.code,room?.revision,moveMode,giveMode,skill?.command,isPrep?selectedUnit?.uid:activeUnit?.uid,replay]);
-  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){setDraft(null);setSkill(null);setMoveMode(false);setGiveMode(false);setCell(null);setCakePicker(false);setDialog('');}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[]);
+  useEffect(()=>{const handler=(e:KeyboardEvent)=>{if(e.key==='Escape'){setBattlePanel(null);setDraft(null);setSkill(null);setMoveMode(false);setGiveMode(false);setCell(null);setCakePicker(false);setDialog('');}};window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);},[]);
 
-  const control = (data: Effect) => act(async()=>{if(!room)return;const r=await api<Room>(`/rooms/${room.code}/control`,data);setRoom(old=>!old||r.code!==old.code||r.revision>=old.revision?r:old);});
+  const control = (data: Effect) => act(async()=>{
+    if (!room) return;
+    updateRoom(await api<Room>(`/rooms/${room.code}/control`,data));
+  });
   const create = () => act(async()=>{
     await api('/session',{name});savePreferences({name,reduced});
     const slots=mode==='watch'?[...teamA.map(s=>'Y:'+s),...teamB.map(s=>'X:'+s)]:aiSlots;
@@ -291,6 +345,8 @@ export function ClassicApp({
   const toggleTeam = (serial:string) => {const list=editTeam==='Y'?teamA:teamB;const setter=editTeam==='Y'?setTeamA:setTeamB;if(list.includes(serial))setter(list.filter(s=>s!==serial));else if(list.length<6)setter([...list,serial]);else notice('每队最多 6 名角色');};
   const preview = (command:string,target='',label?:string,actor?:string,cost?:Skill['mp_cost'],cakeChoice?:CakeChoice) => act(async()=>{
     if(!room)return;
+    playback.sync();
+    closeBattlePanel();
     const data={command,target,revision:room.revision,actor:actor || activeUnit?.uid,bp_suffix:bonus,restim_mode:timing,allow_failed_reaction:failedReaction?1:0,
       ...(cakeChoice && {cake_item:cakeChoice.item,cake_source:cakeChoice.source})};
     await api(`/rooms/${room.code}/preview`,data);
@@ -301,20 +357,39 @@ export function ClassicApp({
     setDraft({...data,request_id:requestId(),label:label || command,targetName:targetName || '由技能规则选择',cost,cake});
   });
   const previewSkill = (choice: Skill, target: string) => preview(choice.command, target, choice.name, undefined, choice.mp_cost);
-  const send = () => act(async()=>{if(!room || !draft)return;const r=await api<Room>(`/rooms/${room.code}/action`,{...draft});setRoom(old=>!old||r.code!==old.code||r.revision>=old.revision?r:old);setDraft(null);setSkill(null);setMoveMode(false);setGiveMode(false);});
-  const react = (choice:string) => act(async()=>{if(!room)return;setRoom(await api<Room>(`/rooms/${room.code}/action`,{choice,bp_suffix:bonus,revision:room.revision,request_id:'reaction-'+room.revision+'-'+choice}));});
-  const selectUnit = (u:Unit) => {setSelected(u.uid);if(!skill&&!giveMode)setLogTab('unit');if(!busy&&skill&&options.targets.includes(u.uid))previewSkill(skill,u.uid);else if(!busy&&giveMode&&options.targets.includes(u.uid))preview('.a give',u.uid,'给予蛋糕');};
+  const send = () => act(async()=>{
+    if (!room || !draft) return;
+    playback.sync();
+    if (draft.revision !== room.revision) {
+      setDraft(null);
+      notice('战况已更新，请重新预览后确认');
+      return;
+    }
+    updateRoom(await api<Room>(`/rooms/${room.code}/action`,{...draft}));
+    setDraft(null);setSkill(null);setMoveMode(false);setGiveMode(false);
+  });
+  const react = (choice:string) => act(async()=>{
+    if (!room) return;
+    playback.sync();
+    updateRoom(await api<Room>(`/rooms/${room.code}/action`,{choice,bp_suffix:bonus,revision:room.revision,request_id:'reaction-'+room.revision+'-'+choice}));
+  });
+  const selectUnit = (u:Unit) => {setSelected(u.uid);if(!skill&&!giveMode)setLogTab('unit');if(!busy&&skill&&optionsRevision.current===room?.revision&&options.targets.includes(u.uid))previewSkill(skill,u.uid);else if(!busy&&giveMode&&optionsRevision.current===room?.revision&&options.targets.includes(u.uid))preview('.a give',u.uid,'给予蛋糕');};
   const selectCell = (coord: string) => {
     if (busy || !room) return;
-    if (moveMode && options.cells.includes(coord)) {
+    playback.sync();
+    if (moveMode && optionsRevision.current === room.revision && options.cells.includes(coord)) {
       preview('.a m '+coord, '', '移动至 '+coord, isPrep ? selectedUnit?.uid : activeUnit?.uid);
     } else if (canPickCell) {
       setCell({ coord, code: room.code, revision: room.revision });
     }
   };
-  const selectBoardUnit = (u: Unit) => {
-    selectUnit(u);
-    if (canPickCell) selectCell(u.coord);
+  const selectBoardUnit = (displayed: Unit) => {
+    playback.sync();
+    const unit = view?.units.find(u => u.uid === displayed.uid);
+    if (!unit) return;
+    selectUnit(unit);
+    if (canPickCell) selectCell(unit.coord);
+    else if (compactBattle && !moveMode && !skill && !giveMode && !isPrep) setBattlePanel('detail');
   };
   const copyLink = async()=>{if(['127.0.0.1','localhost'].includes(location.hostname)){setDialog('invite');return;}try{await navigator.clipboard.writeText(location.href);notice('邀请链接已复制');}catch{setDialog('invite');}};
   const leave = ()=>act(async()=>{if(room)await api(`/rooms/${room.code}/control`,{op:'leave'});setRoom(null);setHistory([]);navigate('home');setDialog('');localStorage.removeItem('combat-room');const u=new URL(location.href);u.search='';window.history.replaceState(window.history.state,'',u);});
@@ -333,7 +408,9 @@ export function ClassicApp({
       {Array.from({length:h},(_,y)=><text key={'row'+y} x="14" y={pad+y*cell+cell/2+4} className="coordinate">{y+1}</text>)}
       {s.effects.filter(e=>e.type==='zone').map((e,i)=>{const source=s.units.find(u=>u.uid===e.sourceUserId);const [x,y]=coordPoint(e.center||e.coord||source?.coord||'');const r=Number(e.radius??0);const x0=Math.max(0,x-r),y0=Math.max(0,y-r),x1=Math.min(w,x+r+1),y1=Math.min(h,y+r+1);return x>=0&&<g key={'zone'+i} pointerEvents="none"><rect x={pad+x0*cell} y={pad+y0*cell} width={Math.max(0,x1-x0)*cell} height={Math.max(0,y1-y0)*cell} rx="8" fill={source?.team==='X'?'#f1c8a8':'#c8b8e9'} fillOpacity=".24" stroke={source?.team==='X'?'#cd9674':'#a994cf'} strokeDasharray="6 4"/><text x={pad+x*cell+cell/2} y={pad+y*cell+8} className="zone-label">{e.spellName}</text></g>;})}
       {Array.from({length:w*h},(_,i)=>{const x=i%w,y=Math.floor(i/w),coord=String.fromCharCode(65+x)+(y+1);return <rect className={activeCell===coord ? "board-cell cell-selected" : "board-cell"} key={coord} x={pad+x*cell} y={pad+y*cell} width={cell} height={cell} fill={s.map.obstacles[coord]?'#dcdde7':moveMode&&options.cells.includes(coord)?'#ded4ee66':'transparent'} onClick={()=>selectCell(coord)} role="button" tabIndex={moveMode||canPickCell?0:-1} aria-pressed={canPickCell ? activeCell===coord : undefined} aria-label={'位置 '+coord} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectCell(coord);}}}><title>{coord}{s.map.obstacles[coord]?' · 障碍物':''}</title></rect>;})}
-      {reps.map(u=>{const [x,y]=coordPoint(u.coord);if(x<0)return null;const c=ch(u.serial),color=c?.color||accents[3],current=s.turn?.uid===u.uid,sel=selected===u.uid;return <g key={u.uid} transform={`translate(${pad+x*cell+cell/2} ${pad+y*cell+cell/2})`} className={'board-token '+(current?'current':'')+(u.hp<=0?' defeated':'')} role="button" tabIndex={0} aria-label={`${u.name}，${u.coord}，HP ${u.hp}`} onClick={()=>selectBoardUnit(u)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectBoardUnit(u);}}}><title>{u.name} · HP {u.hp}/{u.hp_max} · {u.coord}</title>{(current||sel||options.targets.includes(u.uid))&&<circle r="27" fill="none" stroke={current?'#8571bf':options.targets.includes(u.uid)?'#bd9962':'#8796ad'} strokeWidth="1.5" strokeDasharray={current?'4 3':undefined}/>}<circle r="21" fill="white" stroke={u.team==='Y'?'#91a8cb':'#d7ac8f'} strokeWidth="2"/><circle r="17" fill={color+'20'}/><text textAnchor="middle" y="5" fill={color} fontSize="15" fontWeight="700">{u.summon?'✧':u.serial.replace('Y','')}</text><rect x="-18" y="22" width="36" height="3" rx="1.5" fill="#e5e6ec"/><rect x="-18" y="22" width={36*Math.max(0,u.hp)/Math.max(1,u.hp_max)} height="3" rx="1.5" fill={u.team==='Y'?'#739e9b':'#ce997a'}/>{u.group_count>1&&<g transform="translate(18 -18)"><circle r="9" fill={color}/><text y="3" textAnchor="middle" fill="white" fontSize="10">{u.group_count}</text></g>}{current&&<path d="M-5-35L0-30L5-35" fill="none" stroke="#8571bf" strokeWidth="2"/>}</g>;})}
+      {reps.map(u=>{const [x,y]=coordPoint(u.coord);if(x<0)return null;const ghost = [...playback.cues].reverse().find(cue => cue.step.kind === 'resource' && cue.step.uid === u.uid && cue.step.resource === 'hp' && (cue.step.before ?? 0) > u.hp);const c=ch(u.serial),color=c?.color||accents[3],current=s.turn?.uid===u.uid,sel=selected===u.uid;return <g key={u.uid} transform={`translate(${pad+x*cell+cell/2} ${pad+y*cell+cell/2})`} className={'board-token '+(current?'current':'')+(u.life_state==='dying'?' dying':(u.life_state==='defeated'||(!u.life_state&&u.hp<=0))?' defeated':'')} role="button" tabIndex={0} aria-label={`${u.name}，${u.coord}，HP ${u.hp}`} onClick={()=>selectBoardUnit(u)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectBoardUnit(u);}}}><title>{u.name} · HP {u.hp}/{u.hp_max} · {u.coord}</title><g>{!playback.reduced&&<TokenMotion unit={u} cues={playback.cues} cell={cell}/>}{(current||sel||options.targets.includes(u.uid))&&<circle r="27" fill="none" stroke={current?'#8571bf':options.targets.includes(u.uid)?'#bd9962':'#8796ad'} strokeWidth="1.5" strokeDasharray={current?'4 3':undefined}/>}<circle r="21" fill="white" stroke={u.team==='Y'?'#91a8cb':'#d7ac8f'} strokeWidth="2"/><circle r="17" fill={color+'20'}/><text textAnchor="middle" y="5" fill={color} fontSize="15" fontWeight="700">{u.summon?'✧':u.serial.replace('Y','')}</text><rect x="-18" y="22" width="36" height="3" rx="1.5" fill="#e5e6ec"/>{ghost&&!playback.reduced&&<rect key={ghost.id} className="classic-hp-ghost" x="-18" y="22" width={36*Math.max(0,ghost.step.before ?? 0)/Math.max(1,u.hp_max)} height="3" rx="1.5"/>}<rect x="-18" y="22" width={36*Math.max(0,u.hp)/Math.max(1,u.hp_max)} height="3" rx="1.5" fill={u.team==='Y'?'#739e9b':'#ce997a'}/>{u.group_count>1&&<g transform="translate(18 -18)"><circle r="9" fill={color}/><text y="3" textAnchor="middle" fill="white" fontSize="10">{u.group_count}</text></g>}{current&&<path d="M-5-35L0-30L5-35" fill="none" stroke="#8571bf" strokeWidth="2"/>}{u.protected&&!u.summon&&<circle r="23" fill="none" stroke="#42757b" strokeDasharray="2 4"/>}</g></g>;})}
+      <ClassicVfxLayer snapshot={replay < 0 ? {...s,reaction:view?.reaction ?? null} : s}
+        cues={playback.cues} reduced={playback.reduced} cell={cell} pad={pad}/>
     </svg>{moveMode&&<div className="board-hint"><MapPin size={15}/>选择落点，确认后移动 <button onClick={()=>setMoveMode(false)}>取消</button></div>}{skill&&<div className="board-hint"><MousePointer2 size={15}/>为「{skill.name}」选择目标 <button onClick={()=>setSkill(null)}>取消</button></div>}{giveMode&&<div className="board-hint"><CakeSlice size={15}/>选择同队角色给予蛋糕 <button onClick={()=>setGiveMode(false)}>取消</button></div>}</div>;
   }
 
@@ -346,7 +423,10 @@ export function ClassicApp({
     </div>;
   }
 
-  return <RuntimeSettings.Provider value={defaults || {}}><KnowledgeProvider catalog={catalog} serial={detail?.serial} openCharacter={setDetail} openTerm={openTerm}><div className={'app-shell'+(page==='story/play'?' story-playing':page==='story/editor'?' story-authoring':'')}>
+  const renderSkills = () => <div className="skill-strip">{view?.turn?.skills.map(s=><button className={'skill-button '+(skill?.index===s.index?'selected':'')} key={s.index} disabled={busy||!canAct||!s.available} title={s.reason||s.effects.map(e=>Object.entries(e).filter(([k])=>['伤害骰','回复hp','回复mp','作用半径','辅助效果'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')).join('\n')} onClick={()=>{setSkill(s);setMoveMode(false);setGiveMode(false);closeBattlePanel();if(s.revive_candidates.length){setLogTab('grave');if(compactBattle)setBattlePanel('detail');}}}><span className="skill-icon">{s.index===0?<Sword size={22}/>:s.once?<Star size={22}/>:<Sparkles size={22}/>}</span><strong>{s.name}</strong>{s.effects.some(e=>e['伤害骰'])&&<span className="skill-effect">{s.effects.find(e=>e['伤害骰'])?.['伤害骰']}</span>}<small>{s.reason||((s.command.startsWith('.a')?'附加':'主动作')+' · '+(s.formula?'动态费用':s.mp_cost+' MP'))}</small></button>)}</div>;
+  const combatControls = room && <CombatControls room={room} session={session} live={replay<0} onRoom={updateRoom} onError={setError} bonus={bonus} setBonus={setBonus} timing={timing} setTiming={setTiming} failedReaction={failedReaction} setFailedReaction={setFailedReaction}/>;
+
+  return <RuntimeSettings.Provider value={defaults || {}}><KnowledgeProvider catalog={catalog} serial={detail?.serial} openCharacter={setDetail} openTerm={openTerm}><div className={'app-shell'+(compactBattle&&page==='battle'&&room&&view?' classic-compact-battle':'')+(page==='story/play'?' story-playing':page==='story/editor'?' story-authoring':'')}>
     <aside className="sidebar"><button className="brand-mark" aria-label="星序首页" onClick={()=>navigate('home')}><img className="brand-logo" src="/ui/logo.svg" alt="" width={43} height={43}/></button><div className="nav-stack">{[{id:'home',label:'战术大厅',icon:Home},{id:'story',label:'剧情模式',icon:BookOpen},{id:'setup',label:'自由对战',icon:Swords},{id:'battle',label:'当前房间',icon:Users},{id:'sim',label:'模拟实验室',icon:BarChart3},{id:'library',label:'角色图鉴',icon:BookOpen},{id:'editor',label:'角色管理',icon:Settings2},{id:'tournament',label:'锦标赛',icon:Star},{id:'settings',label:'设置',icon:Settings2}].map(n=><button key={n.id} title={n.label} aria-label={n.label} className={'nav-item '+(page===n.id?'active':'')} onClick={()=>n.id==='battle'&&!room?setDialog('join'):n.id==='setup'?prepare('local'):(setFilter(''),navigate(n.id))}><n.icon size={21} strokeWidth={1.6}/><span>{n.label}</span></button>)}</div><div className="sidebar-bottom"><IconButton title="帮助" onClick={()=>navigate('help/mechanics')}><CircleHelp size={21}/></IconButton><div className="user-avatar">{name.slice(0,1)}</div></div></aside>
     <main className="main-shell">
       <header className="topbar">
@@ -363,19 +443,47 @@ export function ClassicApp({
 
     {page==='library'&&<div className="page"><div className="page-intro"><div><span className="eyebrow">{pageCopy.library.eyebrow}</span><h1>角色图鉴</h1><p>{pageCopy.library.description}</p></div><input className="search" placeholder="搜索姓名、编号或定位…" value={filter} onChange={e=>setFilter(e.target.value)}/></div><div className="character-grid library-grid">{catalog.filter(c=>(c.name+c.serial+c.role).toLowerCase().includes(filter.toLowerCase())).map(c=><CharacterCard key={c.serial} character={c} onClick={()=>setDetail(c)}/>)}</div></div>}
 
-    {page==='battle'&&room&&view&&<div className="battle-page"><div className="battle-heading"><div><span className="eyebrow">{room.local?pageCopy.battle.localEyebrow:pageCopy.battle.lanEyebrow} · {room.code}</span><h1>{room.name}<Tag>{isPrep?'准备阶段':view.state.phase==='ended'?'演习结束':'第 '+view.state.round+' 回合'}</Tag>{replay>=0&&<Tag className="replay-tag">历史回顾</Tag>}</h1></div><div><button className="button subtle compact-button" onClick={()=>setDialog('room')}><Users size={15}/>{room.members.length} 人 · 房间</button>{!room.local&&<IconButton title="复制邀请链接" onClick={copyLink}><Copy size={17}/></IconButton>}<IconButton title="离开房间" onClick={()=>setDialog('leave')}><X size={19}/></IconButton></div></div>
-      <div className="initiative-bar"><span className="initiative-label"><Clock3 size={15}/>行动序列</span><div className="initiative-list">{view.initiative.map((e,i)=>{const u=view.units.find(u=>u.uid===(e.baseUserId||e.userId));const c=ch(u?.serial||'');return <button key={e.userId} className={i===view.state.activeIndex?'active':''} onClick={()=>setSelected(u?.uid||'')} style={styleColor(c?.color||'#8b83a9')}><Emblem name={c?.emblem} size={18}/><span>{u?.name||e.name}</span>{i===view.state.activeIndex&&<small>行动中</small>}{e.isSummon&&<small>×{u?.group_count||1}</small>}</button>;})}</div><span className="initiative-round">ROUND <b>{String(view.state.round).padStart(2,'0')}</b></span></div>
-      <div className="battle-layout"><aside className="team-panel panel"><div className="panel-title"><span><Users size={15}/>参战阵容</span><MoreHorizontal size={17}/></div>{['Y','X'].map(t=><div className="battle-team" key={t}><div className="team-caption"><span className={'team-dot '+(t==='X'?'orange':'')}/><strong>{t==='Y'?'星辉小队':'晨曦小队'}</strong><span>{view.units.filter(u=>u.team===t&&!u.summon&&u.hp>0).length} 存活</span></div>{view.units.filter(u=>u.team===t&&(!u.summon||u.uid===u.representative)).map(u=><UnitRow key={u.uid} unit={u}/>)}</div>)}<div className="team-panel-bottom"><Shield size={16}/><span>{pageCopy.battle.tagline}</span></div></aside>
-      <section className="arena-panel panel"><div className="arena-heading"><div><Compass size={16}/><strong>星光演习场</strong><span>{view.map.width} × {view.map.height}</span></div><div><span className="board-legend"><i/>星辉 <i/>晨曦</span><IconButton title="棋盘说明" onClick={()=>setDialog('help')}><CircleHelp size={16}/></IconButton></div></div>{renderBoard(view)}
-        {activeCell&&<CellSkillPicker key={`${room.code}:${room.revision}:${activeCell}`} code={room.code} revision={room.revision} coord={activeCell} snapshot={view} busy={busy} onPick={previewSkill} onClose={()=>setCell(null)}/>}
+    {page==='battle'&&room&&view&&<div className={'battle-page'+(view.reaction?' has-reaction':'')+(compactWatch?' compact-watching':'')}><div className="battle-heading"><div><span className="eyebrow">{room.local?pageCopy.battle.localEyebrow:pageCopy.battle.lanEyebrow} · {room.code}</span><h1><span className="battle-room-name">{room.name}</span><Tag>{isPrep?'准备阶段':view.state.phase==='ended'?'演习结束':'第 '+view.state.round+' 回合'}</Tag>{replay>=0&&<Tag className="replay-tag">历史回顾</Tag>}</h1></div><div>{compactBattle&&<IconButton title="战术大厅" onClick={()=>navigate('home')}><Home size={17}/></IconButton>}<button className="button subtle compact-button" onClick={()=>setDialog('room')}><Users size={15}/>{room.members.length} 人 · 房间</button>{!room.local&&<IconButton title="复制邀请链接" onClick={copyLink}><Copy size={17}/></IconButton>}<IconButton title="离开房间" onClick={()=>setDialog('leave')}><X size={19}/></IconButton></div></div>
+      <div className="initiative-bar"><span className="initiative-label"><Clock3 size={15}/>行动序列</span><div className="initiative-list">{(visual ?? view).initiative.map((e,i)=>{const u=(visual ?? view).units.find(u=>u.uid===(e.baseUserId||e.userId));const c=ch(u?.serial||'');return <button key={e.userId} className={i===(visual ?? view).state.activeIndex?'active':''} onClick={()=>setSelected(u?.uid||'')} style={styleColor(c?.color||'#8b83a9')}><Emblem name={c?.emblem} size={18}/><span>{u?.name||e.name}</span>{i===view.state.activeIndex&&<small>行动中</small>}{e.isSummon&&<small>×{u?.group_count||1}</small>}</button>;})}</div><span className="initiative-round">ROUND <b>{String((visual ?? view).state.round).padStart(2,'0')}</b></span></div>
+      <div className="battle-layout"><MobileBattlePanel compact={compactBattle} open={battlePanel==='team'} title="参战阵容" onClose={closeBattlePanel}><aside className="team-panel panel"><div className="panel-title"><span><Users size={15}/>参战阵容</span><MoreHorizontal size={17}/></div>{['Y','X'].map(t=><div className="battle-team" key={t}><div className="team-caption"><span className={'team-dot '+(t==='X'?'orange':'')}/><strong>{t==='Y'?'星辉小队':'晨曦小队'}</strong><span>{view.units.filter(u=>u.team===t&&!u.summon&&u.hp>0).length} 存活</span></div>{(visual ?? view).units.filter(u=>u.team===t&&(!u.summon||u.uid===u.representative)).map(u=><UnitRow key={u.uid} unit={u}/>)}</div>)}<div className="team-panel-bottom"><Shield size={16}/><span>{pageCopy.battle.tagline}</span></div></aside></MobileBattlePanel>
+      <section className="arena-panel panel"><div className="arena-heading"><div><Compass size={16}/><strong>星光演习场</strong><span>{view.map.width} × {view.map.height}</span></div><div><span className="board-legend"><i/>星辉 <i/>晨曦</span><IconButton title="棋盘说明" onClick={()=>setDialog('help')}><CircleHelp size={16}/></IconButton></div></div>{renderBoard(visual ?? view)}{playback.caughtUp&&<span className="classic-sync" role="status">已同步最新战况</span>}
+        {activeCell&&<CellSkillPicker key={`${room.code}:${room.revision}:${activeCell}`} code={room.code} revision={room.revision} coord={activeCell} snapshot={view} busy={busy} onPick={(choice,target)=>{setCell(null);previewSkill(choice,target);}} onClose={()=>setCell(null)}/>}
         <div className="arena-status"><span><MousePointer2 size={13}/>{isPrep?'选择角色后可调整站位':canAct?'点击格子查看可用技能':view.reaction?'等待防御反应':view.state.phase==='ended'?'演习已结束，可回顾战斗过程':'等待当前角色行动'}</span><span>点击单位查看状态</span></div></section>
-      <aside className="detail-panel panel"><div className="tabs detail-tabs"><button className={logTab==='log'?'active':''} onClick={()=>setLogTab('log')}>战斗记录</button><button className={logTab==='unit'?'active':''} onClick={()=>setLogTab('unit')}>角色详情</button><button className={logTab==='grave'?'active':''} onClick={()=>setLogTab('grave')}>墓地</button></div>{logTab==='log'?<><div className="log-heading"><span><i className="live-dot"/> {replay>=0?'历史事件':'实时战报'}</span><input aria-label="筛选战报" placeholder="筛选事件…" value={logFilter} onChange={e=>setLogFilter(e.target.value)}/></div><div className="event-log">{[...history].filter(e=>e.output&&(!logFilter||e.output.includes(logFilter))&&(replay<0||e.id<=history[replay]?.id)).map(e=><details open className={'log-event '+e.kind} key={e.id}><summary><span className="event-icon">{e.kind==='reaction'?<Shield size={13}/>:e.kind==='ai'?<Zap size={13}/>:<Sparkles size={13}/>}</span><div><small>ROUND {String(e.snapshot.state.round).padStart(2,'0')} <span>#{e.id}</span></small><p>{e.output.split('\n').find(l=>l.trim())}</p></div></summary><pre>{e.output}</pre><button className="text-button" onClick={()=>setReplay(history.findIndex(h=>h.id===e.id))}>回到此刻 <RotateCcw size={12}/></button></details>)}</div></>:logTab==='grave'?<div className="grave-list">{view.graveyard.length?view.graveyard.map(g=><button key={g.uid} onClick={()=>!busy&&skill&&previewSkill(skill,g.uid)}><Flower2 size={20}/><strong>{g.name}</strong><small>第 {g.round} 回合阵亡</small>{skill?.revive_candidates.includes(g.uid)&&<Tag>可复活</Tag>}</button>):<div className="empty-state"><Flower2 size={30}/><p>{pageCopy.battle.emptyGraveyard}</p><small>阵亡单位将在这里显示</small></div>}</div>:selectedUnit?<div className="unit-detail"><div className="unit-detail-header" style={styleColor(ch(selectedUnit.serial)?.color||'#8c83b1')}><span className="unit-avatar"><Emblem name={ch(selectedUnit.serial)?.emblem} size={28}/></span><div><small>{selectedUnit.serial||'SUMMON'}</small><h3>{selectedUnit.name}</h3></div><Tag>{selectedUnit.coord}</Tag></div><Resource label="HP · 体力" value={selectedUnit.hp} max={selectedUnit.hp_max}/><Resource label="MP · 魔力" value={selectedUnit.mp} max={selectedUnit.mp_max} kind="mp"/><Resource label="SAN · 理智" value={selectedUnit.san} max={100} kind="san"/><div className="detail-stat"><span>剩余移动力</span><strong>{selectedUnit.move_remaining}</strong></div><div className="detail-stat"><span>阶段</span><strong>{selectedUnit.phase}</strong></div>{selectedUnit.spirit!=null&&<div className="detail-stat"><span>战意值</span><strong>{selectedUnit.spirit}</strong></div>}<h4>状态与增益</h4><div className="status-tags">{selectedUnit.buffs.map((b,i)=><Tag key={i}>{b.spellName||b.auxType||b.type} {b.remainingRounds?`· ${b.remainingRounds} 回合`:''}</Tag>)}{!selectedUnit.statuses.length&&!selectedUnit.buffs.length&&<span className="muted">暂无状态效果</span>}</div>{selectedUnit.summon&&<><h4>召唤组成员 · {selectedUnit.group_count}</h4><div className="summon-members">{view.units.filter(u=>u.representative===selectedUnit.representative).map(u=><button key={u.uid} onClick={()=>selectUnit(u)} className={selected===u.uid?'active':''}><span>{u.name}</span><small>{u.hp} / {u.hp_max} HP</small></button>)}</div></>}<h4>个人物品</h4>{selectedUnit.inventory.length?selectedUnit.inventory.map((item,i)=><div className="inventory-row" key={i}><CakeSlice size={16}/>{item.item} <b>×{item.count}</b></div>):<span className="muted">背包空空，轻装上阵</span>}</div>:null}</aside></div>
-      <AutoReactionControls room={room} session={session} live={replay<0} onRoom={updateRoom} onError={setError}/>
+      <MobileBattlePanel compact={compactBattle} open={battlePanel==='detail'} title="战斗信息" onClose={closeBattlePanel}><aside className="detail-panel panel"><div className="tabs detail-tabs"><button className={logTab==='log'?'active':''} onClick={()=>setLogTab('log')}>战斗记录</button><button className={logTab==='unit'?'active':''} onClick={()=>setLogTab('unit')}>角色详情</button><button className={logTab==='grave'?'active':''} onClick={()=>setLogTab('grave')}>墓地</button></div>{logTab==='log'?<><div className="log-heading"><span><i className="live-dot"/> {replay>=0?'历史事件':'实时战报'}</span><input aria-label="筛选战报" placeholder="筛选事件…" value={logFilter} onChange={e=>setLogFilter(e.target.value)}/></div><div className="event-log">{[...history].filter(e=>e.output&&(!logFilter||e.output.includes(logFilter))&&(replay<0||e.id<=history[replay]?.id)).map(e=><details open className={'log-event '+e.kind+(playback.cues.some(cue => cue.id.startsWith(e.id+':'))?' classic-log-playing':'')} key={e.id}><summary><span className="event-icon">{e.kind==='reaction'?<Shield size={13}/>:e.kind==='ai'?<Zap size={13}/>:<Sparkles size={13}/>}</span><div><small>ROUND {String(e.snapshot.state.round).padStart(2,'0')} <span>#{e.id}</span></small><p>{e.output.split('\n').find(l=>l.trim())}</p></div></summary><pre>{e.output}</pre><button className="text-button" onClick={()=>setReplay(history.findIndex(h=>h.id===e.id))}>回到此刻 <RotateCcw size={12}/></button></details>)}</div></>:logTab==='grave'?<div className="grave-list">{view.graveyard.length?view.graveyard.map(g=><button key={g.uid} onClick={()=>!busy&&skill&&previewSkill(skill,g.uid)}><Flower2 size={20}/><strong>{g.name}</strong><small>第 {g.round} 回合阵亡</small>{skill?.revive_candidates.includes(g.uid)&&<Tag>可复活</Tag>}</button>):<div className="empty-state"><Flower2 size={30}/><p>{pageCopy.battle.emptyGraveyard}</p><small>阵亡单位将在这里显示</small></div>}</div>:selectedUnit?<div className="unit-detail"><div className="unit-detail-header" style={styleColor(ch(selectedUnit.serial)?.color||'#8c83b1')}><span className="unit-avatar"><Emblem name={ch(selectedUnit.serial)?.emblem} size={28}/></span><div><small>{selectedUnit.serial||'SUMMON'}</small><h3>{selectedUnit.name}</h3></div><Tag>{selectedUnit.coord}</Tag></div><Resource label="HP · 体力" value={selectedDisplay?.hp ?? selectedUnit.hp} max={selectedDisplay?.hp_max ?? selectedUnit.hp_max}/><Resource label="MP · 魔力" value={selectedDisplay?.mp ?? selectedUnit.mp} max={selectedDisplay?.mp_max ?? selectedUnit.mp_max} kind="mp"/><Resource label="SAN · 理智" value={selectedDisplay?.san ?? selectedUnit.san} max={100} kind="san"/><div className="detail-stat"><span>剩余移动力</span><strong>{selectedUnit.move_remaining}</strong></div><div className="detail-stat"><span>阶段</span><strong>{selectedUnit.phase}</strong></div>{selectedUnit.spirit!=null&&<div className="detail-stat"><span>战意值</span><strong>{selectedUnit.spirit}</strong></div>}<h4>状态与增益</h4><div className="status-tags">{selectedUnit.buffs.map((b,i)=><Tag key={i}>{b.spellName||b.auxType||b.type} {b.remainingRounds?`· ${b.remainingRounds} 回合`:''}</Tag>)}{!selectedUnit.statuses.length&&!selectedUnit.buffs.length&&<span className="muted">暂无状态效果</span>}</div>{selectedUnit.summon&&<><h4>召唤组成员 · {selectedUnit.group_count}</h4><div className="summon-members">{view.units.filter(u=>u.representative===selectedUnit.representative).map(u=><button key={u.uid} onClick={()=>selectUnit(u)} className={selected===u.uid?'active':''}><span>{u.name}</span><small>{u.hp} / {u.hp_max} HP</small></button>)}</div></>}<h4>个人物品</h4>{selectedUnit.inventory.length?selectedUnit.inventory.map((item,i)=><div className="inventory-row" key={i}><CakeSlice size={16}/>{item.item} <b>×{item.count}</b></div>):<span className="muted">背包空空，轻装上阵</span>}</div>:null}</aside></MobileBattlePanel></div>
+      <MobileBattlePanel compact={compactBattle} open={battlePanel==='tactics'} title="战术设置" onClose={closeBattlePanel}><AutoReactionControls room={room} session={session} live={replay<0} onRoom={updateRoom} onError={setError}/>
+      {compactBattle&&combatControls}</MobileBattlePanel>
+      <div className="classic-primary-controls">
       {view.reaction&&<section className="reaction-panel"><div className="reaction-icon"><Shield size={26}/></div><div><span className="eyebrow">{pageCopy.battle.reactionEyebrow}</span><h3>{view.reaction.defender_name}，选择你的应对方式</h3><p>{view.reaction.attacker} 使用「{view.reaction.skill}」{view.reaction.damage&&' · 伤害骰 '+view.reaction.damage}{view.reaction.roll!=null&&' · D100 '+view.reaction.roll}</p></div><div className="reaction-options"><BonusSelect value={bonus} change={setBonus}/>{view.reaction.choices.map(c=><button className="button" key={c} disabled={busy||replay>=0||view.reaction?.controller!==session} onClick={()=>react(c)}>{c==='dodge'?<Feather size={16}/>:c==='counter'?<Swords size={16}/>:<Shield size={16}/>}{{dodge:'闪避',counter:'反击',block:'格挡'}[c]}</button>)}{view.reaction.controller!==session&&<span>等待对应玩家处理</span>}</div></section>}
-      {view.state.phase==='ended'?<section className="result-banner"><Sparkles size={28}/><div><span className="eyebrow">{pageCopy.battle.result.eyebrow}</span><h2>{view.result?.winner==='Y'?'星辉小队':view.result?.winner==='X'?'晨曦小队':'本次演习'}获胜</h2><p>第 {view.state.round} 回合 · {pageCopy.battle.result.tagline}</p></div><button className="button" onClick={()=>setReplay(0)}><RotateCcw size={16}/>回顾战斗</button><button className="button primary" disabled={busy || !!room.tournament && !room.tournament.next_available} title={room.tournament && !room.tournament.next_available ? '锦标赛已结束' : undefined} onClick={room.story ? (room.story.finished ? ()=>navigate('story/play') : ()=>control({op:'play'})) : room.tournament ? nextTournamentGame : ()=>prepare('local')}>{room.story ? (room.story.finished ? '返回剧情' : '继续下一波') : room.tournament ? '下一场' : '再来一场'} <ArrowRight size={16}/></button></section>:<section className="action-dock panel"><div className="acting-character" style={styleColor(ch(activeUnit?.serial||'')?.color||'#8a78c5')}><span className="unit-avatar"><Emblem name={ch(activeUnit?.serial||'')?.emblem} size={30}/></span><div><small>{isPrep?'准备阶段':'当前行动'}</small><h3>{activeUnit?.name||'等待开始'}</h3><span><b>{view.turn?.actions['主动']||0}</b> 主动作 <i/> <b>{view.turn?.actions['附加']||0}</b> 附加</span></div></div>{isPrep?<div className="prep-message"><Sparkles size={20}/><div><strong>一切准备就绪了吗？</strong><p>可在房间面板分配角色，或选择棋子后调整站位。</p></div><button className="button" disabled={busy||selectedUnit?.controller!==session} onClick={()=>{setMoveMode(!moveMode);setSkill(null);}}>调整站位</button>{host?<button className="button primary" disabled={busy} onClick={()=>control({op:'start'})}>开始演习 <ArrowRight size={16}/></button>:<button className="button primary" disabled={busy} onClick={()=>control({op:'ready',ready:!room.members.find(m=>m.id===session)?.ready})}>{room.members.find(m=>m.id===session)?.ready?'取消准备':'我已准备'}</button>}</div>:<><div className="skill-strip">{view.turn?.skills.map(s=><button className={'skill-button '+(skill?.index===s.index?'selected':'')} key={s.index} disabled={busy||!canAct||!s.available} title={s.reason||s.effects.map(e=>Object.entries(e).filter(([k])=>['伤害骰','回复hp','回复mp','作用半径','辅助效果'].includes(k)).map(([k,v])=>k+': '+v).join(' · ')).join('\n')} onClick={()=>{setSkill(s);setMoveMode(false);setGiveMode(false);if(s.revive_candidates.length)setLogTab('grave');}}><span className="skill-icon">{s.index===0?<Sword size={22}/>:s.once?<Star size={22}/>:<Sparkles size={22}/>}</span><strong>{s.name}</strong>{s.effects.some(e=>e['伤害骰'])&&<span className="skill-effect">{s.effects.find(e=>e['伤害骰'])?.['伤害骰']}</span>}<small>{s.reason||((s.command.startsWith('.a')?'附加':'主动作')+' · '+(s.formula?'动态费用':s.mp_cost+' MP'))}</small></button>)}</div><div className="utility-actions"><button disabled={busy||!canAct} className={moveMode?'active':''} onClick={()=>{setMoveMode(!moveMode);setSkill(null);setGiveMode(false);}}><MapPin size={17}/>移动</button><button disabled={busy||!canPickCake} title={cakeUnavailableReason} onClick={()=>{setSkill(null);setMoveMode(false);setGiveMode(false);setCakePicker(true);}}><CakeSlice size={17}/>食用</button><button disabled={busy||!canAct||!canUseCake} title={cakeUnavailableReason} className={giveMode?'active':''} onClick={()=>{setGiveMode(!giveMode);setSkill(null);setMoveMode(false);}}><Heart size={17}/>给予</button>{view.turn?.shared_cake_count!=null&&<span className="cake-stock">共享蛋糕 ×{view.turn.shared_cake_count}</span>}</div><button className="end-turn button" disabled={busy||!canAct} onClick={()=>preview('.i end','','结束当前回合')}>结束回合<ArrowRight size={16}/></button></>}</section>}
-      <CombatControls room={room} session={session} live={replay<0} onRoom={updateRoom} onError={setError} bonus={bonus} setBonus={setBonus} timing={timing} setTiming={setTiming} failedReaction={failedReaction} setFailedReaction={setFailedReaction}/>
+      {view.state.phase==='ended'?<section className="result-banner"><Sparkles size={28}/><div><span className="eyebrow">{pageCopy.battle.result.eyebrow}</span><h2>{view.result?.winner==='Y'?'星辉小队':view.result?.winner==='X'?'晨曦小队':'本次演习'}获胜</h2><p>第 {view.state.round} 回合 · {pageCopy.battle.result.tagline}</p></div><button className="button" onClick={()=>{setReplay(0);if(compactBattle)setBattlePanel('playback');}}><RotateCcw size={16}/>回顾战斗</button><button className="button primary" disabled={busy || !!room.tournament && !room.tournament.next_available} title={room.tournament && !room.tournament.next_available ? '锦标赛已结束' : undefined} onClick={room.story ? (room.story.finished ? ()=>navigate('story/play') : ()=>control({op:'play'})) : room.tournament ? nextTournamentGame : ()=>prepare('local')}>{room.story ? (room.story.finished ? '返回剧情' : '继续下一波') : room.tournament ? '下一场' : '再来一场'} <ArrowRight size={16}/></button></section>:<section className="action-dock panel"><div className="acting-character" style={styleColor(ch(activeUnit?.serial||'')?.color||'#8a78c5')}><span className="unit-avatar"><Emblem name={ch(activeUnit?.serial||'')?.emblem} size={30}/></span><div><small>{isPrep?'准备阶段':'当前行动'}</small><h3>{activeUnit?.name||'等待开始'}</h3><span><b>{view.turn?.actions['主动']||0}</b> 主动作 <i/> <b>{view.turn?.actions['附加']||0}</b> 附加</span></div></div>{isPrep?<div className="prep-message"><Sparkles size={20}/><div><strong>一切准备就绪了吗？</strong><p>可在房间面板分配角色，或选择棋子后调整站位。</p></div><button className="button" disabled={busy||selectedUnit?.controller!==session} onClick={()=>{setMoveMode(!moveMode);setSkill(null);}}>调整站位</button>{host?<button className="button primary" disabled={busy} onClick={()=>control({op:'start'})}>开始演习 <ArrowRight size={16}/></button>:<button className="button primary" disabled={busy} onClick={()=>control({op:'ready',ready:!room.members.find(m=>m.id===session)?.ready})}>{room.members.find(m=>m.id===session)?.ready?'取消准备':'我已准备'}</button>}</div>:<>{renderSkills()}{compactBattle&&<button type="button" className="classic-all-skills" disabled={!canAct||busy} onClick={()=>setBattlePanel('skills')}>全部技能</button>}<div className="utility-actions"><button disabled={busy||!canAct} className={moveMode?'active':''} onClick={()=>{setMoveMode(!moveMode);setSkill(null);setGiveMode(false);}}><MapPin size={17}/>移动</button><button disabled={busy||!canPickCake} title={cakeUnavailableReason} onClick={()=>{setSkill(null);setMoveMode(false);setGiveMode(false);setCakePicker(true);}}><CakeSlice size={17}/>食用</button><button disabled={busy||!canAct||!canUseCake} title={cakeUnavailableReason} className={giveMode?'active':''} onClick={()=>{setGiveMode(!giveMode);setSkill(null);setMoveMode(false);}}><Heart size={17}/>给予</button>{view.turn?.shared_cake_count!=null&&<span className="cake-stock">共享蛋糕 ×{view.turn.shared_cake_count}</span>}</div><button className="end-turn button" disabled={busy||!canAct} onClick={()=>preview('.i end','','结束当前回合')}>结束回合<ArrowRight size={16}/></button></>}</section>}
+
+      {compactWatch&&battlePanel!=='playback'&&<section className="classic-watch-controls panel" aria-label="观战快捷操作">
+        {replay>=0?<>
+          <span>历史回顾 · {replay+1} / {history.length}</span>
+          <button className="button" onClick={()=>setReplay(-1)}><Radio size={15}/>回到实时</button>
+        </>:<>
+          <span>{activeUnit?.name ?? '等待行动'}{view.turn?.controller==='ai'?' · AI':''}</span>
+          {host && (room.running || view.turn?.controller==='ai') && <div>
+            <IconButton title={room.running?'暂停 AI':'播放 AI'} disabled={busy} onClick={()=>control({op:room.running?'pause':'play'})}>{room.running?<CirclePause size={19}/>:<CirclePlay size={19}/>}</IconButton>
+            <IconButton title="AI 单步" disabled={busy||view.turn?.controller!=='ai'} onClick={()=>control({op:'step'})}><StepForward size={17}/></IconButton>
+            <select aria-label="AI 速度" value={room.speed} disabled={busy} onChange={e=>control({op:'speed',speed:Number(e.target.value)})}>
+              {[1,2,4].map(speed=><option value={speed} key={speed}>{speed}×</option>)}
+            </select>
+          </div>}
+        </>}
+      </section>}
+      {!compactBattle&&combatControls}
       {skill&&<div className="skill-selection-note"><Sparkles size={15}/><span>已选择「{skill.name}」：点击棋子指定目标，或使用技能的默认目标。</span><button onClick={()=>preview(skill.command,'',skill.name)}>使用默认目标 <ArrowRight size={13}/></button><button onClick={()=>setSkill(null)}>取消</button></div>}
-      <div className="playback-bar"><div><span className="eyebrow">{replay>=0?pageCopy.battle.reviewEyebrow:pageCopy.battle.liveEyebrow}</span>{replay>=0?<><IconButton title="上一步" disabled={replay<=0} onClick={()=>setReplay(i=>i-1)}><ArrowLeft size={17}/></IconButton><IconButton title="下一步" disabled={replay>=history.length-1} onClick={()=>setReplay(i=>i+1)}><StepForward size={18}/></IconButton><span>事件 {replay+1} / {history.length}</span></>:<><IconButton title={room.running?'暂停 AI':'播放 AI'} disabled={!host||busy||isPrep} onClick={()=>control({op:room.running?'pause':'play'})}>{room.running?<CirclePause size={20}/>:<CirclePlay size={20}/>}</IconButton><IconButton title="AI 单步" disabled={!host||busy||isPrep} onClick={()=>control({op:'step'})}><StepForward size={18}/></IconButton><select aria-label="AI 速度" disabled={!host} value={room.speed} onChange={e=>control({op:'speed',speed:Number(e.target.value)})}>{[1,2,4].map(n=><option value={n} key={n}>{n}× 速度</option>)}</select></>}</div><input aria-label="战斗事件时间线" type="range" min="0" max={Math.max(0,history.length-1)} value={replay<0?Math.max(0,history.length-1):replay} onChange={e=>setReplay(Number(e.target.value))}/><button className="text-button" onClick={()=>setReplay(-1)}><Radio size={14}/>{replay>=0?'回到实时':'正在实时'}</button></div>
+      </div>
+      <MobileBattlePanel compact={compactBattle} open={battlePanel==='playback'} title="播放与回顾" onClose={closeBattlePanel}>
+      <div className="playback-bar"><div><span className="eyebrow">{replay>=0?pageCopy.battle.reviewEyebrow:pageCopy.battle.liveEyebrow}</span>{replay>=0?<><IconButton title="上一步" disabled={replay<=0} onClick={()=>setReplay(i=>i-1)}><ArrowLeft size={17}/></IconButton><IconButton title="下一步" disabled={replay>=history.length-1} onClick={()=>setReplay(i=>i+1)}><StepForward size={18}/></IconButton><span>事件 {replay+1} / {history.length}</span></>:<><IconButton title={room.running?'暂停 AI':'播放 AI'} disabled={!host||busy||isPrep} onClick={()=>control({op:room.running?'pause':'play'})}>{room.running?<CirclePause size={20}/>:<CirclePlay size={20}/>}</IconButton><IconButton title="AI 单步" disabled={!host||busy||isPrep} onClick={()=>control({op:'step'})}><StepForward size={18}/></IconButton><select aria-label="AI 速度" disabled={!host} value={room.speed} onChange={e=>control({op:'speed',speed:Number(e.target.value)})}>{[1,2,4].map(n=><option value={n} key={n}>{n}× 速度</option>)}</select></>}</div><input aria-label="战斗事件时间线" type="range" min="0" max={Math.max(0,history.length-1)} value={replay<0?Math.max(0,history.length-1):replay} onChange={e=>setReplay(Number(e.target.value))}/><button className="text-button" onClick={()=>setReplay(-1)}><Radio size={14}/>{replay>=0?'回到实时':'正在实时'}</button></div></MobileBattlePanel>
+      {compactBattle&&<MobileBattlePanel compact open={battlePanel==='skills'} title="全部技能" onClose={closeBattlePanel}>{renderSkills()}</MobileBattlePanel>}
+      {compactBattle&&<nav className="classic-mobile-toolbar" aria-label="战斗面板">
+        <button type="button" onClick={()=>setBattlePanel('team')}><Users size={17}/>阵容</button>
+        <button type="button" onClick={()=>{setLogTab('log');setBattlePanel('detail');}}><BookOpen size={17}/>战报</button>
+        <button type="button" onClick={()=>{setLogTab('unit');setBattlePanel('detail');}}><Activity size={17}/>角色</button>
+        <button type="button" onClick={()=>setBattlePanel('playback')}><CirclePlay size={17}/>回放</button>
+        <button type="button" onClick={()=>setBattlePanel('tactics')}><Settings2 size={17}/>战术</button>
+      </nav>}
     </div>}
 
     <StoryApp page={page} session={session} catalog={catalog} room={room} account={account} authLoaded={authLoaded} onOpenAuth={openAuthModal} onNavigate={navigate} onRoom={r=>acceptRoom(r)} onDirty={setSettingsDirty} renderCharacter={c=><CharacterCard character={c} small onClick={()=>setDetail(c)}/>}/>
