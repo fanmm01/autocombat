@@ -1,4 +1,5 @@
 import { usePrepMotion } from './usePrepMotion';
+import { DEFAULT_COMBAT_SPEED } from '../shared/playbackSettings';
 import { usePrepDrag } from './usePrepDrag';
 import { canDragInPrep, shopDragSource } from './playback/prepDrag';
 import type { AutoChessUiEvent } from './types';
@@ -199,7 +200,7 @@ export function AutoChessPage({
 
   const activeMatch = room?.match ?? match;
   const viewRuleset = activeMatch ? activeMatch.ruleset ?? 'standard' : ruleset;
-  const speed = speedOverride ?? (activeMatch?.ruleset === 'half_hs' ? 2 : 1);
+  const speed = speedOverride ?? DEFAULT_COMBAT_SPEED;
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [audioVolume, setAudioVolume] = useState(0.35);
   const [motionQuality, setMotionQuality] = useState<'standard' | 'smooth' | 'minimal'>('standard');

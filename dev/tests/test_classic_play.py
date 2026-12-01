@@ -93,6 +93,7 @@ class ClassicPlayTests(unittest.TestCase):
 
     def test_preflight_auto_reaction_and_opponent_switch(self):
         room = self.free(size=4)
+        self.assertEqual(room['speed'], 2)
         path = '/rooms/' + room['code']
         self.assertFalse(room['running'])
         self.assertEqual(len(room['snapshot']['units']), 8)

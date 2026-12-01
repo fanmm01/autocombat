@@ -1,6 +1,20 @@
 import { DragGesture } from '@shared/autochess/playback/gesture';
+import { drawMotif } from '@shared/autochess/playback/SignatureVfx';
+import type { SkillVfx } from '@shared/classic/skillVfx';
+import { readStorage, writeStorage } from '../platform/wechat/storage';
 import { WxFeedback } from './feedback';
 import { drawEmblemIcon } from './emblems';
+
+export type ClassicWheelLayout = 'dual_arc' | 'arc4' | 'arc5';
+
+export const CLASSIC_WHEEL_LABELS: Record<ClassicWheelLayout, string> = {
+  dual_arc: '双层同心弧',
+  arc4: '单弧4招·翻页',
+  arc5: '单弧5招·翻页',
+};
+
+const CLASSIC_WHEEL_ORDER: ClassicWheelLayout[] = ['dual_arc', 'arc4', 'arc5'];
+const CLASSIC_WHEEL_STORAGE_KEY = 'classic-wheel-layout-v1';
 
 export const VIRTUAL_W = 1280;
 export const VIRTUAL_H = 720;
@@ -33,8 +47,15 @@ export interface Rect {
   h: number;
 }
 
+export interface Circle {
+  cx: number;
+  cy: number;
+  r: number;
+}
+
 export interface HitRegion extends Rect {
   id?: string;
+  circle?: Circle;
   menuFeedback?: boolean;
   onDragStart?: (x: number, y: number) => void;
   onDragMove?: (x: number, y: number) => void;
@@ -55,6 +76,14 @@ export interface ScrollZone extends Rect {
 
 export function pointInRect(px: number, py: number, r: Rect): boolean {
   return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
+}
+
+export function pointInCircle(px: number, py: number, c: Circle): boolean {
+  return Math.hypot(px - c.cx, py - c.cy) <= c.r;
+}
+
+export function pointInHitRegion(px: number, py: number, r: HitRegion): boolean {
+  return r.circle ? pointInCircle(px, py, r.circle) : pointInRect(px, py, r);
 }
 
 export function costColor(cost: number): string {
@@ -261,6 +290,255 @@ export function drawWrappedText(
   return linesDrawn;
 }
 
+export function drawGlassPanel(
+  ctx: WxCanvasRenderingContext2D,
+  rect: Rect,
+  opts: {
+    radius?: number;
+    fill?: string;
+    border?: string;
+    topGlow?: string;
+  } = {},
+): void {
+  const radius = opts.radius ?? 14;
+  fillRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, opts.fill ?? 'rgba(20, 26, 48, 0.92)');
+  ctx.save();
+  roundRectPath(ctx, rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, Math.max(2, radius - 1));
+  ctx.clip();
+  ctx.fillStyle = opts.topGlow ?? 'rgba(255, 255, 255, 0.06)';
+  ctx.fillRect(rect.x, rect.y, rect.w, 1.5);
+  ctx.restore();
+  strokeRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, opts.border ?? 'rgba(98, 118, 178, 0.36)', 1.2);
+}
+
+function splitOrbLabel(label: string, maxCharsPerLine: number): string[] {
+  const clean = label.trim();
+  if (!clean) return [''];
+  const sep = clean.search(/[·\-／/]/);
+  if (sep > 0 && sep < clean.length - 1) {
+    let left = clean.slice(0, sep);
+    let right = clean.slice(sep + 1);
+    const cap = Math.max(4, maxCharsPerLine + 1);
+    if (left.length > cap) left = left.slice(0, cap - 1) + '…';
+    if (right.length > cap) right = right.slice(0, cap - 1) + '…';
+    return [left, right];
+  }
+  if (clean.length <= maxCharsPerLine) return [clean];
+  const mid = Math.ceil(Math.min(clean.length, maxCharsPerLine * 2) / 2);
+  const first = clean.slice(0, Math.min(maxCharsPerLine, mid));
+  let second = clean.slice(first.length);
+  if (second.length > maxCharsPerLine) second = second.slice(0, Math.max(1, maxCharsPerLine - 1)) + '…';
+  return second ? [first, second] : [first];
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  const r = parseInt(hex.slice(1, 3), 16);
+  const g = parseInt(hex.slice(3, 5), 16);
+  const b = parseInt(hex.slice(5, 7), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+export function drawCircleButton(
+  stage: Stage,
+  ctx: WxCanvasRenderingContext2D,
+  circle: Circle,
+  label: string,
+  onTap: () => void,
+  opts: {
+    accent?: string;
+    bg?: string;
+    border?: string;
+    color?: string;
+    fontSize?: number;
+    sublabel?: string;
+    sublabelColor?: string;
+    badge?: string;
+    badgeBg?: string;
+    badgeColor?: string;
+    motif?: SkillVfx[0];
+    cooldown?: number;
+    active?: boolean;
+    pulse?: boolean;
+    disabled?: boolean;
+    dimmed?: boolean;
+    skipHit?: boolean;
+    menuFeedback?: boolean;
+  } = {},
+): void {
+  const { cx, cy, r } = circle;
+  const disabled = Boolean(opts.disabled);
+  const dimmed = Boolean(opts.dimmed);
+  const quality = stage.feedback.settings.quality;
+  const accent = opts.accent || PALETTE.violet;
+  const pressed = !disabled && stage.isPressedCircle(circle);
+
+  ctx.save();
+  if (pressed && quality !== 'minimal') {
+    ctx.translate(cx, cy);
+    ctx.scale(0.92, 0.92);
+    ctx.translate(-cx, -cy);
+  }
+  if (dimmed) ctx.globalAlpha *= 0.56;
+
+  // Breathing halo for active or emphasized circular controls
+  if ((opts.pulse || opts.active) && !disabled && !dimmed && quality !== 'minimal') {
+    const wave = opts.pulse ? 0.5 + 0.5 * Math.sin(Date.now() / 360) : 0.7;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 3.5 + wave * 2, 0, Math.PI * 2);
+    ctx.strokeStyle = hexToRgba(accent, 0.24 + wave * 0.28);
+    ctx.lineWidth = opts.active ? 2.6 : 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Soft ground shadow
+  ctx.beginPath();
+  ctx.arc(cx, cy + 2.5, r, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(4, 6, 16, 0.48)';
+  ctx.fill();
+
+  // Layered radial orb body
+  const grad = ctx.createRadialGradient(cx - r * 0.28, cy - r * 0.32, r * 0.12, cx, cy, r);
+  if (disabled) {
+    grad.addColorStop(0, '#1e243b');
+    grad.addColorStop(1, '#111526');
+  } else if (opts.bg) {
+    grad.addColorStop(0, hexToRgba(accent, 0.34));
+    grad.addColorStop(0.65, opts.bg);
+    grad.addColorStop(1, '#12172b');
+  } else {
+    grad.addColorStop(0, hexToRgba(accent, opts.active ? 0.56 : 0.36));
+    grad.addColorStop(0.58, opts.active ? '#2b244e' : '#1b223d');
+    grad.addColorStop(1, '#12172b');
+  }
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Clipped interior details: specular arc + optional vector motif watermark
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, Math.max(2, r - 1), 0, Math.PI * 2);
+  ctx.clip();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy - r * 0.18, r * 0.86, Math.PI * 1.16, Math.PI * 1.84);
+  ctx.strokeStyle = disabled ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.20)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  if (opts.motif) {
+    ctx.save();
+    ctx.globalAlpha *= disabled ? 0.14 : 0.28;
+    ctx.strokeStyle = disabled ? '#6c7799' : accent;
+    ctx.lineWidth = 1.8;
+    drawMotif(ctx, opts.motif, cx, cy - (opts.sublabel ? r * 0.12 : 0), r * 0.58, 0);
+    ctx.restore();
+  }
+
+  if (opts.cooldown && opts.cooldown > 0) {
+    ctx.fillStyle = 'rgba(7, 10, 22, 0.68)';
+    ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  }
+  ctx.restore();
+
+  // Outer double-rim border
+  const borderColor = disabled
+    ? '#2b334f'
+    : opts.border || (opts.active ? PALETTE.gold : hexToRgba(accent, 0.88));
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.strokeStyle = borderColor;
+  ctx.lineWidth = disabled ? 1.2 : opts.active ? 2.4 : 1.8;
+  ctx.stroke();
+
+  if (!disabled) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(2, r - 2.5), 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+  }
+
+  // Centered label (with smart 2-line wrap + crisp dark outline for contrast)
+  const onCooldown = Boolean(opts.cooldown && opts.cooldown > 0);
+  const baseFontSize = opts.fontSize ?? (r >= 38 ? 14 : r >= 30 ? 12 : 11);
+  const maxChars = r >= 36 ? 4 : 3;
+  const lines = splitOrbLabel(label, maxChars);
+  const textColor = disabled ? '#6b7494' : opts.color || PALETTE.textMain;
+  const lineH = baseFontSize + 2;
+  const subOffset = opts.sublabel ? -Math.max(4, r * 0.16) : 0;
+  const startY = cy + subOffset - ((lines.length - 1) * lineH) / 2;
+
+  ctx.save();
+  if (onCooldown) ctx.globalAlpha *= 0.28;
+  ctx.font = `700 ${baseFontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = 'rgba(8, 11, 24, 0.88)';
+  ctx.fillStyle = textColor;
+  lines.forEach((line, i) => {
+    const ly = startY + i * lineH;
+    ctx.strokeText(line, cx, ly, r * 1.66);
+    ctx.fillText(line, cx, ly, r * 1.66);
+  });
+
+  if (opts.sublabel) {
+    const subSize = Math.max(9, baseFontSize - 2);
+    ctx.font = `600 ${subSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    ctx.fillStyle = disabled ? '#555f7d' : opts.sublabelColor || PALETTE.textSub;
+    ctx.strokeText(opts.sublabel, cx, cy + r * 0.56, r * 1.5);
+    ctx.fillText(opts.sublabel, cx, cy + r * 0.56, r * 1.5);
+  }
+  ctx.restore();
+
+  if (onCooldown) {
+    ctx.font = `700 ${Math.max(15, Math.round(r * 0.54))}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = 'rgba(6, 8, 18, 0.96)';
+    ctx.lineWidth = 3.8;
+    ctx.fillStyle = PALETTE.amber;
+    ctx.strokeText(String(opts.cooldown), cx, cy - 3);
+    ctx.fillText(String(opts.cooldown), cx, cy - 3);
+    ctx.font = '600 9px "PingFang SC", sans-serif';
+    ctx.fillStyle = '#ffd599';
+    ctx.strokeText('冷却', cx, cy + Math.max(11, r * 0.42));
+    ctx.fillText('冷却', cx, cy + Math.max(11, r * 0.42));
+  }
+
+  // Optional corner micro-badge (MP cost / bonus tag / count)
+  if (opts.badge) {
+    ctx.font = '700 10px "PingFang SC", sans-serif';
+    const bw = Math.max(20, Math.min(44, ctx.measureText(opts.badge).width + 10));
+    const bh = 16;
+    const bx = cx + r * 0.62 - bw / 2;
+    const by = cy - r * 0.70 - bh / 2;
+    fillRoundRect(ctx, bx, by, bw, bh, bh / 2, opts.badgeBg || '#141a33');
+    strokeRoundRect(ctx, bx, by, bw, bh, bh / 2, disabled ? '#343d5e' : opts.badgeColor || accent, 1);
+    drawClippedText(ctx, opts.badge, bx + bw / 2, by + bh / 2 + 0.5, bw - 6, disabled ? '#6d7694' : opts.badgeColor || PALETTE.textMain, '700 10px "PingFang SC", sans-serif', 'center', 'middle');
+  }
+
+  ctx.restore();
+
+  if (!disabled && !opts.skipHit) {
+    stage.addHitRegion({
+      x: cx - r,
+      y: cy - r,
+      w: r * 2,
+      h: r * 2,
+      circle,
+      onTap,
+      menuFeedback: opts.menuFeedback,
+    });
+  }
+}
+
 export function drawButton(
   stage: Stage,
   ctx: WxCanvasRenderingContext2D,
@@ -440,10 +718,22 @@ export class Stage {
   private clearHold(): void { if (this.holdTimer !== null) clearTimeout(this.holdTimer); this.holdTimer = null; }
   readonly feedback = new WxFeedback();
   readonly gesture = new DragGesture<HitRegion>();
+  classicWheelLayout: ClassicWheelLayout = 'dual_arc';
   private captured: HitRegion | null = null;
   private settingsOpen = false;
-  private pressedRect: Rect | null = null;
+  private pressedRect: HitRegion | null = null;
   isPressed(rect: Rect): boolean { return !!this.pressedRect && !this.dragging && pointInRect(rect.x + rect.w / 2, rect.y + rect.h / 2, this.pressedRect); }
+  isPressedCircle(circle: Circle): boolean {
+    return !!this.pressedRect && !this.dragging && pointInHitRegion(circle.cx, circle.cy, this.pressedRect);
+  }
+  setClassicWheelLayout(layout: ClassicWheelLayout): void {
+    this.classicWheelLayout = layout;
+    writeStorage(CLASSIC_WHEEL_STORAGE_KEY, layout);
+  }
+  cycleClassicWheelLayout(): void {
+    const idx = CLASSIC_WHEEL_ORDER.indexOf(this.classicWheelLayout);
+    this.setClassicWheelLayout(CLASSIC_WHEEL_ORDER[(idx + 1) % CLASSIC_WHEEL_ORDER.length]);
+  }
   cancelTouch(): void {
     this.clearHold(); this.held = false;
     this.captured?.onDragCancel?.(); this.captured = null; this.gesture.cancel();
@@ -485,6 +775,10 @@ export class Stage {
       throw new Error('无法初始化微信小游戏 Canvas 2D 上下文');
     }
     this.ctx = ctx;
+    const storedWheel = readStorage<unknown>(CLASSIC_WHEEL_STORAGE_KEY);
+    if (typeof storedWheel === 'string' && CLASSIC_WHEEL_ORDER.includes(storedWheel as ClassicWheelLayout)) {
+      this.classicWheelLayout = storedWheel as ClassicWheelLayout;
+    }
     this.resize();
     this.loadLogo();
     this.bindTouch();
@@ -632,25 +926,28 @@ export class Stage {
     this.clearHits();
     fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6,8,16,.82)');
     this.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => { this.settingsOpen = false; } });
-    fillRoundRect(ctx, 380, 100, 520, 520, 18, PALETTE.bgPanel);
-    this.addHitRegion({ x: 380, y: 100, w: 520, h: 520, onTap: () => {} });
-    drawClippedText(ctx, '动效与反馈', 410, 138, 420, PALETTE.gold, '700 22px sans-serif');
+    drawGlassPanel(ctx, { x: 374, y: 74, w: 532, h: 572 }, { radius: 18, fill: 'rgba(20, 25, 46, 0.98)', border: PALETTE.borderBright });
+    this.addHitRegion({ x: 374, y: 74, w: 532, h: 572, onTap: () => {} });
+    drawClippedText(ctx, '动效、反馈与操作设置', 406, 114, 460, PALETTE.gold, '700 22px "PingFang SC", sans-serif');
     const settings = this.feedback.settings;
     const rows: [string, string, () => void][] = [
       ['动效品质', { standard: '标准', smooth: '流畅', minimal: '极简' }[settings.quality], () => {
         settings.quality = settings.quality === 'standard' ? 'smooth' : settings.quality === 'smooth' ? 'minimal' : 'standard';
+        this.feedback.save();
       }],
-      ['音效', settings.sound ? '开启' : '关闭', () => { settings.sound = !settings.sound; }],
-      ['音量', `${Math.round(settings.volume * 100)}%`, () => { settings.volume = settings.volume >= 1 ? 0 : Math.min(1, Math.round((settings.volume + 0.15) * 100) / 100); }],
-      ['关键时刻轻震', settings.vibration ? '开启' : '关闭', () => { settings.vibration = !settings.vibration; }],
-      ['棋盘轻震', settings.shake ? '开启' : '关闭', () => { settings.shake = !settings.shake; }],
-      ['高光闪光', settings.flash ? '开启' : '关闭', () => { settings.flash = !settings.flash; }],
+      ['音效', settings.sound ? '开启' : '关闭', () => { settings.sound = !settings.sound; this.feedback.save(); }],
+      ['音量', `${Math.round(settings.volume * 100)}%`, () => { settings.volume = settings.volume >= 1 ? 0 : Math.min(1, Math.round((settings.volume + 0.15) * 100) / 100); this.feedback.save(); }],
+      ['关键时刻轻震', settings.vibration ? '开启' : '关闭', () => { settings.vibration = !settings.vibration; this.feedback.save(); }],
+      ['棋盘轻震', settings.shake ? '开启' : '关闭', () => { settings.shake = !settings.shake; this.feedback.save(); }],
+      ['高光闪光', settings.flash ? '开启' : '关闭', () => { settings.flash = !settings.flash; this.feedback.save(); }],
+      ['经典招式盘', CLASSIC_WHEEL_LABELS[this.classicWheelLayout], () => { this.cycleClassicWheelLayout(); }],
     ];
     rows.forEach(([label, value, change], i) => {
-      drawClippedText(ctx, label, 410, 194 + i * 54, 270, PALETTE.textMain, '16px sans-serif');
-      drawButton(this, ctx, { x: 700, y: 174 + i * 54, w: 160, h: 38 }, value, () => { change(); this.feedback.save(); }, { fontSize: 15 });
+      const ry = 166 + i * 54;
+      drawClippedText(ctx, label, 406, ry, 250, PALETTE.textMain, '16px "PingFang SC", sans-serif');
+      drawButton(this, ctx, { x: 686, y: ry - 19, w: 184, h: 38 }, value, change, { fontSize: 15 });
     });
-    drawButton(this, ctx, { x: 410, y: 548, w: 450, h: 42 }, '完成', () => { this.settingsOpen = false; });
+    drawButton(this, ctx, { x: 406, y: 578, w: 464, h: 44 }, '完成', () => { this.settingsOpen = false; }, { bg: PALETTE.violetDark, border: PALETTE.gold });
   }
 
   private bindTouch(): void {
@@ -663,7 +960,7 @@ export class Stage {
       this.dragging = false; this.activeScroll = null;
       this.captured = null;
       for (let i = this.hitRegions.length - 1; i >= 0; i--) {
-        if (pointInRect(pt.x, pt.y, this.hitRegions[i])) { this.captured = this.hitRegions[i]; break; }
+        if (pointInHitRegion(pt.x, pt.y, this.hitRegions[i])) { this.captured = this.hitRegions[i]; break; }
       }
       this.pressedRect = this.captured;
       this.clearHold(); this.held = false;
@@ -707,7 +1004,7 @@ export class Stage {
       this.dragging = false; this.activeScroll = null; this.pressedRect = null;
       if (cancelled) captured?.onDragCancel?.();
       else if (dragged) captured?.onDrop?.(pt.x, pt.y);
-      else if (captured && pointInRect(pt.x, pt.y, captured)) {
+      else if (captured && pointInHitRegion(pt.x, pt.y, captured)) {
         this.feedback.play('click', false, captured.menuFeedback); captured.onTap(pt.x, pt.y);
       }
     };

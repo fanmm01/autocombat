@@ -409,35 +409,41 @@ class Tournaments:
                 err.close()
 
     def run_regular(self, tid):
-        from concurrent.futures import ThreadPoolExecutor
+        from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
         t = self.store.get('tournament', tid)
         count = max(1, min(t['settings'].get('PRELIM_WORKERS', 8), self.queue.workers))
-        # One persistent isolated subprocess per slot; only a bounded wave is dispatched.
+        # Each slot owns one persistent subprocess. Refill idle slots while
+        # committing results in schedule order, with bounded look-ahead.
         folder = self.management.runtime/'jobs'/tid
         for name in ('ui_task_worker.py', 'combat_settings.py', 'combat_defaults.py', 'tournament_playoffs.py'):
             _copy_worker_adapter(name, folder)
         with ThreadPoolExecutor(max_workers=count) as pool:
+            slots = list(range(count))
+            pending, results = {}, {}
+            next_index = t['completed']
             while True:
                 with self.lock:
-                    t = self.store.get('tournament', tid)
-                    if t['status'] != 'running' or t['phase'] != 'regular':
-                        return
-                    matches = t['schedule'][t['completed']:t['completed'] + count]
-                    futures = [pool.submit(self.simulate, tid, t, match, False, f'{tid}:{slot}')
-                               for slot, match in enumerate(matches)]
-                failure = None
-                for match, future in zip(matches, futures):
-                    try:
-                        result = future.result()
-                    except Exception as exc:
-                        failure = exc
-                        break
-                    with self.lock:
-                        current = self.store.get('tournament', tid)
-                        self.commit(current, match, None, result, False)
+                    current = self.store.get('tournament', tid)
+                    while (current['status'] == 'running' and current['phase'] == 'regular' and slots
+                           and next_index < len(current['schedule']) and next_index - current['completed'] < count * 2):
+                        slot = slots.pop()
+                        match = current['schedule'][next_index]
+                        future = pool.submit(self.simulate, tid, current, match, False, f'{tid}:{slot}')
+                        pending[future] = (next_index, slot)
+                        next_index += 1
+                if not pending:
+                    return
+                completed, _ = wait(pending, return_when=FIRST_COMPLETED)
+                for future in completed:
+                    index, slot = pending.pop(future)
+                    results[index] = future.result()
+                    slots.append(slot)
+                with self.lock:
+                    current = self.store.get('tournament', tid)
+                    while current['completed'] in results:
+                        index = current['completed']
+                        self.commit(current, current['schedule'][index], None, results.pop(index), False)
                         self.save(current)
-                if failure:
-                    raise failure
 
     def simulate(self, tid, t, match, verbose=False, worker_id=None):
         worker_id = worker_id or tid

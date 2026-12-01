@@ -218,3 +218,70 @@ test('classic scene forwards every long-poll event, and repairs a missing HTTP p
   await repair; assert.equal(scene.playback.received, 4); assert.equal(scene.playback.pending, 2);
   assert.deepEqual(scene.logs, ['event 1', 'event 2', 'event 3', 'event 4']); scene.onLeave();
 });
+
+test('circular hit regions reject bounding-box corners and classic wheel layout defaults to dual_arc with persistence', () => {
+  const store = new Map();
+  const handlers = {};
+  const ctx = new Proxy({ save() {}, restore() {}, measureText: s => ({ width: String(s).length * 7 }),
+    fillText() {}, strokeText() {}, createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }) },
+    { get: (t, k) => k in t ? t[k] : () => {}, set: (t, k, v) => (t[k] = v, true) });
+  global.wx = { createCanvas: () => ({ width: 1280, height: 720, getContext: () => ctx }), createImage: () => ({}),
+    getWindowInfo: () => ({ windowWidth: 1280, windowHeight: 720, pixelRatio: 1 }),
+    getStorageSync: k => store.get(k) ?? '', setStorageSync: (k, v) => store.set(k, v),
+    onTouchStart: fn => handlers.start = fn, onTouchMove: fn => handlers.move = fn, onTouchEnd: fn => handlers.end = fn, onTouchCancel() {}, showModal() {} };
+  const { Stage, pointInHitRegion } = bundle('minigame/src/rendering/ui.ts');
+  const stage = new Stage();
+  assert.equal(stage.classicWheelLayout, 'dual_arc');
+  stage.cycleClassicWheelLayout(); assert.equal(stage.classicWheelLayout, 'arc4');
+  stage.cycleClassicWheelLayout(); assert.equal(stage.classicWheelLayout, 'arc5');
+  const restored = new Stage();
+  assert.equal(restored.classicWheelLayout, 'arc5');
+  restored.cycleClassicWheelLayout(); assert.equal(restored.classicWheelLayout, 'dual_arc');
+
+  const circleRegion = { x: 100, y: 100, w: 80, h: 80, circle: { cx: 140, cy: 140, r: 40 }, onTap() {} };
+  assert.equal(pointInHitRegion(140, 140, circleRegion), true);
+  assert.equal(pointInHitRegion(102, 102, circleRegion), false);
+
+  let tapped = 0;
+  restored.beginFrame();
+  restored.addHitRegion({ ...circleRegion, onTap: () => tapped++ });
+  const touch = (id, x, y) => ({ changedTouches: [{ identifier: id, clientX: x, clientY: y }], touches: [{ identifier: id, clientX: x, clientY: y }] });
+  handlers.start(touch(1, 102, 102)); handlers.end(touch(1, 102, 102));
+  assert.equal(tapped, 0);
+  handlers.start(touch(2, 140, 140)); handlers.end(touch(2, 140, 140));
+  assert.equal(tapped, 1);
+  restored.endFrame();
+});
+
+test('classic circular skill wheel renders all 10 skills without paging in dual_arc and pages cleanly in arc4/arc5', () => {
+  const { stage, drawn, depth } = stageSetup();
+  const { ClassicScene } = bundle('minigame/src/scenes/ClassicScene.ts');
+  const scene = new ClassicScene(stage, () => {}); scene.active = true; scene.view = 'room'; scene.loadChoices = async () => {};
+  const r = room(1);
+  r.snapshot.turn.controller = 'p';
+  r.snapshot.units[0].controller = 'p';
+  r.snapshot.turn.skills = [
+    { index: 0, name: '基本攻击', command: '.s0', timing: '2', mp_cost: 0, effects: [], available: true, cooldown: 0, once: false },
+    ...Array.from({ length: 10 }, (_, i) => ({
+      index: i + 1, name: `技${i + 1}`, command: `.s${i + 1}`, timing: i < 5 ? '2' : '3', mp_cost: 2,
+      effects: [], available: true, cooldown: 0, once: false,
+    })),
+  ];
+  scene.roomState(r, [], true);
+
+  for (const [mode, expectPaging] of [['dual_arc', false], ['arc4', true], ['arc5', true]]) {
+    drawn.length = 0;
+    stage.setClassicWheelLayout(mode);
+    stage.beginFrame(); scene.render(); stage.endFrame();
+    assert.equal(depth(), 0);
+    assert.ok(drawn.includes('普攻'));
+    assert.ok(drawn.includes('移动'));
+    assert.ok(drawn.includes('结束'));
+    assert.equal(drawn.includes('换页'), expectPaging);
+    if (mode === 'dual_arc') {
+      assert.ok(drawn.includes('技1'));
+      assert.ok(drawn.includes('技10'));
+    }
+  }
+  scene.onLeave();
+});

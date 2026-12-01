@@ -1,5 +1,6 @@
 import { CombatPlayback, clamp01, easeOut } from '@shared/autochess/playback/CombatPlayback';
 import { CombatMotion } from '../rendering/combatMotion';
+import { DEFAULT_COMBAT_SPEED } from '@shared/shared/playbackSettings';
 import { unitPoses, type Point } from '@shared/autochess/playback/visuals';
 import type { AutoChessUiEvent, AutoChessUiSource } from '@shared/autochess/types';
 import type { Sound } from '@shared/autochess/playback/feedback';
@@ -83,7 +84,7 @@ export class MatchScene {
   private prepTimer: number | null = null;
   private roundResultTimer: number | null = null;
   private roundResultFallbackDeadline = 0;
-  private combatSpeed: 1 | 2 | 4 = 1;
+  private combatSpeed: 1 | 2 | 4 = DEFAULT_COMBAT_SPEED;
   private viewSession = 0;
   private pendingSpectate = false;
   private busy = false;
@@ -125,7 +126,7 @@ export class MatchScene {
     this.pendingSpectate = false;
     this.viewSession += 1;
     this.busy = false;
-    this.combatSpeed = match.ruleset === 'half_hs' ? 2 : 1;
+    this.combatSpeed = DEFAULT_COMBAT_SPEED;
     this.roomVersion = -1;
     this.selectedUnitId = null;
     this.hideRoundResult = false;

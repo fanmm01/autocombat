@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DEFAULT_COMBAT_SPEED, PLAYBACK_SPEEDS, TOURNAMENT_SIMULATION_MODES } from '../shared/playbackSettings';
 
 import { Redo2, Undo2 } from 'lucide-react';
 
@@ -83,7 +84,8 @@ export function TournamentPanel({ catalog, onError, onWatch, onSettings }: Feedb
   const team = (idx: number | null | undefined) => idx == null ? '待定' : t?.teams[idx].map((s: string) => catalog.find(c => c.serial === s)?.name || s).join(' + ');
   async function advance(op: string) { if (!t) return; setBusy(true); try { await api(`/tournaments/${t.id}/advance`, { op, series: selected || t.series.find((s: Effect) => s.winner == null && s.team_a != null && s.team_b != null)?.id, revision: t.revision, request_id: rid() }); await load(); } catch (e) { onError((e as Error).message); } finally { setBusy(false); } }
   async function setSpeed(speed: number) { if (!t) return; try { const updated = await api<Effect>(`/tournaments/${t.id}/advance`, { op: 'speed', speed, request_id: rid() }); setTournaments(old => old.map(item => item.id === updated.id ? updated : item)); } catch (e) { onError((e as Error).message); } }
-  const buttons = [['round', '模拟本轮'], ['series', '模拟本系列赛'], ['game', '模拟本场'], ['turn_game', '逐回合模拟本场'], ['turn_playoffs', '逐回合模拟季后赛'], ['playoffs', '模拟季后赛']];
+  const [direct, turn] = TOURNAMENT_SIMULATION_MODES;
+  const buttons = [['round', '模拟本轮'], ['series', '模拟本系列赛'], [direct.game, '模拟本场'], [turn.game, '逐回合模拟本场'], [turn.playoffs, '逐回合模拟季后赛'], [direct.playoffs, '模拟季后赛']];
   return <div className="page tournament-page"><h1>锦标赛</h1><p className="muted">三种赛制独立推进 · 常规赛结束自动暂停 · 服务重启保留已完成赛果</p><div className="expansion-toolbar panel">
     <label>赛制<select value={format} onChange={e => { setFormat(e.target.value); setId(''); setSelected(''); }}>{['1v1', '2v2', '3v3'].map(f => <option key={f}>{f}</option>)}</select></label>
     <label>历史赛事<select value={t?.id || ''} onChange={e => { setId(e.target.value); setSelected(''); }}><option value="">选择赛事</option>{tournaments.filter(t => t.format === format).map(t => <option key={t.id} value={t.id}>{t.id} · {t.phase}</option>)}</select></label>
@@ -92,7 +94,7 @@ export function TournamentPanel({ catalog, onError, onWatch, onSettings }: Feedb
   </div>
     <section className="panel playoff-create"><h2>新赛季季后赛赛制</h2><div className="playoff-create-main"><label>季后赛赛制<select aria-label="季后赛赛制" value={playoffFormat} onChange={e => setPlayoffFormat(e.target.value)}>{Object.entries(playoffLabels).map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label><button type="button" className="button" onClick={onSettings}>前往设置</button></div></section>
     {t && <><p role="status">{t.phase === 'regular' ? '常规赛' : t.phase === 'playoffs' ? '季后赛' : '赛事完成'} · {t.status === 'queued' ? '排队中' : t.status}{t.current?.series && ' · 当前系列赛 ' + t.current.series} · 常规赛 {t.completed}/{t.schedule.length}{t.message && ' · ' + t.message}</p>
-      <div className="expansion-toolbar"><label>逐回合速度<select aria-label="逐回合速度" value={t.speed ?? 1} onChange={e => setSpeed(Number(e.target.value))}><option value={1}>1× 速度</option><option value={2}>2× 速度</option><option value={4}>4× 速度</option></select></label><button className="button stop-button" disabled={busy || t.status === 'paused'} onClick={() => advance('pause')}>暂停推进</button>
+      <div className="expansion-toolbar"><label>逐回合速度<select aria-label="逐回合速度" value={t.speed ?? DEFAULT_COMBAT_SPEED} onChange={e => setSpeed(Number(e.target.value))}>{PLAYBACK_SPEEDS.map(speed => <option key={speed} value={speed}>{speed}× 速度</option>)}</select></label><button className="button stop-button" disabled={busy || t.status === 'paused'} onClick={() => advance('pause')}>暂停推进</button>
         {t.status === 'paused' && t.current && <button className="button primary" disabled={busy} onClick={() => advance('resume')}>继续当前模拟</button>}
         {t.phase === 'regular' ? <button className="button primary" disabled={busy || t.status !== 'paused'} onClick={() => advance('regular')}>模拟常规赛</button> : <>{buttons.map(([op, text]) => <button key={op} className="button" disabled={busy || t.status !== 'paused' || t.phase === 'done' || !!t.current} onClick={() => advance(op)}>{text}</button>)}
           <button className="button primary" disabled={busy || t.phase === 'done' || !['paused', 'watching'].includes(t.status)} onClick={async () => { setBusy(true); try { const result = await api<{ room: Room }>(`/tournaments/${t.id}/watch`, { series: selected || t.series.find((s: Effect) => s.winner == null && s.team_a != null && s.team_b != null)?.id, revision: t.revision }); onWatch(result.room); } catch (e) { onError((e as Error).message); } finally { setBusy(false); } }}>进场观战</button></>}

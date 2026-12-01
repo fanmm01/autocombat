@@ -5,10 +5,13 @@ import { ClassicVfx, classicPoses } from '../rendering/classicVfx';
 import { MotionQuality, type Quality } from '../rendering/combatMotion';
 import { ringHit, ringPage, ringPoints, type RingOption } from '../components/classicGesture';
 import { classicSaveKey, recentClassicSaves, type ClassicSave } from '../components/classicSaves';
+import { DEFAULT_COMBAT_SPEED, PLAYBACK_SPEEDS, TOURNAMENT_SIMULATION_MODES, type PlaybackSpeed,
+  type TournamentSimulationMode } from '@shared/shared/playbackSettings';
+import { signatureFor, type SkillVfx } from '@shared/classic/skillVfx';
 import { readStorage, writeStorage } from '../platform/wechat/storage';
 import { LongPoller } from '../net/poller';
-import { PALETTE as P, Stage, confirmAction, drawButton, drawClippedText, drawEmblemBadge,
-  drawProgressBar, fillRoundRect, strokeRoundRect, promptInput, type Rect } from '../rendering/ui';
+import { PALETTE as P, Stage, confirmAction, drawButton, drawCircleButton, drawClippedText, drawEmblemBadge,
+  drawGlassPanel, drawPill, drawProgressBar, fillRoundRect, strokeRoundRect, promptInput, type Circle, type Rect } from '../rendering/ui';
 import { ApiError } from '../platform/wechat/transport';
 
 type Side = 'Y' | 'X' | 'spectator';
@@ -53,6 +56,7 @@ export class ClassicScene {
   private readonly logRows = new Map<number, BattleEvent>();
   private optionActions: { label: string; action: Action }[] = [];
   private scroll = 0;
+  private initiativeScroll = 0;
   private rosterOffset = 0;
   private navigation = 0;
   private skillPage = 0;
@@ -64,6 +68,7 @@ export class ClassicScene {
   private preview: Effect[] = [];
   private seeds: number | undefined;
   private tournamentTab = '排名';
+  private tournamentSimulationMode: TournamentSimulationMode = 'direct';
   private series = '';
   private bracketOffset = 0;
   private advanceAfterFollow = false;
@@ -235,6 +240,7 @@ export class ClassicScene {
       u.team === this.side && !u.summon && (!room.classic.selected_serials || room.classic.selected_serials.includes(u.serial))).map(u => u.uid);
     this.inspected = this.selected[0] ?? '';
     this.skillPage = 0;
+    this.initiativeScroll = 0;
     this.roomState(room, [], true);
     const tournamentId = room.classic.tournament_id;
     const id = tournamentId ?? room.classic.id;
@@ -345,6 +351,7 @@ export class ClassicScene {
   }
 
   private applyTournament(t: Effect): void {
+    this.tournamentSimulationMode = t.operation?.startsWith('turn_') ? 'turn' : 'direct';
     this.tournament = t;
     this.view = 'tournament';
     this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.stage.feedback.setCombat(false);
@@ -418,8 +425,20 @@ export class ClassicScene {
 
   private async advance(op: string): Promise<void> {
     if (!this.tournament) return;
-    this.tournament = await this.post<Effect>(`${this.tourPath}/advance`, { op, revision: this.tournament.revision,
+    const id = this.tournament.id, navigation = this.navigation;
+    const updated = await this.post<Effect>(`${this.tourPath}/advance`, { op, revision: this.tournament.revision,
       series: this.series || undefined, request_id: classicRequestId() });
+    if (!this.active || !this.foreground || navigation !== this.navigation || this.tournament?.id !== id) return;
+    if (updated.revision >= this.tournament.revision) this.tournament = updated;
+    this.poller.start();
+  }
+
+  private async setTournamentSpeed(speed: PlaybackSpeed): Promise<void> {
+    if (!this.tournament) return;
+    const id = this.tournament.id, navigation = this.navigation;
+    const updated = await this.post<Effect>(`${this.tourPath}/advance`, { op: 'speed', speed, request_id: classicRequestId() });
+    if (!this.active || !this.foreground || navigation !== this.navigation || this.tournament?.id !== id) return;
+    if (updated.revision >= this.tournament.revision) this.tournament = updated;
     this.poller.start();
   }
 
@@ -500,17 +519,21 @@ export class ClassicScene {
     const ctx = this.stage.ctx;
     const left = Math.max(22, this.stage.safeLeft), right = 1280 - Math.max(22, this.stage.safeRight);
     ctx.fillStyle = P.bgDeep; ctx.fillRect(0, 0, 1280, 720);
-    this.button({ x: left, y: 12, w: 105, h: 42 }, this.view === 'setup' ? '← 大厅' : '← 返回', () => {
-      if (this.view === 'setup') this.back();
-      else if (this.tournament && this.view === 'room') void this.run(() => this.openTournament(this.tournament!.id));
-      else this.returnToSetup();
-    });
-    this.label(this.view === 'room' ? `经典战斗 · 第 ${this.playback.snapshot?.state.round ?? this.room?.snapshot.state.round ?? 0} 回合` : '经典战斗', left + 122, 35, 290, P.textMain, 22);
-    if (this.view === 'room' && this.room?.classic.tournament_id) {
-      const match = this.tournament?.series.find((s: Effect) => s.id === this.tournament?.current?.series);
-      if (match) this.label(`${match.stage}  ${match.score.join(' : ')}  BO${match.best_of}`, left + 382, 35, 266, P.gold, 16);
+    if (this.view === 'room') {
+      const glow = ctx.createRadialGradient(640, 380, 40, 640, 380, 560);
+      glow.addColorStop(0, 'rgba(42, 54, 96, 0.36)');
+      glow.addColorStop(0.65, 'rgba(20, 26, 52, 0.16)');
+      glow.addColorStop(1, 'rgba(14, 17, 32, 0)');
+      ctx.fillStyle = glow; ctx.fillRect(0, 0, 1280, 720);
+      this.renderBattleTopHud(left, right);
+    } else {
+      this.button({ x: left, y: 12, w: 105, h: 42 }, this.view === 'setup' ? '← 大厅' : '← 返回', () => {
+        if (this.view === 'setup') this.back();
+        else this.returnToSetup();
+      });
+      this.label('经典战斗', left + 122, 35, 290, P.textMain, 22);
+      this.label(`${this.profile?.coins ?? '…'} 金币`, Math.min(right - 180, this.stage.topbarRightEdge - 128), 35, 125, P.gold);
     }
-    this.label(`${this.profile?.coins ?? '…'} 金币`, Math.min(right - 180, this.stage.topbarRightEdge - 128), 35, 125, P.gold);
     if (this.view === 'setup') this.renderSetup(left, right);
     if (this.view === 'tournament') this.renderTournament(left, right);
     if (this.view === 'room') this.renderRoom(left, right);
@@ -519,11 +542,22 @@ export class ClassicScene {
       this.stage.menuFeedback = ['wiki', 'settings', 'log', 'saves'].includes(this.overlay);
       this.renderOverlay(left, right); this.stage.menuFeedback = false;
     }
-    if (this.playback.caughtUpUntil > now) this.label('已同步最新战况', 520, 516, 300, P.textSub, 12);
+    if (this.playback.caughtUpUntil > now) {
+      drawPill(ctx, 560, 668, 160, 26, 'rgba(18, 24, 46, 0.90)', P.borderBright, '已同步最新战况', P.textSub, 12);
+    }
     if (this.view === 'room' && this.openingAt && now - this.openingAt < 650 && this.quality !== 'minimal') {
-      ctx.save(); ctx.globalAlpha = Math.sin((now - this.openingAt) / 650 * Math.PI);
-      fillRoundRect(ctx, 430, 260, 420, 70, 12, P.violetDark);
-      drawClippedText(ctx, '经典对决 · 开战', 640, 304, 380, P.gold, '700 25px sans-serif', 'center'); ctx.restore();
+      const alpha = Math.sin((now - this.openingAt) / 650 * Math.PI);
+      ctx.save(); ctx.globalAlpha = alpha;
+      const band = ctx.createLinearGradient(260, 294, 1020, 294);
+      band.addColorStop(0, 'rgba(38, 28, 72, 0)');
+      band.addColorStop(0.22, 'rgba(38, 28, 72, 0.92)');
+      band.addColorStop(0.78, 'rgba(38, 28, 72, 0.92)');
+      band.addColorStop(1, 'rgba(38, 28, 72, 0)');
+      ctx.fillStyle = band; ctx.fillRect(260, 258, 760, 72);
+      ctx.fillStyle = 'rgba(244, 200, 106, 0.72)';
+      ctx.fillRect(360, 258, 560, 1.5); ctx.fillRect(360, 328.5, 560, 1.5);
+      drawClippedText(ctx, '经典对决 · 开战', 640, 295, 420, P.gold, '700 26px "PingFang SC", sans-serif', 'center', 'middle');
+      ctx.restore();
     }
   }
 
@@ -618,6 +652,14 @@ export class ClassicScene {
     ['排名', '赛图', '轮次', '赛果'].forEach((name, i) => this.button({ x: left + 20 + 111 * i, y: 181, w: 102, h: 41 }, name, () => {
       this.tournamentTab = name; this.scroll = 0; this.bracketOffset = 0;
     }, this.tournamentTab === name));
+    const running = ['running', 'queued'].includes(t.status), pending = t.classic.pending_result;
+    const mode = TOURNAMENT_SIMULATION_MODES.find(option => option.value === (t.phase === 'regular' ? 'direct' : this.tournamentSimulationMode))!;
+    this.label('逐回合速度', right - 490, 205, 86, P.textSub, 12);
+    PLAYBACK_SPEEDS.forEach((speed, i) => this.button({ x: right - 401 + i * 52, y: 183, w: 46, h: 37 }, `${speed}×`,
+      () => void this.run(() => this.setTournamentSpeed(speed)), (t.speed ?? DEFAULT_COMBAT_SPEED) === speed, this.busy || !!pending || t.classic.claimed));
+    this.button({ x: right - 232, y: 183, w: 210, h: 37 }, mode.label, () => {
+      this.tournamentSimulationMode = this.tournamentSimulationMode === 'direct' ? 'turn' : 'direct';
+    }, false, this.busy || running || !!t.current || !!pending || t.classic.claimed || t.phase !== 'playoffs');
     const list = { x: left + 20, y: 232, w: box.w - 40, h: 371 };
     if (this.tournamentTab === '排名') {
       this.label('排名', list.x + 8, list.y + 20, 60, P.textSub, 14);
@@ -650,16 +692,17 @@ export class ClassicScene {
         }));
       });
     }
-    const running = ['running', 'queued'].includes(t.status), pending = t.classic.pending_result;
     const controls: [string, () => Promise<void>, boolean?][] = [];
     if (pending) controls.push(['接受并转沙盒', () => this.participation('accept_result')], ['丢弃赛果重打', () => this.participation('discard_result')]);
     else if (!t.classic.claimed) {
       if (running) controls.push(['暂停模拟', () => this.advance('pause')]);
+      else if (t.status === 'paused' && t.current && !t.current.room) controls.push(['继续当前模拟', () => this.advance('resume')]);
       else if (t.phase === 'regular') controls.push(['模拟常规赛', () => this.advance('regular')]);
       else if (t.phase === 'playoffs') {
         if (t.current?.room || t.classic.placement == null) controls.push([t.current?.room ? '回到战场' : '我的下一场', () => this.next()]);
-        if (this.series) controls.push(['进入选中场次', () => this.next(this.series)], ['模拟选中场次', () => this.advance('game')]);
-        if (t.classic.sandbox) controls.push(['模拟余下赛事', () => this.advance('playoffs')]);
+        if (this.series) controls.push(['进入选中场次', () => this.next(this.series)],
+          [mode.value === 'turn' ? '逐回合模拟选中场次' : '模拟选中场次', () => this.advance(mode.game)]);
+        if (t.classic.sandbox) controls.push([mode.value === 'turn' ? '逐回合模拟余下赛事' : '模拟余下赛事', () => this.advance(mode.playoffs)]);
       }
       if (t.classic.placement != null && !t.classic.sandbox) controls.push(['领奖并结束参赛', () => this.participation('claim')]);
       if (!t.classic.sandbox) controls.push(['转为沙盒', () => this.participation('sandbox')]);
@@ -726,76 +769,370 @@ export class ClassicScene {
 
   private source(source: number | string): string { return typeof source === 'number' ? `${source + 1} 号种子` : String(source).replace(/^W:/, '胜 ').replace(/^L:/, '负 ').replace(/^Q:/, '晋级 '); }
 
+  private liftColor(hex: string): string {
+    if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+    return '#' + [1, 3, 5].map(i =>
+      Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.65 + 255 * 0.35).toString(16).padStart(2, '0')).join('');
+  }
+
+  private renderBattleTopHud(left: number, right: number): void {
+    const ctx = this.stage.ctx;
+    const room = this.room;
+    const snapshot = this.playback.snapshot ?? room?.snapshot;
+    fillRoundRect(ctx, 0, 0, 1280, 54, 0, 'rgba(15, 20, 38, 0.94)');
+    ctx.fillStyle = 'rgba(98, 118, 178, 0.34)';
+    ctx.fillRect(0, 53, 1280, 1);
+
+    drawButton(this.stage, ctx, { x: left, y: 10, w: 84, h: 34 }, '← 返回', () => {
+      if (this.tournament) void this.run(() => this.openTournament(this.tournament!.id));
+      else this.returnToSetup();
+    }, { fontSize: 13, radius: 17, bg: 'rgba(30, 38, 66, 0.95)', border: P.borderBright });
+
+    let lx = left + 92;
+    const roundNum = snapshot?.state.round ?? 0;
+    drawPill(ctx, lx, 13, 144, 28, 'rgba(156, 134, 236, 0.16)', P.violet, `经典对决 · 第 ${roundNum} 回合`, P.textMain, 12);
+    lx += 152;
+
+    if (room?.classic.tournament_id) {
+      const match = this.tournament?.series.find((s: Effect) => s.id === this.tournament?.current?.series);
+      if (match) {
+        const label = `${match.stage} ${match.score.join(':')} BO${match.best_of}`;
+        drawPill(ctx, lx, 13, 146, 28, 'rgba(244, 200, 106, 0.12)', P.goldSoft, label, P.gold, 11);
+        lx += 154;
+      }
+    }
+
+    const phasePill = this.ended && !this.playback.blocked
+      ? { text: '战斗结束', bg: 'rgba(244, 200, 106, 0.16)', border: P.gold, color: P.gold }
+      : !room?.classic.started
+        ? { text: '开战准备', bg: 'rgba(92, 225, 208, 0.14)', border: P.cyan, color: P.cyan }
+        : this.playback.blocked
+          ? { text: '战斗演出中', bg: 'rgba(92, 225, 208, 0.14)', border: P.cyan, color: P.cyan }
+          : room.snapshot.reaction
+            ? { text: '反应结算中', bg: 'rgba(241, 108, 141, 0.16)', border: P.rose, color: P.rose }
+            : this.humanTurn
+              ? { text: '你的回合', bg: 'rgba(244, 200, 106, 0.20)', border: P.gold, color: P.gold }
+              : { text: 'AI 行动中', bg: 'rgba(115, 126, 166, 0.16)', border: P.borderBright, color: P.textSub };
+    drawPill(ctx, lx, 13, 94, 28, phasePill.bg, phasePill.border, phasePill.text, phasePill.color, 12);
+    lx += 102;
+
+    let rx = Math.min(right, this.stage.topbarRightEdge);
+    if (room) {
+      const units = snapshot?.units ?? [];
+      rx -= 58;
+      drawButton(this.stage, ctx, { x: rx, y: 11, w: 58, h: 32 }, '操控', () => {
+        this.side = room.classic.side;
+        this.selected = units.filter(u => u.controller === room.me).map(u => u.uid);
+        this.show('control');
+      }, { fontSize: 12, radius: 16, disabled: this.ended || !room.classic.started, menuFeedback: true });
+
+      rx -= 64;
+      drawButton(this.stage, ctx, { x: rx, y: 11, w: 58, h: 32 }, '日志', () => this.show('log'), { fontSize: 12, radius: 16, menuFeedback: true });
+
+      rx -= 58;
+      drawButton(this.stage, ctx, { x: rx, y: 11, w: 52, h: 32 }, `${room.speed}×`, () => {
+        void this.run(() => this.control('speed', { speed: room.speed === 4 ? 1 : room.speed * 2 }));
+      }, { fontSize: 12, radius: 16, border: P.cyan, color: P.cyan, disabled: this.busy });
+
+      rx -= 68;
+      drawButton(this.stage, ctx, { x: rx, y: 11, w: 62, h: 32 }, room.running ? '暂停' : '继续', () => {
+        void this.run(() => this.control(room.running ? 'pause' : 'play'));
+      }, { fontSize: 12, radius: 16, bg: room.running ? P.bgCard : '#223836', border: room.running ? P.goldSoft : P.emerald, color: room.running ? P.gold : P.emerald, disabled: this.busy });
+    }
+
+    if (rx - lx >= 96) {
+      drawPill(ctx, rx - 94, 13, 86, 28, 'rgba(244, 200, 106, 0.10)', 'rgba(244, 200, 106, 0.40)', `${this.profile?.coins ?? '…'} 金币`, P.gold, 12);
+    }
+  }
+
   private renderRoom(left: number, right: number): void {
     const room = this.room;
     if (!room) return;
     const snapshot = this.playback.snapshot ?? room.snapshot;
     const units = snapshot.units, actor = units.find(u => u.uid === snapshot.turn?.uid);
     const selected = units.find(u => u.uid === this.inspected) ?? actor;
-    const info = { x: left, y: 66, w: 198, h: 460 }, arena = { x: left + 208, y: 66, w: right - left - 427, h: 460 };
-    const orders = { x: right - 209, y: 66, w: 209, h: 460 }, dock = { x: left, y: 536, w: right - left, h: 164 };
-    [info, arena, orders, dock].forEach(r => this.panel(r));
-    this.label(actor ? `行动 · ${actor.name}` : '行动顺序', info.x + 12, 99, info.w - 24, P.gold);
-    if (selected) {
-      const c = this.character(selected.serial);
-      drawEmblemBadge(this.stage.ctx, info.x + 60, 161, 31, c?.emblem ?? 'star', c?.color ?? P.violet, selected.team === 'Y' ? P.cyan : P.rose);
-      this.label(selected.name, info.x + 12, 217, info.w - 24, P.textMain, 20);
-      this.label(`HP ${selected.hp}/${selected.hp_max}`, info.x + 12, 245, info.w - 24);
-      this.label(`MP ${selected.mp} · SAN ${selected.san}`, info.x + 12, 272, info.w - 24);
-      this.label(`主 ${selected.actions?.['主动'] ?? 0} · 附 ${selected.actions?.['附加'] ?? 0}`, info.x + 12, 299, info.w - 24);
-      this.label((selected.statuses ?? []).map((s: Effect) => s.auxType ?? s.name).filter(Boolean).join('、') || '无异常状态', info.x + 12, 325, info.w - 24, P.textSub, 13);
-      this.button({ x: info.x + 12, y: 351, w: info.w - 24, h: 42 }, '角色百科', () => this.wikiFor(selected.serial), false, !c);
+
+    const info: Rect = { x: left, y: 62, w: 220, h: 424 };
+    const orders: Rect = { x: right - 246, y: 62, w: 246, h: 350 };
+    const arena: Rect = { x: left + 232, y: 62, w: right - left - 490, h: 642 };
+
+    this.renderUnitInspector(info, selected, actor);
+    this.drawBoard(arena, { ...room, snapshot }, actor, selected);
+    this.renderInitiativeStrip(orders, room, snapshot, units, actor);
+
+    if (!room.classic.started && !this.ended) {
+      this.renderPreparation({ x: arena.x + 10, y: 550, w: arena.w - 20, h: 146 }, units);
+      return;
     }
-    this.button({ x: info.x + 12, y: 470, w: info.w - 24, h: 43 }, '战斗日志', () => this.show('log'));
-    this.drawBoard(arena, { ...room, snapshot });
-    this.label('先攻与双方阵容', orders.x + 12, 99, orders.w - 24, P.textMain);
-    const base = (snapshot.initiative ?? []).map((e: Effect) => units.find(u => u.uid === (e.baseUserId || e.userId))).filter(Boolean) as Effect[];
-    const rows = [...new Map(base.map(u => [u.uid, u])).values()];
-    rows.slice(0, 9).forEach((u, i) => this.button({ x: orders.x + 8, y: 111 + i * 38, w: orders.w - 16, h: 34 },
-      `${u.team === 'Y' ? '左' : '右'} · ${u.name} ${u.controller === room.me ? '手动' : 'AI'}`, () => { this.inspected = u.uid; }, u.uid === actor?.uid));
-    this.button({ x: orders.x + 8, y: 470, w: orders.w - 16, h: 43 }, '操控队伍', () => {
-      this.side = room.classic.side;
-      this.selected = units.filter(u => u.controller === room.me).map(u => u.uid);
-      this.show('control');
-    }, false, this.ended || !room.classic.started);
-    if (!room.classic.started && !this.ended) { this.renderPreparation(dock, units); return; }
-    if (this.ended && !this.playback.blocked) { this.renderResult(dock, room); return; }
-    this.renderActions(dock, room, selected, actor);
+    if (this.ended && !this.playback.blocked) {
+      this.renderResult({ x: arena.x + 10, y: 554, w: arena.w - 20, h: 142 }, room);
+      return;
+    }
+    this.renderTacticalCluster(left, room, selected, actor);
+    this.renderSkillWheel(right, room, actor);
   }
 
-  private drawBoard(rect: Rect, room: ClassicRoom): void {
+  private renderUnitInspector(rect: Rect, selected?: Effect, actor?: Effect): void {
+    const ctx = this.stage.ctx;
+    drawGlassPanel(ctx, rect);
+    if (!selected) {
+      drawClippedText(ctx, '点击棋子或先攻栏\n查看角色状态', rect.x + rect.w / 2, rect.y + rect.h / 2, rect.w - 28, P.textMuted, '14px "PingFang SC", sans-serif', 'center', 'middle');
+      return;
+    }
+    const isActor = selected.uid === actor?.uid;
+    const teamColor = selected.team === 'Y' ? P.cyan : P.rose;
+    const c = this.character(selected.serial);
+
+    // Top accent bar
+    fillRoundRect(ctx, rect.x + 14, rect.y + 1, rect.w - 28, 2.5, 1.5, isActor ? P.gold : teamColor);
+
+    drawClippedText(ctx, isActor ? '当前行动' : '单位详情', rect.x + 14, rect.y + 22, 110, isActor ? P.gold : P.textSub, '700 12px "PingFang SC", sans-serif', 'left', 'middle');
+    drawPill(ctx, rect.x + rect.w - 64, rect.y + 11, 50, 22, selected.team === 'Y' ? 'rgba(92,225,208,0.14)' : 'rgba(241,108,141,0.14)', teamColor, selected.team === 'Y' ? '左队' : '右队', teamColor, 11);
+
+    // Emblem with subtle glow
+    const cx = rect.x + rect.w / 2, cy = rect.y + 74;
+    ctx.save();
+    const aura = ctx.createRadialGradient(cx, cy, 8, cx, cy, 42);
+    aura.addColorStop(0, selected.team === 'Y' ? 'rgba(92, 225, 208, 0.24)' : 'rgba(241, 108, 141, 0.24)');
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath(); ctx.arc(cx, cy, 42, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+    drawEmblemBadge(ctx, cx, cy, 30, c?.emblem ?? 'star', c?.color ?? P.violet, isActor ? P.gold : teamColor, undefined, selected.summon);
+
+    drawClippedText(ctx, selected.name, cx, rect.y + 122, rect.w - 24, P.textMain, '700 18px "PingFang SC", sans-serif', 'center', 'middle');
+    const subInfo = [c?.role || (selected.summon ? '召唤单位' : ''), selected.coord ? `位置 ${selected.coord}` : ''].filter(Boolean).join(' · ');
+    drawClippedText(ctx, subInfo || '战斗单位', cx, rect.y + 142, rect.w - 24, P.textMuted, '12px "PingFang SC", sans-serif', 'center', 'middle');
+
+    // Resource bars (HP / MP / SAN)
+    const bx = rect.x + 14, bw = rect.w - 28;
+    const hpMax = Math.max(1, selected.hp_max || 1);
+    const mpMax = Math.max(1, selected.mp_max || selected.mp || 1);
+
+    drawClippedText(ctx, 'HP', bx, rect.y + 168, 36, P.textSub, '700 12px sans-serif');
+    drawClippedText(ctx, `${selected.hp} / ${selected.hp_max}`, bx + bw, rect.y + 168, 130, selected.hp / hpMax <= 0.3 ? P.rose : P.textMain, '700 12px sans-serif', 'right');
+    drawProgressBar(ctx, bx, rect.y + 178, bw, 7, selected.hp / hpMax, '#101528', selected.team === 'Y' ? P.emerald : P.rose, 3.5);
+
+    drawClippedText(ctx, 'MP', bx, rect.y + 202, 36, P.textSub, '700 12px sans-serif');
+    drawClippedText(ctx, `${selected.mp}${selected.mp_max ? ` / ${selected.mp_max}` : ''}`, bx + bw, rect.y + 202, 130, '#a8b5ff', '700 12px sans-serif', 'right');
+    drawProgressBar(ctx, bx, rect.y + 212, bw, 6, selected.mp / mpMax, '#101528', P.violet, 3);
+
+    drawClippedText(ctx, 'SAN', bx, rect.y + 234, 36, P.textSub, '700 12px sans-serif');
+    drawClippedText(ctx, `${selected.san}`, bx + bw, rect.y + 234, 130, P.gold, '700 12px sans-serif', 'right');
+    drawProgressBar(ctx, bx, rect.y + 244, bw, 5, Math.min(1, Math.max(0, selected.san) / 100), '#101528', '#e5b567', 2.5);
+
+    // Action pips (主动作 / 附加动作)
+    const mainAct = Number(selected.actions?.['主动'] ?? 0);
+    const bonusAct = Number(selected.actions?.['附加'] ?? 0);
+    const pipY = rect.y + 272;
+    fillRoundRect(ctx, bx, pipY - 13, bw, 28, 8, 'rgba(14, 19, 36, 0.72)');
+    strokeRoundRect(ctx, bx, pipY - 13, bw, 28, 8, 'rgba(72, 86, 136, 0.35)', 1);
+    ctx.fillStyle = 'rgba(72, 86, 136, 0.45)';
+    ctx.fillRect(bx + bw / 2, pipY - 8, 1, 18);
+    const halfW = bw / 2;
+    const drawPipGroup = (label: string, count: number, x0: number, color: string) => {
+      drawClippedText(ctx, label, x0 + 8, pipY + 1, 20, P.textSub, '600 11px "PingFang SC", sans-serif');
+      const dots = Math.min(3, Math.max(1, count));
+      for (let i = 0; i < dots; i++) {
+        ctx.beginPath();
+        ctx.arc(x0 + 30 + i * 11, pipY + 1, 3.8, 0, Math.PI * 2);
+        ctx.fillStyle = i < count ? color : '#28304d';
+        ctx.fill();
+      }
+      drawClippedText(ctx, String(count), x0 + halfW - 10, pipY + 1, 20, count > 0 ? color : P.textMuted, '700 12px sans-serif', 'right');
+    };
+    drawPipGroup('主', mainAct, bx, P.gold);
+    drawPipGroup('附', bonusAct, bx + halfW, P.cyan);
+
+    // Status & buff pills
+    const tags: { text: string; buff: boolean }[] = [
+      ...(selected.statuses ?? []).map((s: Effect) => ({ text: String(s.auxType ?? s.name ?? ''), buff: false })),
+      ...(selected.buffs ?? []).map((b: Effect) => ({ text: String(b.auxType ?? b.spellName ?? b.name ?? ''), buff: true })),
+    ].filter(t => t.text);
+    const tagTop = rect.y + 300;
+    if (!tags.length) {
+      drawClippedText(ctx, '状态良好 · 无异常效果', cx, tagTop + 26, bw, P.textMuted, '12px "PingFang SC", sans-serif', 'center', 'middle');
+    } else {
+      const colW = (bw - 6) / 2;
+      tags.slice(0, 6).forEach((tag, i) => {
+        const tx = bx + (i % 2) * (colW + 6);
+        const ty = tagTop + Math.floor(i / 2) * 24;
+        drawPill(ctx, tx, ty, colW, 20,
+          tag.buff ? 'rgba(72, 214, 141, 0.14)' : 'rgba(241, 108, 141, 0.15)',
+          tag.buff ? 'rgba(72, 214, 141, 0.55)' : 'rgba(241, 108, 141, 0.55)',
+          tag.text, tag.buff ? P.emerald : '#ff99b2', 10);
+      });
+    }
+
+    drawButton(this.stage, ctx, { x: bx, y: rect.y + rect.h - 44, w: bw, h: 34 }, '角色百科', () => this.wikiFor(selected.serial), {
+      fontSize: 13, radius: 17, bg: 'rgba(28, 36, 64, 0.92)', border: c ? P.borderBright : '#252c44', disabled: !c, menuFeedback: true,
+    });
+  }
+
+  private renderInitiativeStrip(rect: Rect, room: ClassicRoom, snapshot: Effect, units: Effect[], actor?: Effect): void {
+    const ctx = this.stage.ctx;
+    drawGlassPanel(ctx, rect);
+    const aliveY = units.filter(u => u.team === 'Y' && u.life_state !== 'defeated' && u.hp > 0).length;
+    const aliveX = units.filter(u => u.team === 'X' && u.life_state !== 'defeated' && u.hp > 0).length;
+    drawClippedText(ctx, '先攻顺序', rect.x + 14, rect.y + 22, 100, P.textMain, '700 14px "PingFang SC", sans-serif');
+    drawClippedText(ctx, `左 ${aliveY} · 右 ${aliveX}`, rect.x + rect.w - 14, rect.y + 22, 96, P.textSub, '600 12px "PingFang SC", sans-serif', 'right');
+
+    const base = (snapshot.initiative ?? []).map((e: Effect) => units.find(u => u.uid === (e.baseUserId || e.userId))).filter(Boolean) as Effect[];
+    const rows = base.length ? [...new Map(base.map(u => [u.uid, u])).values()] : units;
+    const body: Rect = { x: rect.x + 8, y: rect.y + 38, w: rect.w - 16, h: rect.h - 46 };
+    const rowH = 44;
+    const contentH = rows.length * rowH;
+    this.initiativeScroll = Math.max(0, Math.min(this.initiativeScroll, Math.max(0, contentH - body.h)));
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(body.x, body.y, body.w, body.h); ctx.clip();
+    rows.forEach((u, i) => {
+      const y = body.y + i * rowH - this.initiativeScroll;
+      if (y + rowH <= body.y || y >= body.y + body.h) return;
+      const isActor = u.uid === actor?.uid;
+      const isInspected = u.uid === this.inspected;
+      const dead = u.life_state === 'defeated' || u.hp <= 0;
+      const teamColor = u.team === 'Y' ? P.cyan : P.rose;
+      const card: Rect = { x: body.x + 2, y: y + 2, w: body.w - (contentH > body.h ? 10 : 4), h: rowH - 5 };
+
+      fillRoundRect(ctx, card.x, card.y, card.w, card.h, 9, isActor ? '#2b2450' : dead ? '#131729' : 'rgba(26, 33, 58, 0.92)');
+      strokeRoundRect(ctx, card.x, card.y, card.w, card.h, 9, isActor ? P.gold : isInspected ? P.cyan : 'rgba(72, 86, 136, 0.42)', isActor ? 1.6 : 1);
+      fillRoundRect(ctx, card.x + 1, card.y + 6, 3.5, card.h - 12, 2, dead ? '#3d4563' : teamColor);
+
+      const prefix = isActor ? '▶ ' : '';
+      drawClippedText(ctx, `${prefix}${u.name}`, card.x + 11, card.y + 13, card.w - 58, dead ? P.textMuted : isActor ? P.gold : P.textMain, '700 12px "PingFang SC", sans-serif');
+      const ctrl = u.controller === room.me ? '手' : 'AI';
+      drawPill(ctx, card.x + card.w - 38, card.y + 5, 30, 16,
+        u.controller === room.me ? 'rgba(92, 225, 208, 0.16)' : 'rgba(115, 126, 166, 0.16)',
+        u.controller === room.me ? 'rgba(92, 225, 208, 0.55)' : 'rgba(115, 126, 166, 0.4)',
+        ctrl, u.controller === room.me ? P.cyan : P.textSub, 10);
+
+      const hpRatio = u.hp / Math.max(1, u.hp_max);
+      drawProgressBar(ctx, card.x + 11, card.y + card.h - 10, card.w - 54, 4, hpRatio, '#0f1324', dead ? '#3a425e' : u.team === 'Y' ? P.emerald : P.rose, 2);
+      drawClippedText(ctx, dead ? '阵亡' : `${u.hp}`, card.x + card.w - 8, card.y + card.h - 8, 36, dead ? P.rose : P.textSub, '600 10px sans-serif', 'right');
+
+      if (card.y >= body.y - 4 && card.y + card.h <= body.y + body.h + 4) {
+        this.stage.addHitRegion({ x: card.x, y: Math.max(card.y, body.y), w: card.w, h: Math.min(card.y + card.h, body.y + body.h) - Math.max(card.y, body.y), onTap: () => { this.inspected = u.uid; } });
+      }
+    });
+    ctx.restore();
+
+    if (contentH > body.h) {
+      const thumbH = Math.max(24, body.h * body.h / contentH);
+      const trackX = body.x + body.w - 5;
+      fillRoundRect(ctx, trackX, body.y, 4, body.h, 2, P.border);
+      fillRoundRect(ctx, trackX, body.y + (body.h - thumbH) * this.initiativeScroll / (contentH - body.h), 4, thumbH, 2, P.goldSoft);
+    }
+    this.stage.addScrollZone({ ...body, key: 'classic-initiative', contentHeight: contentH, getOffset: () => this.initiativeScroll, onScroll: v => { this.initiativeScroll = v; } });
+  }
+
+  private drawBoard(rect: Rect, room: ClassicRoom, actor?: Effect, selected?: Effect): void {
     const ctx = this.stage.ctx, map = room.snapshot.map;
     const now = this.playback.time;
+    const wall = Date.now();
     this.boardPoints.clear();
+    drawGlassPanel(ctx, rect, { fill: 'rgba(15, 20, 38, 0.88)' });
     if (!map?.width || !map?.height) return;
-    const cell = Math.min((rect.w - 40) / map.width, (rect.h - 42) / map.height);
-    const x0 = rect.x + (rect.w - cell * map.width) / 2, y0 = rect.y + (rect.h - cell * map.height) / 2;
-    const bounds = { x: x0, y: y0, w: cell * map.width, h: cell * map.height };
+
+    // Top subtle tactical guidance strip inside arena
+    const hint = !room.classic.started && !this.ended
+      ? '开战准备 · 选择操控队伍与角色后点击确认开战'
+      : this.cells.length
+        ? '点击青绿色高亮格移动 · 再次轻点「移动」取消'
+        : this.playback.blocked
+          ? '战斗演出中…'
+          : this.humanTurn
+            ? '轻点招式智能施放 · 长按招式滑选目标 · 长按棋子反选招式'
+            : room.snapshot.reaction
+              ? '正在结算防御反应…'
+              : actor ? `等待 ${actor.name}（AI）行动…` : '等待行动…';
+    drawClippedText(ctx, hint, rect.x + rect.w / 2, rect.y + 18, rect.w - 36, this.cells.length ? P.cyan : P.textSub, '600 12px "PingFang SC", sans-serif', 'center', 'middle');
+
+    const topPad = 46, sidePad = 34, bottomPad = 24;
+    const rawCell = Math.min((rect.w - sidePad * 2) / map.width, (rect.h - topPad - bottomPad) / map.height);
+    const cell = Math.floor(Math.min(66, rawCell));
+    const gridW = cell * map.width, gridH = cell * map.height;
+    const x0 = Math.round(rect.x + (rect.w - gridW) / 2);
+    const y0 = Math.round(rect.y + topPad + (rect.h - topPad - bottomPad - gridH) / 2);
+    const bounds = { x: x0, y: y0, w: gridW, h: gridH };
+
+    // Coordinate labels & subtle frame around chessboard
+    for (let x = 0; x < map.width; x++) {
+      drawClippedText(ctx, String.fromCharCode(65 + x), x0 + (x + 0.5) * cell, y0 - 11, 20, P.textMuted, '600 11px sans-serif', 'center', 'middle');
+    }
+    for (let y = 0; y < map.height; y++) {
+      drawClippedText(ctx, String(y + 1), x0 - 13, y0 + (y + 0.5) * cell, 20, P.textMuted, '600 11px sans-serif', 'center', 'middle');
+    }
+    strokeRoundRect(ctx, x0 - 2, y0 - 2, gridW + 4, gridH + 4, 6, 'rgba(98, 118, 178, 0.45)', 1.4);
+
     const center = (coord: string) => {
       const match = /^([A-Z])(\d+)$/.exec(coord);
       if (!match) return null;
       const x = match[1].charCodeAt(0) - 65, y = Number(match[2]) - 1;
       return x < 0 || y < 0 || x >= map.width || y >= map.height ? null : { x: x0 + (x + .5) * cell, y: y0 + (y + .5) * cell };
     };
+
     ctx.save(); ctx.beginPath(); ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h); ctx.clip();
     const shake = this.vfx.motion.shake(now, this.stage.feedback.settings, this.quality);
     ctx.translate(shake, 0);
+
     const activeRing = this.ring && ringPage(this.ring.options, this.ring.page).find((_o, i) => i === ringHit(
       ringPoints(this.ring!.x, this.ring!.y, ringPage(this.ring!.options, this.ring!.page).length, this.stage.touchScale), this.ring!.px, this.ring!.py));
     const activeTarget = activeRing?.value?.target;
     const targets = new Set(this.ring?.options.map(o => o.value?.target));
     const zones = (room.snapshot.effects ?? []).flatMap((e: Effect) => {
-      const center = e.type === 'zone' ? /^([A-P])(\d+)$/.exec(e.center ?? '') : null;
-      return center ? [{ x: center[1].charCodeAt(0) - 65, y: Number(center[2]) - 1, radius: Number(e.radius ?? 0) }] : [];
+      const c = e.type === 'zone' ? /^([A-P])(\d+)$/.exec(e.center ?? '') : null;
+      return c ? [{ x: c[1].charCodeAt(0) - 65, y: Number(c[2]) - 1, radius: Number(e.radius ?? 0), name: String(e.spellName ?? '') }] : [];
     });
+
+    const pulse = this.quality === 'minimal' ? 0.6 : 0.5 + 0.5 * Math.sin(wall / 360);
     for (let y = 0; y < map.height; y++) for (let x = 0; x < map.width; x++) {
       const coord = String.fromCharCode(65 + x) + (y + 1), px = x0 + x * cell, py = y0 + y * cell;
       const usable = this.cells.includes(coord);
+      const obstacle = Boolean(map.obstacles?.[coord]);
       const zone = zones.some((z: { x: number; y: number; radius: number }) => Math.max(Math.abs(z.x - x), Math.abs(z.y - y)) <= z.radius);
-      ctx.fillStyle = usable ? '#235052' : map.obstacles?.[coord] ? '#404866' : zone ? '#453568' : (x + y) % 2 ? '#202944' : '#27324e';
-      ctx.fillRect(px, py, cell - 1, cell - 1);
-      if (usable) this.stage.addHitRegion({ x: px, y: py, w: cell, h: cell, onTap: () => void this.run(() => this.action({ command: `.a m ${coord}` })) });
+
+      ctx.fillStyle = obstacle ? '#2d3652' : zone ? '#322755' : (x + y) % 2 ? '#151c33' : '#1b2440';
+      ctx.fillRect(px, py, cell, cell);
+      ctx.strokeStyle = 'rgba(54, 68, 108, 0.45)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
+
+      if (obstacle) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+        ctx.fillRect(px + 3, py + 3, cell - 6, cell - 6);
+        ctx.strokeStyle = 'rgba(130, 146, 196, 0.34)';
+        ctx.beginPath();
+        ctx.moveTo(px + 6, py + cell - 6); ctx.lineTo(px + cell - 6, py + 6);
+        ctx.stroke();
+      } else if (usable) {
+        ctx.fillStyle = `rgba(72, 214, 141, ${0.16 + pulse * 0.12})`;
+        ctx.fillRect(px + 2, py + 2, cell - 4, cell - 4);
+        ctx.strokeStyle = `rgba(92, 225, 208, ${0.55 + pulse * 0.35})`;
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(px + 2.5, py + 2.5, cell - 5, cell - 5);
+        ctx.fillStyle = P.cyan;
+        ctx.beginPath(); ctx.arc(px + cell / 2, py + cell / 2, Math.max(2.5, cell * 0.07), 0, Math.PI * 2); ctx.fill();
+        this.stage.addHitRegion({ x: px, y: py, w: cell, h: cell, onTap: () => void this.run(() => this.action({ command: `.a m ${coord}` })) });
+      }
     }
+
+    // Subtle zone perimeter frames
+    for (const z of zones) {
+      const zx = x0 + Math.max(0, z.x - z.radius) * cell;
+      const zy = y0 + Math.max(0, z.y - z.radius) * cell;
+      const zw = (Math.min(map.width - 1, z.x + z.radius) - Math.max(0, z.x - z.radius) + 1) * cell;
+      const zh = (Math.min(map.height - 1, z.y + z.radius) - Math.max(0, z.y - z.radius) + 1) * cell;
+      ctx.save();
+      ctx.strokeStyle = `rgba(176, 142, 255, ${0.42 + pulse * 0.25})`;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(zx + 2, zy + 2, zw - 4, zh - 4);
+      ctx.setLineDash([]);
+      if (z.name) drawClippedText(ctx, z.name, zx + zw / 2, zy + 10, zw - 8, 'rgba(214, 194, 255, 0.85)', '600 10px "PingFang SC", sans-serif', 'center', 'middle');
+      ctx.restore();
+    }
+
     this.vfx.anchors(ctx, room.snapshot, center, cell, now, this.quality);
     const poses = classicPoses(room.snapshot, this.playback.cues, now, this.quality);
     for (const pose of poses) {
@@ -804,13 +1141,31 @@ export class ClassicScene {
       const x = x0 + (pose.x + .5) * cell, y = y0 + (pose.y + .5) * cell;
       this.boardPoints.set(u.uid, { x, y });
       const c = this.character(u.serial);
-      const border = activeTarget === u.uid ? P.gold : targets.has(u.uid) ? P.emerald : u.team === 'Y' ? P.cyan : P.rose;
+      const isActor = u.uid === actor?.uid;
+      const isSelected = u.uid === selected?.uid;
+      const badgeR = cell * (u.size === 2 ? .56 : .33);
+      const border = activeTarget === u.uid ? P.gold : targets.has(u.uid) ? P.emerald : isActor ? P.gold : u.team === 'Y' ? P.cyan : P.rose;
       const deform = this.vfx.motion.deformation(u.uid, now, this.quality);
+
       ctx.save(); ctx.globalAlpha = pose.alpha;
-      ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.arc(x, y + cell * .2, cell * .25, 0, Math.PI * 2); ctx.fill();
+      // Active actor breathing floor aura
+      if (isActor) {
+        const ringR = badgeR + 4 + (this.quality === 'minimal' ? 0 : pulse * 2.5);
+        ctx.beginPath(); ctx.arc(x, y, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(244, 200, 106, ${0.42 + pulse * 0.36})`;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      } else if (isSelected) {
+        const sR = badgeR + 5;
+        ctx.strokeStyle = 'rgba(92, 225, 208, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(x, y, sR, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(0,0,0,.38)'; ctx.beginPath(); ctx.arc(x, y + badgeR * .62, badgeR * .78, 0, Math.PI * 2); ctx.fill();
       ctx.translate(x + deform.x, y + deform.y); ctx.scale(pose.sx * deform.sx, pose.sy * deform.sy);
-      drawEmblemBadge(ctx, 0, -2, cell * (u.size === 2 ? .58 : .34), c?.emblem ?? 'star', c?.color ?? P.violet, border, undefined, u.summon);
+      drawEmblemBadge(ctx, 0, -2, badgeR, c?.emblem ?? 'star', c?.color ?? P.violet, border, undefined, u.summon);
       ctx.restore();
+
       const hitSize = cell * (u.size === 2 ? 2 : 1);
       if (this.humanTurn) this.gestureRegion({ x: x - hitSize / 2, y: y - hitSize / 2, w: hitSize, h: hitSize }, `target:${u.uid}`,
         () => this.choices.filter(choice => choice.targets.includes(u.uid)).map(choice => ({ label: choice.name, value: { command: choice.command, target: u.uid } })),
@@ -818,24 +1173,52 @@ export class ClassicScene {
       else this.stage.addHitRegion({ x: x - hitSize / 2, y: y - hitSize / 2, w: hitSize, h: hitSize, onTap: () => { this.inspected = u.uid; } });
     }
     this.vfx.motion.render(ctx, center, cell, now, this.stage.feedback.settings, this.quality, true);
+
     // Tactical labels are always above the shapes and decorative particles.
     for (const pose of poses) {
       if (pose.alpha <= 0) continue;
       const { unit: u } = pose, x = x0 + (pose.x + .5) * cell, y = y0 + (pose.y + .5) * cell;
+      const badgeR = cell * (u.size === 2 ? .56 : .33);
       ctx.save(); ctx.globalAlpha = pose.alpha;
-      const barWidth = cell * (u.size === 2 ? 1.4 : .8), bottom = y + cell * (u.size === 2 ? .57 : .29);
-      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, 4, pose.lagHp / Math.max(1, u.hp_max), P.bgDeep, P.gold, 2);
-      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, 4, u.hp / Math.max(1, u.hp_max), 'rgba(0,0,0,0)', u.team === 'Y' ? P.emerald : P.rose, 2);
-      if (pose.shield > 0) drawProgressBar(ctx, x - barWidth / 2, bottom + 6, barWidth, 3,
-        Math.min(1, pose.shield / Math.max(1, u.hp_max)), P.bgDeep, P.cyan, 1);
-      if (u.protected) { ctx.strokeStyle = P.gold; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(x, y, cell * .37, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
-      drawClippedText(ctx, u.name, x, y - cell * (u.size === 2 ? .65 : .38), cell * 1.2, P.textMain, '600 10px sans-serif', 'center');
+      const barWidth = Math.max(26, cell * (u.size === 2 ? 1.38 : .82));
+      const bottom = y + badgeR + 2;
+      fillRoundRect(ctx, x - barWidth / 2 - 1, bottom - 1, barWidth + 2, 7, 3, 'rgba(8, 11, 24, 0.90)');
+      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, 5, pose.lagHp / Math.max(1, u.hp_max), '#13182d', P.gold, 2);
+      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, 5, u.hp / Math.max(1, u.hp_max), 'rgba(0,0,0,0)', u.team === 'Y' ? P.emerald : P.rose, 2);
+      if (pose.shield > 0) drawProgressBar(ctx, x - barWidth / 2, bottom + 6.5, barWidth, 3,
+        Math.min(1, pose.shield / Math.max(1, u.hp_max)), '#101528', P.cyan, 1.5);
+      if (u.protected) {
+        ctx.strokeStyle = P.gold; ctx.lineWidth = 1.6; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.arc(x, y, badgeR + 4, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+      }
+      // Compact status/buff indicator dots right of token
+      const hasDebuff = (u.statuses ?? []).length > 0;
+      const hasBuff = (u.buffs ?? []).length > 0;
+      if (hasDebuff || hasBuff) {
+        const dx = x + badgeR + 4;
+        if (hasDebuff) { ctx.fillStyle = P.rose; ctx.beginPath(); ctx.arc(dx, y - 5, 3, 0, Math.PI * 2); ctx.fill(); }
+        if (hasBuff) { ctx.fillStyle = P.emerald; ctx.beginPath(); ctx.arc(dx, y + 4, 3, 0, Math.PI * 2); ctx.fill(); }
+      }
+      const nameY = y - badgeR - 8;
+      ctx.font = `700 ${cell >= 50 ? 11 : 10}px "PingFang SC", sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(8, 11, 24, 0.90)';
+      ctx.strokeText(u.name, x, nameY, cell * 1.45);
+      drawClippedText(ctx, u.name, x, nameY, cell * 1.45, u.uid === actor?.uid ? P.gold : P.textMain, ctx.font, 'center', 'middle');
       ctx.restore();
     }
+
     if (activeTarget) {
       const origin = this.boardPoints.get(this.turn?.uid), tip = this.boardPoints.get(activeTarget);
       if (origin && tip) {
-        ctx.strokeStyle = P.gold; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
+        const mx = (origin.x + tip.x) / 2, my = (origin.y + tip.y) / 2 - Math.min(48, Math.hypot(tip.x - origin.x, tip.y - origin.y) * 0.18);
+        ctx.save();
+        ctx.strokeStyle = P.gold; ctx.lineWidth = 2.4; ctx.setLineDash([7, 5]);
+        ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.quadraticCurveTo(mx, my, tip.x, tip.y); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(244, 200, 106, 0.85)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(tip.x, tip.y, cell * 0.44 + pulse * 3, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
       }
     }
     this.vfx.feedback(ctx, this.playback.cues, room.snapshot, center, cell, now, this.quality, bounds);
@@ -843,57 +1226,169 @@ export class ClassicScene {
   }
 
   private renderPreparation(dock: Rect, units: Effect[]): void {
-    this.label('开战设置 · 选择操控的队伍和角色', dock.x + 12, dock.y + 25, dock.w - 24, P.gold);
-    this.drawSides(dock.x + 12, dock.y + 37);
+    const ctx = this.stage.ctx;
+    drawGlassPanel(ctx, dock, { radius: 16, fill: 'rgba(18, 23, 44, 0.95)', border: P.goldSoft });
+    this.label('开战设置 · 选择操控的队伍和角色', dock.x + 16, dock.y + 22, dock.w - 32, P.gold, 15);
+    this.drawSides(dock.x + 16, dock.y + 34);
     const members = units.filter(u => !u.summon && u.team === this.side);
-    members.forEach((u, i) => this.button({ x: dock.x + 12 + 162 * i, y: dock.y + 88, w: 154, h: 44 },
+    const maxW = Math.min(132, (dock.w - 208) / Math.max(1, members.length) - 8);
+    members.forEach((u, i) => this.button({ x: dock.x + 16 + (maxW + 8) * i, y: dock.y + 82, w: maxW, h: 38 },
       `${this.selected.includes(u.uid) ? '✓ ' : ''}${u.name}`, () => this.toggleUnit(u.uid), this.selected.includes(u.uid)));
-    this.label(notice, dock.x + 13, dock.y + 150, dock.w - 28, P.textSub, 13);
-    this.button({ x: dock.x + dock.w - 172, y: dock.y + 86, w: 158, h: 46 }, '确认开战', () => void this.run(() => this.control('start', { side: this.side, units: this.selected })), true, this.busy);
+    this.label(notice, dock.x + 16, dock.y + 134, dock.w - 200, P.textSub, 12);
+    drawButton(this.stage, ctx, { x: dock.x + dock.w - 166, y: dock.y + 78, w: 150, h: 46 }, '确认开战',
+      () => void this.run(() => this.control('start', { side: this.side, units: this.selected })),
+      { bg: P.violetDark, border: P.gold, radius: 23, fontSize: 16, disabled: this.busy });
   }
 
   private drawSides(x: number, y: number): void {
     const registered = this.room?.classic.registered_side;
     const labels: [Side, string][] = [['Y', `左队${registered === 'Y' ? ' · 报名队' : ''}`], ['X', `右队${registered === 'X' ? ' · 报名队' : ''}`], ['spectator', '观战席']];
-    labels.forEach(([side, label], i) => this.button({ x: x + i * 139, y, w: 131, h: 41 }, label,
+    labels.forEach(([side, label], i) => this.button({ x: x + i * 136, y, w: 128, h: 38 }, label,
       () => void this.run(() => this.selectSide(side)), this.side === side, this.busy));
   }
 
   private toggleUnit(uid: string): void { this.selected = this.selected.includes(uid) ? this.selected.filter(id => id !== uid) : [...this.selected, uid]; }
 
   private renderResult(dock: Rect, room: ClassicRoom): void {
+    const ctx = this.stage.ctx;
+    drawGlassPanel(ctx, dock, { radius: 16, fill: 'rgba(18, 23, 44, 0.96)', border: P.gold });
     const result = room.classic.result || room.snapshot.result;
-    this.label(`${result?.winner === 'Y' ? '左队' : '右队'}获胜${room.classic.coins_earned ? `  ·  +${room.classic.coins_earned} 金币` : ''}`, dock.x + 15, dock.y + 45, dock.w - 30, P.gold, 26);
+    this.label(`${result?.winner === 'Y' ? '左队' : '右队'}获胜${room.classic.coins_earned ? `  ·  +${room.classic.coins_earned} 金币` : ''}`, dock.x + 18, dock.y + 38, dock.w - 36, P.gold, 24);
     if (room.classic.requires_decision) {
-      this.label('检测到本场操控了对手。本场无金币，请确认是否计入赛果。', dock.x + 15, dock.y + 82, dock.w - 30, P.textSub);
+      this.label('检测到本场操控了对手。本场无金币，请确认是否计入赛果。', dock.x + 18, dock.y + 70, dock.w - 36, P.textSub, 13);
       const resolveResult = (op: string) => void this.run(async () => {
         if (!this.tournament) return;
         await this.openTournament(this.tournament.id);
         await this.participation(op);
         if (op === 'discard_result') await this.next();
       });
-      this.button({ x: dock.x + 15, y: dock.y + 99, w: 178, h: 49 }, '接受并转沙盒', () => resolveResult('accept_result'), true, this.busy);
-      this.button({ x: dock.x + 204, y: dock.y + 99, w: 178, h: 49 }, '丢弃赛果重打', () => resolveResult('discard_result'), false, this.busy);
+      this.button({ x: dock.x + 18, y: dock.y + 86, w: 166, h: 42 }, '接受并转沙盒', () => resolveResult('accept_result'), true, this.busy);
+      this.button({ x: dock.x + 194, y: dock.y + 86, w: 166, h: 42 }, '丢弃赛果重打', () => resolveResult('discard_result'), false, this.busy);
     }
-    this.button({ x: dock.x + dock.w - 188, y: dock.y + 99, w: 168, h: 49 }, this.tournament ? '赛事总览' : '返回编队', () => {
+    drawButton(this.stage, ctx, { x: dock.x + dock.w - 172, y: dock.y + 86, w: 154, h: 42 }, this.tournament ? '赛事总览' : '返回编队', () => {
       if (this.tournament) void this.run(() => this.openTournament(this.tournament!.id));
       else this.returnToSetup();
-    }, true);
-    if (this.tournament && !room.classic.requires_decision) this.button({ x: dock.x + dock.w - 367, y: dock.y + 99, w: 168, h: 49 }, '下一场', () => void this.run(async () => {
-      await this.openTournament(this.tournament!.id);
-      if (this.tournament?.phase === 'playoffs' && (this.tournament.classic.placement == null || this.tournament.classic.sandbox)) await this.next();
-    }), true, this.busy);
+    }, { bg: P.violetDark, border: P.gold, radius: 21, fontSize: 15 });
+    if (this.tournament && !room.classic.requires_decision) {
+      drawButton(this.stage, ctx, { x: dock.x + dock.w - 338, y: dock.y + 86, w: 154, h: 42 }, '下一场', () => void this.run(async () => {
+        await this.openTournament(this.tournament!.id);
+        if (this.tournament?.phase === 'playoffs' && (this.tournament.classic.placement == null || this.tournament.classic.sandbox)) await this.next();
+      }), { bg: P.violetDark, border: P.cyan, radius: 21, fontSize: 15, disabled: this.busy });
+    }
   }
 
-  private renderActions(dock: Rect, room: ClassicRoom, selected?: Effect, actor?: Effect): void {
-    const x = dock.x + 12, y = dock.y + 43;
-    this.label(this.playback.blocked ? '战斗演出中…' : this.humanTurn ? '轻点智能施放 · 按住滑选目标 · 按住角色反向选择技能' : room.snapshot.reaction ? '正在结算反应' : '等待 AI 行动',
-      x, dock.y + 23, dock.w - 24, P.textSub, 14);
+  private renderTacticalCluster(left: number, room: ClassicRoom, selected?: Effect, actor?: Effect): void {
+    const ctx = this.stage.ctx;
+    const dimmed = !this.humanTurn;
+    const moveActive = this.cells.length > 0;
+    const moveRem = Number(actor?.move_remaining ?? 0);
+
+    // Subtle curved tactical deck backdrop
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(left + 112, 600, 82, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(98, 118, 178, 0.16)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.restore();
+
+    // 1. Move orb (top-left)
+    drawCircleButton(this.stage, ctx, { cx: left + 50, cy: 556, r: 32 }, '移动', () => {
+      if (this.cells.length) { this.cells = []; return; }
+      void this.run(async () => {
+        const r = await this.post<Effect>(`/rooms/${room.code}/options`, { revision: room.revision, command: 'move' });
+        if (this.room?.revision === r.revision) this.cells = r.cells;
+      });
+    }, {
+      accent: P.cyan, motif: 'wing', active: moveActive, pulse: moveActive,
+      sublabel: moveActive ? '取消' : this.humanTurn && moveRem > 0 ? `${moveRem}步` : undefined,
+      sublabelColor: P.cyan, disabled: !this.humanTurn || this.busy, dimmed,
+    });
+
+    // 2. Items orb (top-right)
+    const cakeCount = (this.turn?.cake_options ?? []).reduce((sum: number, item: Effect) => sum + Number(item.count ?? 0), 0);
+    const cakeDisabled = !this.humanTurn || this.busy || Boolean(this.turn?.cake_unavailable_reason);
+    drawCircleButton(this.stage, ctx, { cx: left + 144, cy: 548, r: 28 }, '道具', () => this.show('items'), {
+      accent: '#f2a666', motif: 'cake', sublabel: '食/赠',
+      badge: cakeCount > 0 ? `×${cakeCount}` : undefined, badgeColor: '#ffd29d',
+      disabled: cakeDisabled, dimmed,
+    });
+
+    // 3. Reaction orb (bottom-left, safely clear of bottom-left ⚙ icon at x<=42, y>=684)
+    const who = selected?.controller === room.me ? selected : actor?.controller === room.me ? actor : this.units().find(u => u.controller === room.me);
+    const policy = who?.auto_reaction?.choice ?? 'auto';
+    drawCircleButton(this.stage, ctx, { cx: left + 62, cy: 640, r: 28 }, '反应', () => {
+      if (!who) return;
+      const all: string[] = ['auto', ...(who.reaction_choices ?? [])];
+      void this.run(() => this.control('reaction', { uid: who.uid, choice: all[(all.indexOf(policy) + 1) % all.length] }));
+    }, {
+      accent: P.violet, motif: 'ward', sublabel: reactionLabels[policy] ?? '自动',
+      sublabelColor: '#d2c7ff', disabled: !who || this.busy,
+    });
+
+    // 4. End Turn orb (bottom-right primary)
+    const mainSpent = this.humanTurn && Number(actor?.actions?.['主动'] ?? 1) <= 0;
+    drawCircleButton(this.stage, ctx, { cx: left + 154, cy: 636, r: 36 }, '结束', () => {
+      void this.run(() => this.action({ command: '.i end' }));
+    }, {
+      accent: P.gold, motif: 'star', sublabel: '回合', sublabelColor: P.gold,
+      active: mainSpent, pulse: mainSpent, disabled: !this.humanTurn || this.busy, dimmed,
+    });
+  }
+
+  private skillVisual(skill: Effect): { accent: string; motif: SkillVfx[0]; badge?: string; badgeColor?: string } {
+    if (skill.index === 0) return { accent: P.gold, motif: 'slash', badge: '主', badgeColor: P.gold };
+    const sig = signatureFor(skill.skill_id === 'Y6-S001' ? 'Y60-S001' : skill.skill_id);
+    let accent = sig ? this.liftColor(sig[1]) : P.violet;
+    let motif: SkillVfx[0] = sig ? sig[0] : 'flare';
+    if (!sig) {
+      const effects: Effect[] = skill.effects ?? [];
+      if (skill.timing === '3') { accent = P.cyan; motif = 'star'; }
+      else if (effects.some(e => e.type === 19 || e.type === 2)) { accent = P.emerald; motif = 'flower'; }
+      else if (effects.some(e => e.type === 8 || e.type === 5)) { accent = '#82d8ff'; motif = 'ward'; }
+      else if (effects.some(e => e.type === 12)) { accent = '#c7a4ff'; motif = 'summon'; }
+      else { accent = '#f2a46c'; motif = 'flare'; }
+    }
+    let badge: string | undefined;
+    let badgeColor = accent;
+    if (skill.once) { badge = '终'; badgeColor = P.gold; }
+    else if (skill.mp_cost && String(skill.mp_cost) !== '0') { badge = `${skill.mp_cost}MP`; badgeColor = '#b4c6ff'; }
+    else if (skill.san_cost && String(skill.san_cost) !== '0') { badge = `${skill.san_cost}SAN`; badgeColor = '#ffd08a'; }
+    else if (skill.timing === '3') { badge = '附'; badgeColor = P.cyan; }
+    return { accent, motif, badge, badgeColor };
+  }
+
+  private arcAngles(count: number, startDeg: number, endDeg: number, fullCount: number): number[] {
+    if (count <= 0) return [];
+    if (count === 1) return [(startDeg + endDeg) / 2];
+    const step = (endDeg - startDeg) / Math.max(1, fullCount - 1);
+    const span = step * (count - 1);
+    const mid = (startDeg + endDeg) / 2;
+    return Array.from({ length: count }, (_, i) => mid - span / 2 + i * step);
+  }
+
+  private renderSkillWheel(right: number, room: ClassicRoom, actor?: Effect): void {
+    const ctx = this.stage.ctx;
     const skills: Effect[] = (this.turn?.skills ?? []).filter((s: Effect) => s.index === 0 || /[23]/.test(s.timing));
-    const slot = (dock.w - 32) / 6;
-    const page = Math.min(this.skillPage, Math.max(0, Math.ceil(skills.length / 5) - 1));
-    skills.slice(page * 5, page * 5 + 5).forEach((skill, i) => {
-      const rect = { x: x + i * slot, y, w: slot - 8, h: 48 };
+    const basic = skills.find(s => s.index === 0);
+    const spells = skills.filter(s => s.index !== 0);
+    const layout = this.stage.classicWheelLayout;
+    const dimmed = !this.humanTurn;
+
+    const cx0 = right - 54, cy0 = 642, r0 = 39;
+    const drawGuideArc = (radius: number, alpha = 0.18) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx0, cy0, radius, 166 * Math.PI / 180, 282 * Math.PI / 180);
+      ctx.strokeStyle = `rgba(130, 150, 210, ${alpha})`;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    };
+
+    const drawSkillOrb = (skill: Effect, circle: Circle, isPrimary = false) => {
       const choice = () => this.choices.find(c => c.command === skill.command);
       const tap = () => {
         const c = choice();
@@ -917,27 +1412,89 @@ export class ClassicScene {
         } else void this.run(() => this.action({ command: c.command, target: c.recommended || undefined }));
       };
       const disabled = !this.humanTurn || this.busy || !skill.available;
-      this.button(rect, skill.name, tap, false, disabled);
-      if (!disabled) this.gestureRegion(rect, `skill:${skill.command}`, () => (choice()?.targets ?? []).map(target => ({
-        label: this.targetName(target), value: { command: skill.command, target },
-      })), tap);
-    });
-    if (skills.length > 5) this.button({ x: x + 5 * slot, y, w: slot - 8, h: 48 }, `技能 ${page + 1}/${Math.ceil(skills.length / 5)}`, () => { this.skillPage = (page + 1) % Math.ceil(skills.length / 5); });
-    const foot: [string, () => void, boolean][] = [
-      ['移动', () => void this.run(async () => { const r = await this.post<Effect>(`/rooms/${room.code}/options`, { revision: room.revision, command: 'move' }); if (this.room?.revision === r.revision) this.cells = r.cells; }), !this.humanTurn],
-      ['食用／给予', () => this.show('items'), !this.humanTurn || Boolean(this.turn?.cake_unavailable_reason)],
-      ['结束行动', () => void this.run(() => this.action({ command: '.i end' })), !this.humanTurn],
-      [room.running ? '暂停' : '继续', () => void this.run(() => this.control(room.running ? 'pause' : 'play')), false],
-      [`${room.speed}×`, () => void this.run(() => this.control('speed', { speed: room.speed === 4 ? 1 : room.speed * 2 })), false],
-    ];
-    const who = selected?.controller === room.me ? selected : actor?.controller === room.me ? actor : this.units().find(u => u.controller === room.me);
-    const policy = who?.auto_reaction?.choice ?? 'auto';
-    foot.push([`反应 · ${reactionLabels[policy]}`, () => {
-      if (!who) return;
-      const all: string[] = ['auto', ...who.reaction_choices];
-      void this.run(() => this.control('reaction', { uid: who.uid, choice: all[(all.indexOf(policy) + 1) % all.length] }));
-    }, !who]);
-    foot.forEach(([label, fn, disabled], i) => this.button({ x: x + i * slot, y: y + 58, w: slot - 8, h: 49 }, label, fn, i === 2 || i === 5, disabled || this.busy));
+      const visual = this.skillVisual(skill);
+      const label = isPrimary && skill.name === '基本攻击' ? '普攻' : skill.name;
+      drawCircleButton(this.stage, ctx, circle, label, tap, {
+        accent: visual.accent,
+        motif: visual.motif,
+        badge: visual.badge,
+        badgeColor: visual.badgeColor,
+        sublabel: isPrimary ? '基本攻击' : undefined,
+        sublabelColor: P.gold,
+        cooldown: Number(skill.cooldown ?? 0),
+        pulse: isPrimary && !disabled,
+        disabled,
+        dimmed,
+        skipHit: true,
+        fontSize: isPrimary ? 16 : circle.r >= 30 ? 12 : 11,
+      });
+      if (!disabled) {
+        this.gestureRegion(
+          { x: circle.cx - circle.r, y: circle.cy - circle.r, w: circle.r * 2, h: circle.r * 2 },
+          `skill:${skill.command}`,
+          () => (choice()?.targets ?? []).map(target => ({ label: this.targetName(target), value: { command: skill.command, target } })),
+          tap,
+          circle,
+        );
+      }
+    };
+
+    const placeRing = (items: Effect[], radius: number, orbR: number, startDeg: number, endDeg: number, fullCount: number) => {
+      if (!items.length) return;
+      drawGuideArc(radius, dimmed ? 0.10 : 0.22);
+      const angles = this.arcAngles(items.length, startDeg, endDeg, fullCount);
+      items.forEach((skill, i) => {
+        const rad = angles[i] * Math.PI / 180;
+        drawSkillOrb(skill, { cx: cx0 + Math.cos(rad) * radius, cy: cy0 + Math.sin(rad) * radius, r: orbR });
+      });
+    };
+
+    if (layout === 'dual_arc') {
+      const pageSize = 10;
+      const pageCount = Math.max(1, Math.ceil(spells.length / pageSize));
+      const page = Math.min(this.skillPage, pageCount - 1);
+      const visible = spells.slice(page * pageSize, page * pageSize + pageSize);
+      if (visible.length <= 4) {
+        placeRing(visible, 122, 31, 170, 278, 4);
+      } else {
+        placeRing(visible.slice(0, 4), 112, 28, 172, 277, 4);
+        placeRing(visible.slice(4, 10), 178, 25.5, 168, 278, 6);
+      }
+      if (spells.length > pageSize) {
+        drawCircleButton(this.stage, ctx, { cx: right - 208, cy: 468, r: 20 }, `${page + 1}/${pageCount}`, () => {
+          this.skillPage = (page + 1) % pageCount;
+        }, { accent: P.gold, sublabel: '换页', fontSize: 11, menuFeedback: true });
+      }
+    } else if (layout === 'arc5') {
+      const pageSize = 5;
+      const pageCount = Math.max(1, Math.ceil(spells.length / pageSize));
+      const page = Math.min(this.skillPage, pageCount - 1);
+      placeRing(spells.slice(page * pageSize, page * pageSize + pageSize), 130, 27, 168, 280, 5);
+      if (spells.length > pageSize) {
+        drawCircleButton(this.stage, ctx, { cx: right - 200, cy: 504, r: 20 }, `${page + 1}/${pageCount}`, () => {
+          this.skillPage = (page + 1) % pageCount;
+        }, { accent: P.gold, sublabel: '换页', fontSize: 11, menuFeedback: true });
+      }
+    } else {
+      const pageSize = 4;
+      const pageCount = Math.max(1, Math.ceil(spells.length / pageSize));
+      const page = Math.min(this.skillPage, pageCount - 1);
+      placeRing(spells.slice(page * pageSize, page * pageSize + pageSize), 122, 31, 170, 278, 4);
+      if (spells.length > pageSize) {
+        drawCircleButton(this.stage, ctx, { cx: right - 196, cy: 508, r: 21 }, `${page + 1}/${pageCount}`, () => {
+          this.skillPage = (page + 1) % pageCount;
+        }, { accent: P.gold, sublabel: '换页', fontSize: 11, menuFeedback: true });
+      }
+    }
+
+    // Primary anchor: Basic attack orb (or resting placeholder when AI turn has no skills)
+    if (basic) {
+      drawSkillOrb(basic, { cx: cx0, cy: cy0, r: r0 }, true);
+    } else {
+      drawCircleButton(this.stage, ctx, { cx: cx0, cy: cy0, r: r0 }, '普攻', () => {}, {
+        accent: P.gold, motif: 'slash', sublabel: '待命', disabled: true, dimmed: true, fontSize: 15,
+      });
+    }
   }
 
   private targetName(uid: string): string {
@@ -947,15 +1504,15 @@ export class ClassicScene {
     return grave?.name ?? grave?.entry?.name ?? uid;
   }
 
-  private gestureRegion(rect: Rect, key: string, options: () => RingOption<Action>[], tap: () => void): void {
+  private gestureRegion(rect: Rect, key: string, options: () => RingOption<Action>[], tap: () => void, circle?: Circle): void {
     const revision = this.room?.revision ?? -1;
     const begin = (x: number, y: number) => {
       if (!this.foreground || this.room?.revision !== revision) return;
       if (this.ringKey !== key) { this.ringPage = 0; this.ringKey = key; }
       this.ring = { x, y, px: x, py: y, page: this.ringPage, revision, options: options() };
     };
-    this.stage.addHitRegion({ ...rect, onTap: tap, onHold: begin,
-      onDragStart: () => begin(rect.x + rect.w / 2, rect.y + rect.h / 2),
+    this.stage.addHitRegion({ ...rect, circle, onTap: tap, onHold: begin,
+      onDragStart: () => begin(circle ? circle.cx : rect.x + rect.w / 2, circle ? circle.cy : rect.y + rect.h / 2),
       onDragMove: (x, y) => { if (this.ring) { this.ring.px = x; this.ring.py = y; } },
       onDragCancel: () => this.cancelGesture(),
       onDrop: (x, y) => {
@@ -976,18 +1533,51 @@ export class ClassicScene {
     const r = this.ring, ctx = this.stage.ctx, options = ringPage(r.options, r.page);
     const points = ringPoints(r.x, r.y, options.length, this.stage.touchScale);
     const hovered = ringHit(points, r.px, r.py);
-    const width = options.length >= 4 ? 70 : 124;
+
+    ctx.save();
+    // Anchor halo & radial spokes
+    ctx.beginPath(); ctx.arc(r.x, r.y, 16, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(244, 200, 106, 0.16)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(244, 200, 106, 0.55)'; ctx.lineWidth = 1.5; ctx.stroke();
+
     points.forEach((p, i) => {
-      fillRoundRect(ctx, p.x - width / 2, p.y - 19, width, 38, 12, i === hovered ? P.violetDark : P.bgCard);
-      strokeRoundRect(ctx, p.x - width / 2, p.y - 19, width, 38, 12, i === hovered ? P.gold : P.borderBright, 1.5);
-      drawClippedText(ctx, options[i].label, p.x, p.y, width - 8, P.textMain, '600 15px sans-serif', 'center', 'middle');
+      ctx.beginPath(); ctx.moveTo(r.x, r.y); ctx.lineTo(p.x, p.y);
+      ctx.strokeStyle = i === hovered ? 'rgba(244, 200, 106, 0.65)' : 'rgba(130, 150, 210, 0.24)';
+      ctx.lineWidth = i === hovered ? 2 : 1;
+      ctx.setLineDash(i === hovered ? [] : [3, 4]);
+      ctx.stroke();
     });
+    ctx.setLineDash([]);
+
+    // Active finger pointer beam
+    if (Math.hypot(r.px - r.x, r.py - r.y) > 12) {
+      ctx.beginPath(); ctx.moveTo(r.x, r.y); ctx.lineTo(r.px, r.py);
+      ctx.strokeStyle = 'rgba(244, 200, 106, 0.85)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(r.px, r.py, 5, 0, Math.PI * 2);
+      ctx.fillStyle = P.gold; ctx.fill();
+    }
+
+    const width = options.length >= 4 ? 78 : 122;
+    const height = 40;
+    points.forEach((p, i) => {
+      const opt = options[i];
+      const isHover = i === hovered;
+      const isCancel = !opt.value && !opt.next;
+      const fill = isHover ? (isCancel ? '#4a2135' : '#352766') : isCancel ? 'rgba(34, 22, 38, 0.94)' : 'rgba(24, 31, 56, 0.95)';
+      const stroke = isHover ? P.gold : isCancel ? 'rgba(241, 108, 141, 0.65)' : opt.next ? P.cyan : P.borderBright;
+      fillRoundRect(ctx, p.x - width / 2, p.y - height / 2, width, height, height / 2, fill);
+      strokeRoundRect(ctx, p.x - width / 2, p.y - height / 2, width, height, height / 2, stroke, isHover ? 2 : 1.4);
+      drawClippedText(ctx, opt.label, p.x, p.y + 0.5, width - 12, isHover ? P.gold : isCancel ? '#ff9eb7' : P.textMain, '700 13px "PingFang SC", sans-serif', 'center', 'middle');
+    });
+
     if (hovered >= 0 && options.length >= 4) {
       const x = Math.max(140, Math.min(1140, r.x));
       const y = Math.max(30, Math.min(690, r.y));
-      fillRoundRect(ctx, x - 130, y - 20, 260, 40, 12, P.bgDeep);
-      drawClippedText(ctx, options[hovered].label, x, y, 245, P.gold, '700 17px sans-serif', 'center', 'middle');
+      fillRoundRect(ctx, x - 124, y - 20, 248, 40, 20, 'rgba(14, 18, 36, 0.96)');
+      strokeRoundRect(ctx, x - 124, y - 20, 248, 40, 20, P.gold, 1.5);
+      drawClippedText(ctx, options[hovered].label, x, y + 0.5, 228, P.gold, '700 15px "PingFang SC", sans-serif', 'center', 'middle');
     }
+    ctx.restore();
   }
 
   private renderOverlay(left: number, right: number): void {

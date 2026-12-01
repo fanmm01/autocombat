@@ -37,7 +37,7 @@ const artifacts = path.resolve(process.env.UI_TEST_ARTIFACTS || path.join(root, 
       scene.catalog = catalog; window.profile = { coins: 400, unlocked: names.map((_, i) => `Y${i + 1}`), starters: [], prices: {} }; scene.profile = profile;
       window.render = () => { stage.beginFrame(); scene.render(); stage.endFrame(); };
       window.touch = (x, y) => ({ changedTouches: [{ identifier: 1, clientX: x, clientY: y }], touches: [{ identifier: 1, clientX: x, clientY: y }] });
-      window.tournament = { id: 'tour', classic: { account_id: 'fixture', claimed: true, prize: 0 }, phase: 'regular', status: 'paused', format: '1v1',
+      window.tournament = { id: 'tour', classic: { account_id: 'fixture', claimed: false, sandbox: true, placement: 1 }, speed: 2, phase: 'regular', status: 'paused', format: '1v1',
         teams: names.map((_, i) => [`Y${i + 1}`]), standings: names.map((_, id) => ({ id, points: (18 - id) * 1.5, wins: 12 - Math.floor(id / 2), battles: 16 })),
         completed: 144, schedule: Array(144).fill({}), results: [], series: [], revision: 1, message: '常规赛战绩 · 上下滑动查看全部队伍' };
       render();
@@ -79,9 +79,34 @@ const artifacts = path.resolve(process.env.UI_TEST_ARTIFACTS || path.join(root, 
     assert.equal(restored.stored.kind, 'tournament');
     await page.evaluate(() => render());
     await page.screenshot({ path: path.join(artifacts, 'auto-restored-tournament.png') });
+    await page.evaluate(() => {
+      scene.tournament = { ...scene.tournament, status: 'running' };
+      wx.cloud.callContainer = options => {
+        requests.push({ path: options.path, method: options.method, data: options.data });
+        const updated = { ...scene.tournament, revision: scene.tournament.revision + 1,
+          ...(options.data.op === 'speed' ? { speed: options.data.speed } : { status: 'running', operation: options.data.op }) };
+        queueMicrotask(() => options.success({ statusCode: 200, data: updated }));
+      };
+      render(); handlers.start(touch(984, 201)); handlers.end(touch(984, 201));
+    });
+    await page.waitForFunction(() => scene.tournament.speed === 4 && !scene.busy);
+    await page.evaluate(() => render());
+    await page.screenshot({ path: path.join(artifacts, 'tournament-speed-4x.png') });
+    await page.evaluate(() => {
+      scene.tournament = { ...scene.tournament, phase: 'playoffs', status: 'paused' }; scene.series = 'qf';
+      render(); handlers.start(touch(1120, 201)); handlers.end(touch(1120, 201)); render();
+    });
+    assert.equal(await page.evaluate(() => scene.tournamentSimulationMode), 'turn');
+    await page.screenshot({ path: path.join(artifacts, 'tournament-turn-mode.png') });
+    await page.evaluate(() => { handlers.start(touch(300, 650)); handlers.end(touch(300, 650)); });
+    await page.waitForFunction(() => scene.tournament.operation === 'turn_game' && !scene.busy);
+    const speedControls = await page.evaluate(() => ({ speed: scene.tournament.speed, operation: scene.tournament.operation,
+      posted: requests.filter(request => request.method === 'POST').map(request => request.data) }));
+    assert.equal(speedControls.speed, 4); assert.equal(speedControls.posted[0].op, 'speed');
+    assert.equal(speedControls.posted[0].speed, 4); assert.equal(speedControls.posted[1].op, 'turn_game');
     assert.deepEqual(errors, []);
     await page.evaluate(() => { scene.onLeave(); stage.feedback.mixer.dispose(); });
-    fs.writeFileSync(path.join(artifacts, 'report.json'), JSON.stringify({ environment: 'Real Edge Canvas with wx and network fixtures', roster, standings, restored, errors }, null, 2));
+    fs.writeFileSync(path.join(artifacts, 'report.json'), JSON.stringify({ environment: 'Real Edge Canvas with wx and network fixtures', roster, standings, restored, speedControls, errors }, null, 2));
     console.log('Classic UI Canvas: horizontal roster, swipe/tap separation, full standings scroll, automatic latest-save restore passed.');
     console.log(`Artifacts: ${artifacts}`);
   } finally { await browser.close(); }

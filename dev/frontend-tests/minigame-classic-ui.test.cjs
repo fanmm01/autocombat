@@ -117,3 +117,48 @@ test('late restore responses cannot navigate after returning to setup, leaving, 
     assert.equal(f.scene.view, 'setup'); assert.equal(f.storage.has(classicSaveKey('bob')), false); assert.equal(f.scene.room, null); f.scene.onLeave();
   }
 });
+
+test('tournament speed selector uses the web 1/2/4 settings and is usable during simulation', async () => {
+  const f = fixture(); f.scene.view = 'tournament';
+  f.scene.tournament = { ...tour(), status: 'running', speed: 2, classic: { claimed: false, sandbox: true } };
+  const calls = [];
+  f.scene.post = async (route, payload) => { calls.push({ route, payload }); return { ...f.scene.tournament, speed: payload.speed, revision: 2 }; };
+  f.render();
+  f.handlers.start(touch(984, 201)); f.handlers.end(touch(984, 201)); await settle();
+  assert.equal(calls[0].payload.op, 'speed'); assert.equal(calls[0].payload.speed, 4);
+  assert.equal(calls[0].route, '/tournaments/t/advance'); assert.equal(f.scene.tournament.speed, 4);
+  assert.equal(f.scene.tournament.status, 'running'); f.scene.onLeave();
+});
+
+test('tournament mode selector routes to the same direct and turn operations as the web', async () => {
+  const f = fixture(); f.scene.view = 'tournament';
+  f.scene.tournament = { ...tour(), phase: 'playoffs', classic: { claimed: false, sandbox: true, placement: 1 }, speed: 2 };
+  f.scene.series = 'qf'; const calls = [];
+  f.scene.post = async (route, payload) => { calls.push(payload); return { ...f.scene.tournament, revision: 2, status: 'running' }; };
+  f.render(); f.handlers.start(touch(1120, 201)); f.handlers.end(touch(1120, 201)); f.render();
+  assert.equal(f.scene.tournamentSimulationMode, 'turn'); assert.ok(f.drawn.includes('逐回合模拟选中场次'));
+  f.handlers.start(touch(300, 650)); f.handlers.end(touch(300, 650)); await settle();
+  assert.equal(calls[0].op, 'turn_game'); assert.equal(calls[0].series, 'qf'); f.scene.onLeave();
+});
+
+test('regular season stays in direct simulation and stale speed responses cannot replace another screen', async () => {
+  const f = fixture(); f.scene.view = 'tournament';
+  f.scene.tournament = { ...tour(), speed: 2, classic: { claimed: false } }; f.scene.tournamentSimulationMode = 'turn'; f.render();
+  assert.ok(f.drawn.includes('直接模拟'));
+  f.handlers.start(touch(1120, 201)); f.handlers.end(touch(1120, 201)); assert.equal(f.scene.tournamentSimulationMode, 'turn');
+  let finish; f.scene.post = () => new Promise(resolve => { finish = resolve; });
+  const work = f.scene.setTournamentSpeed(4); f.scene.returnToSetup();
+  finish({ ...tour(), speed: 4, revision: 2 }); await work;
+  assert.equal(f.scene.tournament, null); assert.equal(f.scene.view, 'setup'); f.scene.onLeave();
+});
+
+test('new standard and half-transformed autochess scenes both start at 2x', () => {
+  const f = fixture(), { MatchScene } = bundle('minigame/src/scenes/MatchScene.ts');
+  for (const ruleset of ['standard', 'half_hs']) {
+    const match = new MatchScene({ stage: f.stage, getAccount: () => null, setAccount() {}, getCatalog: () => null, backToLobby() {} });
+    match.schedulePrepAutoStart = () => {};
+    match.onEnter({ id: 'm', round_num: 1, ruleset, phase: 'prep', player: { id: 'p' }, combat_frames: [] });
+    assert.equal(match.combatSpeed, 2); assert.equal(match.playback.speed, 2); match.onLeave();
+  }
+  f.scene.onLeave();
+});
