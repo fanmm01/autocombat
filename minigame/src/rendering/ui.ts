@@ -46,6 +46,8 @@ export interface HitRegion extends Rect {
 
 export interface ScrollZone extends Rect {
   key: string;
+  axis?: 'x' | 'y';
+  contentWidth?: number;
   contentHeight: number;
   onScroll: (nextOffset: number) => void;
   getOffset: () => number;
@@ -472,6 +474,7 @@ export class Stage {
   private downX = 0;
   private downY = 0;
   private lastY = 0;
+  private lastX = 0;
   private dragging = false;
   private activeScroll: ScrollZone | null = null;
 
@@ -656,7 +659,7 @@ export class Stage {
       const t = e.changedTouches[0]; if (!t) return;
       this.feedback.unlock();
       const pt = this.toVirtual(t.clientX, t.clientY);
-      this.activeTouchId = t.identifier; this.downX = pt.x; this.downY = pt.y; this.lastY = pt.y;
+      this.activeTouchId = t.identifier; this.downX = pt.x; this.downY = pt.y; this.lastY = pt.y; this.lastX = pt.x;
       this.dragging = false; this.activeScroll = null;
       this.captured = null;
       for (let i = this.hitRegions.length - 1; i >= 0; i--) {
@@ -688,10 +691,12 @@ export class Stage {
         if (!wasDragging && !this.held) this.captured.onDragStart(pt.x, pt.y);
         this.captured.onDragMove?.(pt.x, pt.y);
       } else if (this.dragging && this.activeScroll) {
-        const max = Math.max(0, this.activeScroll.contentHeight - this.activeScroll.h);
-        this.activeScroll.onScroll(Math.max(0, Math.min(max, this.activeScroll.getOffset() - (pt.y - this.lastY))));
+        const horizontal = this.activeScroll.axis === 'x';
+        const max = Math.max(0, horizontal ? (this.activeScroll.contentWidth ?? 0) - this.activeScroll.w : this.activeScroll.contentHeight - this.activeScroll.h);
+        const delta = horizontal ? pt.x - this.lastX : pt.y - this.lastY;
+        this.activeScroll.onScroll(Math.max(0, Math.min(max, this.activeScroll.getOffset() - delta)));
       }
-      this.lastY = pt.y;
+      this.lastY = pt.y; this.lastX = pt.x;
     });
     const finish = (e: WxTouchEvent, cancelled: boolean) => {
       const t = e.changedTouches.find(c => c.identifier === this.activeTouchId); if (!t) return;

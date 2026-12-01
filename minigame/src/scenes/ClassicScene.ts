@@ -4,6 +4,8 @@ import { ClassicPlayback } from '../rendering/classicPlayback';
 import { ClassicVfx, classicPoses } from '../rendering/classicVfx';
 import { MotionQuality, type Quality } from '../rendering/combatMotion';
 import { ringHit, ringPage, ringPoints, type RingOption } from '../components/classicGesture';
+import { classicSaveKey, recentClassicSaves, type ClassicSave } from '../components/classicSaves';
+import { readStorage, writeStorage } from '../platform/wechat/storage';
 import { LongPoller } from '../net/poller';
 import { PALETTE as P, Stage, confirmAction, drawButton, drawClippedText, drawEmblemBadge,
   drawProgressBar, fillRoundRect, strokeRoundRect, promptInput, type Rect } from '../rendering/ui';
@@ -51,6 +53,8 @@ export class ClassicScene {
   private readonly logRows = new Map<number, BattleEvent>();
   private optionActions: { label: string; action: Action }[] = [];
   private scroll = 0;
+  private rosterOffset = 0;
+  private navigation = 0;
   private skillPage = 0;
   private parameterSkill: Effect | null = null;
   private parameters: Record<string, number | string> = {};
@@ -76,7 +80,7 @@ export class ClassicScene {
 
   get animating(): boolean { return this.view === 'room' && this.playback.animating; }
 
-  constructor(private stage: Stage, private back: () => void) {
+  constructor(private stage: Stage, private back: () => void, private getAccountId: () => string | null = () => null) {
     this.poller = new LongPoller(() => this.poll(), err => {
       if (this.active && this.foreground) this.stage.showToast(err.message);
     });
@@ -85,6 +89,7 @@ export class ClassicScene {
   onEnter(): void {
     this.active = true;
     this.epoch++;
+    this.navigation++;
     this.busy = false;
     this.view = 'setup';
     this.room = null;
@@ -94,23 +99,28 @@ export class ClassicScene {
     this.overlay = '';
     this.advanceAfterFollow = false;
     this.profile = null;
+    this.rosterOffset = 0;
     void this.run(async () => {
       const epoch = this.epoch;
+      const navigation = this.navigation, account = this.getAccountId();
       const [profile, catalog, matches, tournaments, settings] = await Promise.all([
         getClassicProfile(), classicCatalog(), api<{ matches: Effect[] }>('/classic/matches'),
         api<{ tournaments: Effect[] }>('/tournaments'), api<Effect>('/settings').catch((): Effect => ({})),
       ]);
-      if (epoch !== this.epoch) return;
+      if (epoch !== this.epoch || account !== this.getAccountId()) return;
       this.profile = profile;
       this.catalog = catalog;
       this.matches = matches.matches;
       this.tournaments = tournaments.tournaments.filter(t => t.classic);
       const defaults = settings.values?.PLAYOFF_CONFIG ?? settings.effective?.PLAYOFF_CONFIG ?? settings.PLAYOFF_CONFIG;
       if (defaults) this.playoff = defaults;
+      if (account && this.foreground && this.view === 'setup' && !this.overlay && navigation === this.navigation)
+        await this.restoreRecent(account, navigation);
     });
   }
 
   onLeave(): void {
+    this.navigation++;
     this.active = false; this.epoch++; this.roomSession++; this.poller.stop(); this.cancelGesture();
     this.playback.reset(null); this.vfx.clear(); this.recovery = null; this.stage.feedback.setCombat(false); this.stage.cancelTouch();
   }
@@ -212,8 +222,10 @@ export class ClassicScene {
 
   private openRoom(room: ClassicRoom): void {
     if (!this.active) return;
+    this.navigation++;
     this.roomSession++; this.recovery = null;
     this.choicesLoading = -1;
+    this.motionQuality.reset();
     this.logs = [];
     this.logRows.clear();
     this.view = 'room';
@@ -224,6 +236,9 @@ export class ClassicScene {
     this.inspected = this.selected[0] ?? '';
     this.skillPage = 0;
     this.roomState(room, [], true);
+    const tournamentId = room.classic.tournament_id;
+    const id = tournamentId ?? room.classic.id;
+    if (typeof id === 'string') this.rememberSave({ kind: tournamentId ? 'tournament' : 'match', id, view: 'room', roomCode: room.code, openedAt: Date.now() });
     this.poller.stop();
     this.poller.start();
   }
@@ -323,8 +338,13 @@ export class ClassicScene {
   }
 
   private async openTournament(id: string): Promise<void> {
+    const navigation = ++this.navigation, epoch = this.epoch, account = this.getAccountId();
     const t = await api<Effect>(`/tournaments/${id}`);
-    if (!this.active) return;
+    if (!this.active || !this.foreground || navigation !== this.navigation || epoch !== this.epoch || account !== this.getAccountId()) return;
+    this.applyTournament(t);
+  }
+
+  private applyTournament(t: Effect): void {
     this.tournament = t;
     this.view = 'tournament';
     this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.stage.feedback.setCombat(false);
@@ -335,6 +355,53 @@ export class ClassicScene {
     this.scroll = 0;
     this.poller.stop();
     this.poller.start();
+    this.rememberSave({ kind: 'tournament', id: t.id, view: 'tournament', openedAt: Date.now() });
+  }
+
+  private rememberSave(save: ClassicSave): void {
+    const account = this.getAccountId();
+    if (account) writeStorage(classicSaveKey(account), save);
+  }
+
+  private async restoreRecent(account: string, navigation: number): Promise<void> {
+    const candidates = recentClassicSaves(this.matches, this.tournaments, readStorage(classicSaveKey(account)));
+    const current = () => this.active && this.foreground && this.getAccountId() === account && this.navigation === navigation && this.view === 'setup' && !this.overlay;
+    for (const save of candidates.slice(0, 3)) {
+      try {
+        if (save.kind === 'match') {
+          const room = await api<ClassicRoom>(`/classic/matches/${encodeURIComponent(save.id)}`);
+          if (!current()) return;
+          this.tournament = null; this.openRoom(room);
+        } else {
+          const tournament = await api<Effect>(`/tournaments/${encodeURIComponent(save.id)}`);
+          if (!current()) return;
+          if (save.view === 'room' && save.roomCode && tournament.current?.room === save.roomCode) {
+            try {
+              const room = await getClassicRoom(save.roomCode);
+              if (!current()) return;
+              if (room.classic.tournament_id === save.id) {
+                this.tournament = tournament; this.openRoom(room); return;
+              }
+            } catch (err) {
+              if (!(err instanceof ApiError) || ![403, 404].includes(err.status)) throw err;
+            }
+          }
+          if (!current()) return;
+          this.applyTournament(tournament);
+        }
+        return;
+      } catch (err) {
+        if (!current()) return;
+        if (!(err instanceof ApiError) || ![403, 404].includes(err.status)) break;
+      }
+    }
+    if (candidates.length && current()) { this.show('saves'); this.stage.showToast('最近存档暂时无法打开，请选择其他存档'); }
+  }
+
+  private returnToSetup(): void {
+    this.navigation++; this.poller.stop(); this.roomSession++;
+    this.playback.reset(null); this.vfx.clear(); this.stage.cancelTouch(); this.stage.feedback.setCombat(false);
+    this.view = 'setup'; this.room = null; this.tournament = null; this.scroll = 0; this.overlay = '';
   }
 
   private async create(): Promise<void> {
@@ -390,6 +457,7 @@ export class ClassicScene {
     strokeRoundRect(this.stage.ctx, rect.x, rect.y, rect.w, rect.h, 12, P.border, 1);
   }
   private show(overlay: typeof this.overlay): void {
+    if (this.view === 'setup') this.navigation++;
     this.stage.cancelTouch();
     this.ring = null;
     this.scroll = 0;
@@ -400,13 +468,19 @@ export class ClassicScene {
     const ctx = this.stage.ctx;
     ctx.save(); ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
     const scroll = Math.max(0, Math.min(this.scroll, count * height - rect.h));
+    this.scroll = scroll;
     for (let i = 0; i < count; i++) {
       const y = rect.y + i * height - scroll;
       if (y + height > rect.y && y < rect.y + rect.h) draw(i, y);
     }
     ctx.restore();
+    if (count * height > rect.h) {
+      const thumbHeight = Math.max(24, rect.h * rect.h / (count * height));
+      fillRoundRect(ctx, rect.x + rect.w - 5, rect.y, 4, rect.h, 2, P.border);
+      fillRoundRect(ctx, rect.x + rect.w - 5, rect.y + (rect.h - thumbHeight) * scroll / (count * height - rect.h), 4, thumbHeight, 2, P.goldSoft);
+    }
     this.stage.addScrollZone({ ...rect, key: `classic-${this.view}-${this.overlay}`, contentHeight: count * height,
-      getOffset: () => scroll, onScroll: value => { this.scroll = value; } });
+      getOffset: () => this.scroll, onScroll: value => { this.scroll = value; } });
   }
 
   render(): void {
@@ -420,7 +494,7 @@ export class ClassicScene {
       if (this.ended && !this.playback.blocked && !this.resultSounded) {
         this.resultSounded = true;
         const winner = this.room.snapshot.result?.winner;
-        this.stage.feedback.play(winner === this.side ? 'win' : 'lose', true);
+        this.stage.feedback.play(this.side === 'spectator' || winner === this.side ? 'win' : 'lose', true);
       }
     }
     const ctx = this.stage.ctx;
@@ -429,7 +503,7 @@ export class ClassicScene {
     this.button({ x: left, y: 12, w: 105, h: 42 }, this.view === 'setup' ? '← 大厅' : '← 返回', () => {
       if (this.view === 'setup') this.back();
       else if (this.tournament && this.view === 'room') void this.run(() => this.openTournament(this.tournament!.id));
-      else { this.poller.stop(); this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.stage.feedback.setCombat(false); this.view = 'setup'; this.room = null; this.tournament = null; this.scroll = 0; this.overlay = ''; }
+      else this.returnToSetup();
     });
     this.label(this.view === 'room' ? `经典战斗 · 第 ${this.playback.snapshot?.state.round ?? this.room?.snapshot.state.round ?? 0} 回合` : '经典战斗', left + 122, 35, 290, P.textMain, 22);
     if (this.view === 'room' && this.room?.classic.tournament_id) {
@@ -441,7 +515,10 @@ export class ClassicScene {
     if (this.view === 'tournament') this.renderTournament(left, right);
     if (this.view === 'room') this.renderRoom(left, right);
     if (this.ring) this.renderRing();
-    if (this.overlay) { this.stage.menuFeedback = true; this.renderOverlay(left, right); this.stage.menuFeedback = false; }
+    if (this.overlay) {
+      this.stage.menuFeedback = ['wiki', 'settings', 'log', 'saves'].includes(this.overlay);
+      this.renderOverlay(left, right); this.stage.menuFeedback = false;
+    }
     if (this.playback.caughtUpUntil > now) this.label('已同步最新战况', 520, 516, 300, P.textSub, 12);
     if (this.view === 'room' && this.openingAt && now - this.openingAt < 650 && this.quality !== 'minimal') {
       ctx.save(); ctx.globalAlpha = Math.sin((now - this.openingAt) / 650 * Math.PI);
@@ -455,7 +532,7 @@ export class ClassicScene {
     this.panel(box);
     const tabs: [Mode, string][] = [['free', '自由对战'], ['tournament', '锦标赛'], ['sandbox', '沙盒']];
     tabs.forEach(([mode, label], i) => this.button({ x: left + 18 + 132 * i, y: 91, w: 122, h: 46 }, label, () => {
-      this.mode = mode; this.rosterSide = 'Y'; this.teams = { Y: [], X: [] }; this.scroll = 0;
+      this.navigation++; this.mode = mode; this.rosterSide = 'Y'; this.teams = { Y: [], X: [] }; this.scroll = 0; this.rosterOffset = 0;
     }, this.mode === mode));
     this.button({ x: right - 151, y: 91, w: 132, h: 46 }, '赛事／存档', () => void this.run(async () => {
       const [m, t] = await Promise.all([api<{ matches: Effect[] }>('/classic/matches'), api<{ tournaments: Effect[] }>('/tournaments')]);
@@ -471,31 +548,56 @@ export class ClassicScene {
     const width = (box.w - 55) / 2;
     this.button({ x: left + 20, y: 206, w: width, h: 46 }, `报名队  ${this.teams.Y.map(s => this.name(s)).join('、') || '请选择'}`, () => { this.rosterSide = 'Y'; }, this.rosterSide === 'Y');
     if (this.mode !== 'tournament') this.button({ x: left + width + 35, y: 206, w: width, h: 46 }, `对方队  ${this.teams.X.map(s => this.name(s)).join('、') || '请选择'}`, () => { this.rosterSide = 'X'; }, this.rosterSide === 'X');
-    const roster = { x: left + 18, y: 266, w: box.w - 36, h: 353 };
-    const col = roster.w / 4;
-    this.scrollList(roster, Math.ceil(this.catalog.length / 4), 78, (row, y) => {
-      this.catalog.slice(row * 4, row * 4 + 4).forEach((c, index) => {
-        const x = roster.x + col * index, team = this.teams[this.rosterSide];
-        const unlocked = this.profile?.unlocked.includes(c.serial);
-        const usable = unlocked || this.mode === 'sandbox' || this.rosterSide === 'X';
-        const top = Math.max(y + 5, roster.y), bottom = Math.min(y + 67, roster.y + roster.h);
-        if (bottom - top < 30) return;
-        this.button({ x: x + 3, y: top, w: col - 72, h: bottom - top }, `${c.name}${usable ? '' : ` · ${this.profile?.prices[c.serial] ?? 300}`}`, () => {
-          if (!usable) {
-            void this.run(async () => {
-              if (!await confirmAction('永久解锁', `使用 ${this.profile?.prices[c.serial] ?? 300} 金币解锁 ${c.name}？`)) return;
-              this.profile = await this.post<ClassicProfile>('/classic/unlock', { serial: c.serial });
-            });
-          } else if (team.includes(c.serial)) this.teams[this.rosterSide] = team.filter(s => s !== c.serial);
-          else if (team.length < this.size) team.push(c.serial);
-          else this.stage.showToast('队伍已满，先取消一名角色');
-        }, team.includes(c.serial), this.busy);
-        this.button({ x: x + col - 64, y: top, w: 59, h: bottom - top }, '百科', () => this.wikiFor(c.serial));
-      });
-    });
+    this.renderRoster({ x: left + 18, y: 266, w: box.w - 36, h: 353 });
     this.label(this.mode === 'tournament' ? notice : '点击角色选人。沙盒可使用全部角色。', left + 22, 664, box.w - 245, P.textSub);
     this.button({ x: right - 196, y: 635, w: 176, h: 48 }, this.mode === 'tournament' ? '创建锦标赛' : '进入战斗', () => void this.run(() => this.create()),
       true, this.busy || this.teams.Y.length !== this.size || (this.mode !== 'tournament' && this.teams.X.length !== this.size));
+  }
+
+  private renderRoster(rect: Rect): void {
+    const ctx = this.stage.ctx, width = 166, gap = 12, y = rect.y + 23;
+    const contentWidth = Math.max(0, this.catalog.length * (width + gap) - gap);
+    this.rosterOffset = Math.max(0, Math.min(this.rosterOffset, contentWidth - rect.w));
+    ctx.save(); ctx.beginPath(); ctx.rect(rect.x, rect.y, rect.w, rect.h); ctx.clip();
+    this.catalog.forEach((c, index) => {
+      const x = rect.x + index * (width + gap) - this.rosterOffset;
+      if (x + width <= rect.x || x >= rect.x + rect.w) return;
+      const selected = this.teams[this.rosterSide].includes(c.serial);
+      const usable = this.profile?.unlocked.includes(c.serial) || this.mode === 'sandbox' || this.rosterSide === 'X';
+      fillRoundRect(ctx, x, y, width, 253, 12, selected ? P.violetDark : P.bgCard);
+      strokeRoundRect(ctx, x, y, width, 253, 12, selected ? P.gold : P.borderBright, selected ? 2 : 1);
+      drawEmblemBadge(ctx, x + width / 2, y + 64, 37, c.emblem, c.color, selected ? P.gold : P.borderBright);
+      drawClippedText(ctx, c.name, x + width / 2, y + 126, width - 18, P.textMain, '700 18px sans-serif', 'center');
+      drawClippedText(ctx, c.role, x + width / 2, y + 154, width - 18, P.textSub, '13px sans-serif', 'center');
+      drawClippedText(ctx, selected ? '✓ 已选择' : usable ? '点击选择' : `${this.profile?.prices[c.serial] ?? 300} 金币解锁`,
+        x + width / 2, y + 186, width - 18, selected ? P.gold : usable ? P.textSub : P.amber, '600 14px sans-serif', 'center');
+      fillRoundRect(ctx, x + 8, y + 208, width - 16, 36, 8, P.bgPanel);
+      drawClippedText(ctx, '角色百科', x + width / 2, y + 231, width - 20, P.textSub, '14px sans-serif', 'center');
+      const hitLeft = Math.max(x, rect.x), hitRight = Math.min(x + width, rect.x + rect.w);
+      if (!this.busy) this.stage.addHitRegion({ x: hitLeft, y, w: hitRight - hitLeft, h: 201, onTap: () => this.selectRoster(c) });
+      const wikiLeft = Math.max(x + 8, rect.x), wikiRight = Math.min(x + width - 8, rect.x + rect.w);
+      if (wikiRight > wikiLeft) this.stage.addHitRegion({ x: wikiLeft, y: y + 208, w: wikiRight - wikiLeft, h: 36, onTap: () => this.wikiFor(c.serial) });
+    });
+    ctx.restore();
+    this.stage.addScrollZone({ ...rect, key: 'classic-roster', axis: 'x', contentWidth, contentHeight: rect.h,
+      getOffset: () => this.rosterOffset, onScroll: offset => { this.rosterOffset = offset; } });
+    const max = Math.max(0, contentWidth - rect.w), thumb = contentWidth > rect.w ? Math.max(42, rect.w * rect.w / contentWidth) : rect.w;
+    fillRoundRect(ctx, rect.x, rect.y + rect.h - 35, rect.w, 4, 2, P.border);
+    fillRoundRect(ctx, rect.x + (max ? this.rosterOffset / max * (rect.w - thumb) : 0), rect.y + rect.h - 35, thumb, 4, 2, P.goldSoft);
+    this.label(`${max ? '← 左右滑动选择角色 →' : '点击角色选择'}   ${this.teams[this.rosterSide].length}/${this.size} 人`, rect.x + 2, rect.y + rect.h - 8, rect.w - 4, P.textSub, 13);
+  }
+
+  private selectRoster(c: Character): void {
+    const team = this.teams[this.rosterSide];
+    const usable = this.profile?.unlocked.includes(c.serial) || this.mode === 'sandbox' || this.rosterSide === 'X';
+    if (!usable) {
+      void this.run(async () => {
+        if (!await confirmAction('永久解锁', `使用 ${this.profile?.prices[c.serial] ?? 300} 金币解锁 ${c.name}？`)) return;
+        this.profile = await this.post<ClassicProfile>('/classic/unlock', { serial: c.serial });
+      });
+    } else if (team.includes(c.serial)) this.teams[this.rosterSide] = team.filter(s => s !== c.serial);
+    else if (team.length < this.size) team.push(c.serial);
+    else this.stage.showToast('队伍已满，先取消一名角色');
   }
 
   private team(t: Effect, index: number | string | null): string {
@@ -517,10 +619,20 @@ export class ClassicScene {
       this.tournamentTab = name; this.scroll = 0; this.bracketOffset = 0;
     }, this.tournamentTab === name));
     const list = { x: left + 20, y: 232, w: box.w - 40, h: 371 };
-    if (this.tournamentTab === '排名') this.scrollList(list, t.standings.length, 45, (i, y) => {
-      const r = t.standings[i];
-      this.label(`${i + 1}    ${this.team(t, r.id)}    ${r.points.toFixed(2)} 分    ${r.wins}/${r.battles} 胜`, list.x + 8, y + 24, list.w - 16, r.id === 0 ? P.gold : P.textMain);
-    });
+    if (this.tournamentTab === '排名') {
+      this.label('排名', list.x + 8, list.y + 20, 60, P.textSub, 14);
+      this.label('队伍', list.x + 76, list.y + 20, list.w * .6, P.textSub, 14);
+      this.label('积分', list.x + list.w * .73, list.y + 20, list.w * .12, P.textSub, 14);
+      this.label('胜 / 场', list.x + list.w * .86, list.y + 20, list.w * .12, P.textSub, 14);
+      const body = { ...list, y: list.y + 32, h: list.h - 32 };
+      this.scrollList(body, t.standings.length, 45, (i, y) => {
+        const r = t.standings[i], color = r.id === 0 ? P.gold : P.textMain;
+        this.label(String(i + 1), list.x + 12, y + 25, 52, color);
+        this.label(this.team(t, r.id), list.x + 76, y + 25, list.w * .73 - 90, color);
+        this.label(r.points.toFixed(2), list.x + list.w * .73, y + 25, list.w * .12, color);
+        this.label(`${r.wins} / ${r.battles}`, list.x + list.w * .86, y + 25, list.w * .12 - 8, color);
+      });
+    }
     if (this.tournamentTab === '赛图' || this.tournamentTab === '轮次') {
       if (this.tournamentTab === '赛图') this.renderBracket(list, t);
       else this.renderSeries(list, t.series, t);
@@ -551,7 +663,7 @@ export class ClassicScene {
       }
       if (t.classic.placement != null && !t.classic.sandbox) controls.push(['领奖并结束参赛', () => this.participation('claim')]);
       if (!t.classic.sandbox) controls.push(['转为沙盒', () => this.participation('sandbox')]);
-    } else this.label(`已领取 ${t.classic.prize} 金币`, left + 22, 656, 275, P.gold);
+    } else this.label(`已领取 ${t.classic.prize ?? 0} 金币`, left + 22, 656, 275, P.gold);
     const buttonWidth = Math.min(176, (box.w - 44) / Math.max(1, controls.length) - 9);
     controls.forEach(([label, fn, disabled], i) => this.button({ x: left + 20 + i * (buttonWidth + 9), y: 626, w: buttonWidth, h: 52 }, label,
       () => void this.run(fn), i === 0, disabled || this.busy));
@@ -609,7 +721,7 @@ export class ClassicScene {
     columns.forEach((column, i) => this.label(column[0].stage, rect.x + i * width + 66, rect.y + 18, width - 119, P.textSub, 15));
     this.button({ x: rect.x + 4, y: rect.y, w: 53, h: 36 }, '←', () => { this.bracketOffset = start - 1; this.scroll = 0; }, false, start <= 0);
     this.button({ x: rect.x + rect.w - 57, y: rect.y, w: 53, h: 36 }, '→', () => { this.bracketOffset = start + 1; this.scroll = 0; }, false, start + 3 >= rounds.length);
-    this.stage.addScrollZone({ ...body, key: 'classic-bracket', contentHeight: maxRows * height, getOffset: () => scroll, onScroll: offset => { this.scroll = offset; } });
+    this.stage.addScrollZone({ ...body, key: 'classic-bracket', contentHeight: maxRows * height, getOffset: () => this.scroll, onScroll: offset => { this.scroll = offset; } });
   }
 
   private source(source: number | string): string { return typeof source === 'number' ? `${source + 1} 号种子` : String(source).replace(/^W:/, '胜 ').replace(/^L:/, '负 ').replace(/^Q:/, '晋级 '); }
@@ -765,7 +877,7 @@ export class ClassicScene {
     }
     this.button({ x: dock.x + dock.w - 188, y: dock.y + 99, w: 168, h: 49 }, this.tournament ? '赛事总览' : '返回编队', () => {
       if (this.tournament) void this.run(() => this.openTournament(this.tournament!.id));
-      else { this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.stage.feedback.setCombat(false); this.view = 'setup'; this.room = null; this.scroll = 0; }
+      else this.returnToSetup();
     }, true);
     if (this.tournament && !room.classic.requires_decision) this.button({ x: dock.x + dock.w - 367, y: dock.y + 99, w: 168, h: 49 }, '下一场', () => void this.run(async () => {
       await this.openTournament(this.tournament!.id);

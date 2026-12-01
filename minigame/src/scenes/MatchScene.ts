@@ -793,7 +793,9 @@ export class MatchScene {
       this.renderFinishedModal(m);
     }
     ctx.restore();
+    stage.menuFeedback = true;
     this.wikiModal.render(stage, this.host.getCatalog(m.ruleset));
+    stage.menuFeedback = false;
     if (import.meta.env.DEV) drawClippedText(ctx,
       `帧 ${this.playback.playedSeq}/${this.playback.receivedSeq} · 队列 ${this.playback.pending} · 追赶 ${this.playback.catchups} · 粒子 ${this.vfx.particles.active} · 声道 ${stage.feedback.mixer.voices}`,
       70, 708, 1100, PALETTE.textMuted, '10px sans-serif');

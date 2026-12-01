@@ -70,6 +70,27 @@ class ClassicPlayTests(unittest.TestCase):
         self.assertEqual(acc['wallet']['coins'], 500 + settlement['coins_earned'])
         self.assertEqual(acc['ranked']['coins'], acc['ranked_half_hs']['coins'])
 
+    def test_save_lists_include_update_times_and_keep_account_boundaries(self):
+        room = self.free()
+        first = self.store.get('classic_match', room['classic']['id'])
+        second = dict(first, id='second')
+        foreign = dict(first, id='foreign', account_id='other-account')
+        for doc, timestamp in ((first, 100), (second, 200), (foreign, 900)):
+            self.store.put('classic_match', doc, updated_at=timestamp)
+        matches = self.get('/classic/matches')['matches']
+        self.assertEqual([(m['id'], m['updated_at']) for m in matches], [('second', 200), (first['id'], 100)])
+        self.assertNotIn('updated_at', self.store.get('classic_match', 'second'))
+
+        tournament = self.post('/tournaments', dict(experience='classic_play', team_size=1,
+            registered_team=self.profile['starters'][:1], seed=4))
+        stored = self.store.get('tournament', tournament['id'])
+        self.store.put('tournament', stored, updated_at=300)
+        other = dict(stored, id='foreign-tournament', classic=dict(stored['classic'], account_id='other-account'))
+        self.store.put('tournament', other, updated_at=1000)
+        tournaments = self.get('/tournaments')['tournaments']
+        self.assertEqual([(t['id'], t['updated_at']) for t in tournaments], [(tournament['id'], 300)])
+        self.assertNotIn('owner', tournaments[0])
+
     def test_preflight_auto_reaction_and_opponent_switch(self):
         room = self.free(size=4)
         path = '/rooms/' + room['code']

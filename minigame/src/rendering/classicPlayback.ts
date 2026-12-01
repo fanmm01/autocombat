@@ -48,9 +48,10 @@ export class ClassicPlayback {
   }
 
   ingest(room: ClassicRoom, events: BattleEvent[]): 'ok' | 'gap' | 'synced' {
-    if (room.code !== this.code || room.revision < this.revision || !this.snapshot) {
+    if (room.code !== this.code || !this.snapshot) {
       this.reset(room); return 'synced';
     }
+    if (room.revision < this.revision) return 'ok';
     if (!this.latest || room.revision >= this.latest.revision) this.latest = room;
     const latest = this.latest;
     if (latest.speed !== this.speed) {
@@ -155,20 +156,23 @@ export class ClassicPlayback {
 /** Project only observed mutations; complete each event with its authoritative snapshot. */
 export function projectStep(before: Snapshot, final: Snapshot, step: PresentationStep): Snapshot {
   let result = applyStep(before, final, step);
+  if (step.kind === 'defeat') result = { ...result, units: result.units.map(unit => unit.uid === step.uid ? { ...unit, hp: 0 } : unit) };
   const uid = ['summon', 'effect', 'item'].includes(step.kind) ? step.target ?? step.uid : step.uid;
   if (step.kind === 'effect' && step.effect) {
-    let ordinal = 0;
     const identity = (effect: Record<string, unknown>) => ['type', 'sourceUserId', 'targetUserId', 'spellIndex', 'spellName', 'auxType', 'effectIndex']
       .map(key => String(effect[key] ?? ''));
+    const occurrences = new Map<string, number>();
+    const projected = before.effects.map(effect => {
+      const id = identity(effect), key = JSON.stringify(id), ordinal = occurrences.get(key) ?? 0;
+      occurrences.set(key, ordinal + 1);
+      return { ...effect, presentationId: effect.presentationId ?? [...id, ordinal] };
+    });
     const same = (effect: Record<string, unknown>) => {
-      if (step.effect_id) {
-        const match = JSON.stringify(identity(effect)) === JSON.stringify(step.effect_id.slice(0, 7));
-        return match && ordinal++ === Number(step.effect_id[7] ?? 0);
-      }
+      if (step.effect_id) return JSON.stringify(effect.presentationId) === JSON.stringify(step.effect_id);
       return effect.type === step.effect?.type && effect.targetUserId === (step.effect?.targetUserId ?? uid) && effect.spellName === step.effect?.spellName;
     };
-    const effects = before.effects.filter(effect => !same(effect));
-    if (step.change !== 'remove') effects.push({ ...step.effect });
+    const effects = projected.filter(effect => !same(effect));
+    if (step.change !== 'remove') effects.push({ ...step.effect, presentationId: step.effect_id });
     result = { ...result, effects };
   }
   if (step.kind === 'sunset' && step.uid) {
@@ -186,7 +190,7 @@ export function projectStep(before: Snapshot, final: Snapshot, step: Presentatio
     result = { ...result, units: result.units.map(unit => {
       if (unit.uid !== uid) return unit;
       if (step.kind === 'transform' && finalUnit) return { ...unit, transformed: finalUnit.transformed,
-        phase: finalUnit.phase, weapon: finalUnit.weapon, mode: finalUnit.mode };
+        phase: step.after ?? finalUnit.phase, weapon: finalUnit.weapon, mode: finalUnit.mode };
       if (step.kind === 'protect') return { ...unit, protected: step.change === 'apply' };
       if (step.kind === 'item' && finalUnit) return { ...unit, inventory: finalUnit.inventory };
       if (step.kind === 'effect' && step.effect && ['status', 'buff'].includes(step.effect.type)) {

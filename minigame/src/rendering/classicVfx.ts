@@ -49,6 +49,12 @@ export function classicPoses(snapshot: Snapshot, cues: ClassicCue[], now: number
       }
       sx += Math.sin(t * Math.PI) * .10; sy -= Math.sin(t * Math.PI) * .06;
     }
+    const reaction = [...own].reverse().find(cue => cue.step.kind === 'reaction' && cue.step.outcome === '成功');
+    if (reaction && !reduced) {
+      const t = clamp01((now - reaction.start) / 220), pulse = Math.sin(t * Math.PI);
+      if (reaction.step.choice === 'dodge') { x += pulse * .16; y -= pulse * .08; }
+      if (reaction.step.choice === 'block') { sx *= 1 - pulse * .12; sy *= 1 + pulse * .08; }
+    }
     const entry = [...cues].reverse().find(cue => cue.step.kind === 'summon' && (cue.step.target ?? cue.step.uid) === unit.uid ||
       cue.step.kind === 'revive' && cue.step.uid === unit.uid);
     const death = [...own].reverse().find(cue => cue.step.kind === 'defeat');

@@ -27,6 +27,9 @@ export function motionShape(step: MotionStep): SkillVfx {
   }
   if (step.kind === 'reaction') return [step.choice === 'dodge' ? 'rift' : step.choice === 'counter' ? 'slash' : 'ward', '#a5d9ff', 3, 'self'];
   if (step.kind === 'shield' || step.kind === 'immune' || step.effect?.type === 'shield') return ['ward', '#89dcff', 4, 'self'];
+  if (step.kind === 'protect') return ['ward', '#ffe0a1', 3, 'self'];
+  if (step.kind === 'transform' && !shape) return ['rift', '#c1a1ff', 5, 'area'];
+  if (step.kind === 'defeat' || step.effect?.type === 'dying') return ['moon', '#f4a67e', 3, 'area'];
   if (step.kind === 'revive' || step.resource === 'hp' && (step.after ?? 0) > (step.before ?? 0))
     return step.skill_id === 'Y5-S002' ? ['blood', '#ff759d', 4, 'line'] : ['flower', '#7cefb1', 5, 'area'];
   if (shape) return shape;
@@ -129,7 +132,20 @@ export class CombatMotion {
       if (step.size === 2) { target.x += cell * .5; target.y += cell * .5; }
       ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = key ? 2.8 : 1.8;
       ctx.globalAlpha = (1 - t * t) * .85;
-      if (['action', 'release', 'prepare'].includes(step.kind)) {
+      if (step.kind === 'move') {
+        const path = (step.path ?? [step.origin, step.coord]).map(coord => center(coord ?? '')).filter((p): p is Point => !!p);
+        if (path.length >= 2 && path.every((p, i) => !i || Math.max(Math.abs(p.x - path[i - 1].x), Math.abs(p.y - path[i - 1].y)) <= cell * 1.01)) {
+          ctx.globalAlpha = (1 - t) * .45; ctx.beginPath();
+          path.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.stroke();
+          const n = quality === 'standard' ? 4 : 1;
+          for (let i = 0; i < n; i++) {
+            const f = Math.max(0, active - i * .1) * (path.length - 1), index = Math.min(path.length - 2, Math.floor(f));
+            ctx.globalAlpha = (1 - t) * (.22 - i * .04);
+            ctx.beginPath(); ctx.arc(path[index].x + (path[index + 1].x - path[index].x) * (f - index),
+              path[index].y + (path[index + 1].y - path[index].y) * (f - index), cell * .15, 0, Math.PI * 2); ctx.stroke();
+          }
+        }
+      } else if (['action', 'release', 'prepare'].includes(step.kind)) {
         const origin = source ?? target;
         const charge = Math.sin(Math.min(1, active / .3) * Math.PI);
         ctx.beginPath(); ctx.arc(origin.x, origin.y, cell * (.25 + charge * .13), -.8 + active * 4, 2.4 + active * 4); ctx.stroke();
@@ -150,7 +166,7 @@ export class CombatMotion {
             if (baseShapes) drawMotif(ctx, motif, head.x, head.y, cell * .13, active);
           }
         }
-      } else if (isImpact(step) || baseShapes) {
+      } else if (isImpact(step) || baseShapes && ['reaction', 'effect', 'item', 'protect', 'defeat', 'sunset', 'immune'].includes(step.kind)) {
         if (baseShapes) drawMotif(ctx, motif, target.x, target.y, radius * (.6 + easeOut(t) * .8), t);
         const r = radius * (.45 + easeOut(t) * 1.6);
         ctx.beginPath(); ctx.arc(target.x, target.y, r, 0, Math.PI * 2); ctx.stroke();

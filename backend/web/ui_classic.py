@@ -94,7 +94,7 @@ class ClassicUI:
     def matches(self):
         account_id = self.account()
         if request.method == 'GET':
-            return jsonify(matches=[d for d in self.store.list('classic_match')
+            return jsonify(matches=[d for d in self.store.list('classic_match', include_updated_at=True)
                                     if d['account_id'] == account_id and not d.get('tournament_id')])
         data = self.c['body']()
         size = data.get('team_size', 1)

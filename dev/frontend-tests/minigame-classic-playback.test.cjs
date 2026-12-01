@@ -37,6 +37,7 @@ test('classic queues overlapping unordered windows once and preserves damage fol
   now = 120; assert.equal(p.update(now).length, 1); assert.equal(p.snapshot.units[0].hp, 20);
   now = 240; p.update(now); assert.equal(p.revision, 2); assert.equal(p.pending, 0);
   assert.equal(p.cues.length, 2);
+  p.ingest({ ...first, revision: 1 }, [e1]); assert.equal(p.revision, 2); assert.equal(p.received, 2);
 });
 
 test('a newer HTTP response waits for missing poll history without inventing intermediate events', () => {
@@ -91,6 +92,10 @@ test('shield projection replaces backend effect identities and affects only the 
   assert.equal(updated.effects.length, 1); assert.equal(updated.effects[0].value, 7);
   assert.equal(projectStep(updated, first, { ...step, change: 'remove' }).effects.length, 0);
   assert.equal(first.effects.length, 0);
+  const duplicate = { ...first, effects: [shield, { ...shield, value: 4 }] };
+  const removed = projectStep(duplicate, first, { ...step, change: 'remove' });
+  const replaced = projectStep(removed, first, { ...step, effect_id: [...effect_id.slice(0, 7), 1], effect: { ...shield, value: 2 }, change: 'update' });
+  assert.equal(replaced.effects.length, 1); assert.equal(replaced.effects[0].value, 2);
 });
 
 test('classic inherits form and critical results for multi-stage signature feedback', () => {
@@ -192,4 +197,24 @@ test('classic action responses from a previous foreground session cannot overwri
   scene.setForeground(false); scene.foreground = true; scene.baselineNext = false;
   const fresh = room(10); scene.roomState(fresh, [], true); resolveAction(room(1)); await work;
   assert.equal(scene.room.revision, 10); assert.equal(scene.playback.revision, 10); scene.onLeave();
+});
+
+test('classic scene forwards every long-poll event, and repairs a missing HTTP predecessor from retained history', async () => {
+  const { stage } = stageSetup(); const requests = [];
+  wx.cloud = { init() {}, callContainer: options => requests.push(options) };
+  const { ClassicScene } = bundle('minigame/src/scenes/ClassicScene.ts');
+  const scene = new ClassicScene(stage, () => {}); scene.active = true; scene.view = 'room'; scene.loadChoices = async () => {};
+  const first = room(); scene.roomState(first, [], true);
+  const one = event(1, first.snapshot, []), two = event(2, first.snapshot, []);
+  const pending = scene.poll();
+  requests.shift().success({ statusCode: 200, data: { events: [one, two], reset: false, running: true, speed: 1, controls: {}, classic: first.classic } });
+  await pending; assert.equal(scene.playback.received, 2); assert.equal(scene.playback.pending, 2);
+  scene.playback.update(); assert.equal(scene.playback.revision, 2);
+  const three = event(3, first.snapshot, []), four = event(4, first.snapshot, []);
+  scene.roomState({ ...first, revision: 4, history: [], latest_event: four });
+  assert.equal(requests.length, 1); assert.match(requests[0].path, /\/rooms\/classic-test$/);
+  const repair = scene.recovery;
+  requests.shift().success({ statusCode: 200, data: { ...first, revision: 4, history: [one, two, three, four] } });
+  await repair; assert.equal(scene.playback.received, 4); assert.equal(scene.playback.pending, 2);
+  assert.deepEqual(scene.logs, ['event 1', 'event 2', 'event 3', 'event 4']); scene.onLeave();
 });

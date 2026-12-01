@@ -242,8 +242,15 @@ class Store:
             )
         self._notify_listeners([kind])
 
-    def list(self, kind):
+    def list(self, kind, include_updated_at=False):
         with self.connect() as db:
+            if include_updated_at:
+                rows = db.execute(
+                    'SELECT r.body, m.updated_at FROM records r LEFT JOIN record_meta m '
+                    'ON m.kind=r.kind AND m.id=r.id WHERE r.kind=? '
+                    'ORDER BY COALESCE(m.updated_at,0) DESC, r.rowid DESC', (kind,),
+                ).fetchall()
+                return [dict(json.loads(body), updated_at=float(updated_at or 0)) for body, updated_at in rows]
             rows = db.execute('SELECT body FROM records WHERE kind=? ORDER BY rowid DESC', (kind,)).fetchall()
         return [json.loads(row[0]) for row in rows]
 

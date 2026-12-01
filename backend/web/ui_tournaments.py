@@ -158,7 +158,7 @@ class Tournaments:
         if not self.c['session_id']():
             raise NotFound('赛事不存在')
         acc = self.c['app'].extensions['combat_ui']['autochess']._current_account()
-        return jsonify(tournaments=[self.public(t) for t in self.store.list('tournament')
+        return jsonify(tournaments=[self.public(t) for t in self.store.list('tournament', include_updated_at=True)
                                     if not t.get('classic') or (acc and t['classic']['account_id'] == acc['id'])])
 
     def get(self, tid):

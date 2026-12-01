@@ -76,7 +76,7 @@ class MiniGameApp {
       getCatalog: (ruleset = 'standard') => this.catalogs.get(ruleset) ?? null,
       backToLobby: () => this.switchToLobby(),
     });
-    this.classic = new ClassicScene(this.stage, () => this.switchToLobby());
+    this.classic = new ClassicScene(this.stage, () => this.switchToLobby(), () => this.account?.id ?? null);
 
     this.setupLifecycle();
     this.setupShare();
