@@ -363,7 +363,9 @@ def _run_ai_turns(engine, player_uid: str = None, Q=None, start_round: int = 0,
             # ── Additional action (.a eat / .a give / .a m) ──
             sub = cmd[3:]
             my_acts = engine._get_my_actions(uid)
-            if my_acts.get('附加', 0) <= 0:
+            from config.classic_play import item_action_slot
+            budget = item_action_slot(engine) if sub.startswith(('eat', 'give')) else '附加'
+            if my_acts.get(budget, 0) <= 0:
                 outputs.append(f"{entry.get('name', uid)} 附加动作已用尽，结束回合。")
                 engine._end_turn(uid)
             elif sub.startswith('eat'):
@@ -378,7 +380,7 @@ def _run_ai_turns(engine, player_uid: str = None, Q=None, start_round: int = 0,
                 result_text, success = engine._eat_cake(uid, target_id)
                 outputs.append(result_text)
                 if success:
-                    engine._consume_action(uid, '附加')
+                    engine._consume_action(uid, budget)
             elif sub.startswith('give'):
                 # Strategy-based teammate selection (Q-table) vs name-based (legacy)
                 if action_key and action_key.startswith('GIVE_CAKE'):
@@ -395,7 +397,7 @@ def _run_ai_turns(engine, player_uid: str = None, Q=None, start_round: int = 0,
                             result_text, success = engine._eat_cake(uid, tm_id)
                             outputs.append(result_text)
                             if success:
-                                engine._consume_action(uid, '附加')
+                                engine._consume_action(uid, budget)
                         else:
                             outputs.append(f"{entry.get('name', uid)} 无可给予的队友目标。")
                     else:
@@ -413,7 +415,7 @@ def _run_ai_turns(engine, player_uid: str = None, Q=None, start_round: int = 0,
                             result_text, success = engine._eat_cake(uid, target_entry['userId'])
                             outputs.append(result_text)
                             if success:
-                                engine._consume_action(uid, '附加')
+                                engine._consume_action(uid, budget)
                         else:
                             outputs.append(f"{entry.get('name', uid)} 找不到给予目标: {target_name}")
                     else:
@@ -431,7 +433,7 @@ def _run_ai_turns(engine, player_uid: str = None, Q=None, start_round: int = 0,
                     out_add = engine._additional_action(uid, f's{sn_add}')
                     outputs.append(out_add if isinstance(out_add, str) else str(out_add))
                     if action_committed(out_add):
-                        engine._consume_action(uid, '附加')
+                        engine._consume_action(uid, budget)
             elif sub.startswith('m '):
                 out_move = engine._move_explicit(uid, sub[2:])
                 outputs.append(str(out_move))

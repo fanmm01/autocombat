@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { AutoChessMatchState } from './types';
 import { CombatPlayback, IMPACT, type CombatSpeed } from './playback/CombatPlayback';
 import { unitPoses } from './playback/visuals';
+import { combatSounds } from './playback/CombatTimeline';
 
 /** React renders at frame boundaries; the animation loop only updates token attributes. */
 export function useCombatPlayback(
@@ -9,12 +10,15 @@ export function useCombatPlayback(
   speed: number,
   room: boolean,
   reduced: boolean,
+  play?: (sound: 'cast' | 'summon' | 'hit') => void,
 ) {
   const ref = useRef<CombatPlayback | null>(null);
   if (!ref.current) ref.current = new CombatPlayback(() => performance.now());
   const playback = ref.current;
   const boardRef = useRef<SVGSVGElement>(null);
   const baseline = useRef(true);
+  const audio = useRef(play);
+  audio.current = play;
   const [revision, setRevision] = useState(0);
   const [, redraw] = useState(0);
   useEffect(() => {
@@ -53,7 +57,15 @@ export function useCombatPlayback(
       stalled = false;
     const tick = (now: number) => {
       if (!document.hidden) {
+        const previous = playback.frame, progress = playback.progress;
         const started = playback.update(now);
+        const frame = playback.frame;
+        if (previous && frame && previous !== frame) {
+          for (const sound of combatSounds(previous, progress, 1)) audio.current?.(sound);
+        }
+        if (frame) {
+          for (const sound of combatSounds(frame, previous === frame ? progress : -1, playback.progress)) audio.current?.(sound);
+        }
         const hit = playback.progress >= IMPACT;
         if (started.length) {
           impact = false;
@@ -92,6 +104,7 @@ export function useCombatPlayback(
             node
               .querySelector('.ac-hp-lag')
               ?.setAttribute('width', String(Math.max(0, (pose.lagHp / max) * width)));
+            node.querySelector('.ac-shield-live')?.setAttribute('width', String(Math.min(1, pose.shield / max) * width));
             node.querySelector('.ac-hit-flash')?.setAttribute('opacity', String(pose.hit * 0.5));
           }
         }

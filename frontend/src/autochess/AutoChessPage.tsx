@@ -4,7 +4,6 @@ import { canDragInPrep, shopDragSource } from './playback/prepDrag';
 import type { AutoChessUiEvent } from './types';
 import { useCombatPlayback } from './useCombatPlayback';
 import { unitPoses } from './playback/visuals';
-import { IMPACT } from './playback/CombatPlayback';
 import { preparationEvents } from './playback/prepFeedback';
 import { createBrowserFeedback } from './browserFeedback';
 import type { Sound } from './playback/feedback';
@@ -205,7 +204,6 @@ export function AutoChessPage({
   const [audioVolume, setAudioVolume] = useState(0.35);
   const [motionQuality, setMotionQuality] = useState<'standard' | 'smooth' | 'minimal'>('standard');
   const feedbackRef = useRef<ReturnType<typeof createBrowserFeedback> | null>(null);
-  const playedSound = useRef('');
   const resultSound = useRef('');
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
@@ -219,17 +217,9 @@ export function AutoChessPage({
     const feedback = createBrowserFeedback(); feedbackRef.current = feedback; setMotionQuality(feedback.mixer.settings.quality); setAudioEnabled(feedback.mixer.settings.sound); setAudioVolume(feedback.mixer.settings.volume);
     return () => { feedback.dispose(); feedbackRef.current = null; };
   }, []);
-  const presentation = useCombatPlayback(activeMatch, speed, Boolean(room), reduced);
+  const presentation = useCombatPlayback(activeMatch, speed, Boolean(room), reduced,
+    sound => feedbackRef.current?.mixer.play(sound));
   const playback = presentation.playback;
-  useEffect(() => {
-    const key = `${playback.view}:${playback.frame?.seq}`;
-    if (playback.frame && playback.progress >= IMPACT && key !== playedSound.current) {
-      playedSound.current = key;
-      const events = playback.frame.vfx_events ?? [];
-      if (events.some(e => e.type === 'action')) feedbackRef.current?.mixer.play(events.some(e => e.vfx_kind === 'summon') ? 'summon' : 'cast');
-      if (events.some(e => e.popups?.some(p => p.kind === 'dmg'))) feedbackRef.current?.mixer.play('hit');
-    }
-  });
   useEffect(() => {
     if (!activeMatch || playback.settling || !['round_result', 'finished'].includes(activeMatch.phase)) return;
     const key = `${activeMatch.id}:${activeMatch.round_num}:${activeMatch.phase}`;
@@ -1200,7 +1190,7 @@ export function AutoChessPage({
                         </span>
                         <strong className="ac-ranked-lp-num">{rankedProfile.total_lp} 积分</strong>
                       </div>
-                      <span className="ac-ranked-coins-pill" title="局外金币（排位胜利奖励，暂未设消耗出口）">
+                      <span className="ac-ranked-coins-pill" title="账号金币，可在微信小游戏内解锁经典角色">
                         <Coins size={14} /> {rankedProfile.coins} 金币
                       </span>
                     </div>
@@ -1573,20 +1563,6 @@ export function AutoChessPage({
   const terrain = displaySnapshot?.terrain || activeMatch.map.terrain || {};
   const deployColsY = new Set((activeMatch.live_snapshot?.deploy_cols || activeMatch.map.deploy_cols)?.Y || []);
   const latestFrame = playback.frame;
-  const latestVfxEvents = latestFrame?.vfx_events || [];
-
-  const actingUids = new Set<string>();
-  const hitUids = new Set<string>();
-  if (latestFrame?.actor_uid) actingUids.add(latestFrame.actor_uid);
-  for (const ev of latestVfxEvents) {
-    if (ev.type === 'action') {
-      if (ev.actor_uid) actingUids.add(ev.actor_uid);
-      for (const tu of ev.target_uids || []) hitUids.add(tu);
-      for (const pop of ev.popups || []) {
-        if (pop.kind === 'dmg') hitUids.add(pop.uid);
-      }
-    }
-  }
 
   const curInterest = Math.min(p.max_interest, Math.floor(p.gold / 10));
   const selectedCoord = selectedOwned?.location === 'board' ? selectedOwned.coord : null;
@@ -1735,16 +1711,8 @@ export function AutoChessPage({
           rx={2}
           fill={hpColor}
         />
-        {shield > 0 && (
-          <rect
-            x={-r}
-            y={r + 4}
-            width={Math.min(r * 2, Math.max(4, (shield / 15) * r * 2))}
-            height={2.2}
-            rx={1}
-            fill="#38bdf8"
-          />
-        )}
+        <rect className="ac-shield-live" x={-r} y={r + 10}
+          width={Math.min(r * 2, shield * r * 2)} height={2.2} rx={1} fill="#38bdf8" />
       </g>
     );
   };
@@ -2362,7 +2330,7 @@ export function AutoChessPage({
                           u.team,
                           starCount,
                           pose.hp / Math.max(1, u.max_hp),
-                          pose.shield,
+                          pose.shield / Math.max(1, u.max_hp),
                           u.flying,
                           latestFrame?.actor_uid === u.uid,
                           u.dying,
@@ -2378,8 +2346,8 @@ export function AutoChessPage({
                 {/* Dynamic Skill VFX, Movement Trails & Floating Damage/Heal Popups */}
                 {activeMatch.phase !== 'prep' && (
                   <AutoChessVfxLayer
-                    events={latestVfxEvents}
                     frameKey={`${playback.view}:${latestFrame?.seq ?? -1}`}
+                    showAnchors={activeMatch.phase === 'combat'}
                     playback={playback}
                     width={svgW}
                     height={svgH}

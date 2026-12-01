@@ -6,6 +6,7 @@ import copy
 import random
 import time
 import uuid
+from contextlib import nullcontext
 
 from ai.legacy.ai_battle import AIController, DisplayLevel
 from ai.legacy.ai_tactics import decide_tactical_action, plan_formation
@@ -15,6 +16,8 @@ from autochess.autochess_catalog import AUGMENTS, CHAR_DATA_BY_SERIAL, POOL_COUN
 from autochess.autochess_ranked import RANK_TIER_BY_ID
 from combat.battle_engine import FullBattleEngine, action_committed, parse_coord
 from combat.grid_nav import terrain_type
+from combat.presentation import capture
+from autochess.motion import mirror_step, observed_moves, public_steps, sunset_anchors
 
 ROUND_RESULT_DURATION = 15
 
@@ -929,7 +932,7 @@ class AutoChessMatch:
         mc = max(0, width - 1 - pt[0])
         return f'{chr(65 + mc)}{pt[1] + 1}'
 
-    def _build_battle_engine(self, left_cfg, right_cfg, preset_id, seed):
+    def _build_battle_engine(self, left_cfg, right_cfg, preset_id, seed, *, record_opening=False):
         """Construct configured FullBattleEngine(autochess_mode=True) for a bout."""
         eng = _HeadlessEngineProxy(max_rounds=22)
         eng._rng = random.Random(int(seed))
@@ -985,15 +988,21 @@ class AutoChessMatch:
         y_uids, y_shields = apply_autochess_modifiers(eng, 'Y', y_configs, y_syn, left_cfg.get('augments', []), ruleset=self.ruleset)
         x_uids, x_shields = apply_autochess_modifiers(eng, 'X', x_configs, x_syn, right_cfg.get('augments', []), ruleset=self.ruleset)
 
-        eng.setup_battle(
-            y_uids, x_uids,
-            arena_preset=preset_id,
-            autochess_mode=True,
-            overtime_start_round=12 if (len(y_uids) <= 1 and len(x_uids) <= 1) else 15,
-            initial_coords=init_coords,
-            unit_stances=stances,
-            track_stats=True,
-        )
+        record_opening = record_opening and getattr(self, '_capture_combat_presentation', True)
+        with (capture(eng, 0) if record_opening else nullcontext()) as opening:
+            eng.setup_battle(
+                y_uids, x_uids,
+                arena_preset=preset_id,
+                autochess_mode=True,
+                overtime_start_round=12 if (len(y_uids) <= 1 and len(x_uids) <= 1) else 15,
+                initial_coords=init_coords,
+                unit_stances=stances,
+                track_stats=True,
+            )
+        if opening:
+            # Opening passives already contributed to frame zero's baseline. Play their visual cues only.
+            eng._autochess_opening_rows = [row for row in opening if row.get('skill_id') and
+                                           row['kind'] in ('action', 'effect', 'summon', 'protect', 'transform')]
         merged_shields = {}
         merged_shields.update(y_shields)
         merged_shields.update(x_shields)
@@ -1061,6 +1070,9 @@ class AutoChessMatch:
         res['terrain'] = mir_terrain
         res['deploy_cols'] = mir_deploy
         res['units'] = mir_units
+        if 'sunset_anchors' in snap:
+            res['sunset_anchors'] = [dict(anchor, coord=self._mirror_coord(anchor['coord'], w))
+                                     for anchor in snap['sunset_anchors']]
         return res
 
     def _mirror_frame_for_right(self, frame):
@@ -1089,6 +1101,9 @@ class AutoChessMatch:
                 ]
             mir_vfx.append(nev)
         nf['vfx_events'] = mir_vfx
+        if 'presentation' in frame:
+            nf['presentation'] = [mirror_step(step, lambda coord: self._mirror_coord(coord, w))
+                                  for step in frame['presentation']]
         return nf
 
     def _advance_summon_turn(self, eng, uid, battle_round):
@@ -1122,7 +1137,20 @@ class AutoChessMatch:
         return lines
 
     def _advance_one_engine_turn(self, eng, *, capture_frame=True):
-        """Advance a single unit's turn on FullBattleEngine cleanly and emit move/VFX events."""
+        if not capture_frame or not getattr(self, '_capture_combat_presentation', True):
+            return self._execute_engine_turn(eng, capture_frame=capture_frame)
+        revision = getattr(eng, '_autochess_presentation_revision', 0) + 1
+        eng._autochess_presentation_revision = revision
+        with capture(eng, revision) as rows:
+            opening = getattr(eng, '_autochess_opening_rows', ())
+            rows.extend(opening)
+            frame = self._execute_engine_turn(eng, capture_frame=True, rows=rows)
+            if opening and frame:
+                eng._autochess_opening_rows = ()
+            return frame
+
+    def _execute_engine_turn(self, eng, *, capture_frame, rows=None):
+        """Advance a committed unit turn; no recorder is attached to AI search engines."""
         eng._reconcile_summon_groups()
         state = eng._get_state() or {}
         il = eng._get_initiative()
@@ -1141,13 +1169,14 @@ class AutoChessMatch:
         uid = entry['userId']
         base = eng._resolve_uid(uid)
 
-        if entry.get('_suppressed', False):
-            eng._end_turn(uid)
-            return None
-
         hp = eng._get_combat_hp(uid) or 0
-        if hp <= 0:
+        if entry.get('_suppressed', False) or hp <= 0:
             eng._end_turn(uid)
+            if rows:
+                return {'round': (eng._get_state() or {}).get('round', 1), 'actor_uid': base,
+                        'actor_name': entry.get('name', base), 'team': entry.get('team', 'Y'),
+                        'cmd': '', 'reason': '', 'lines': [], 'vfx_events': [],
+                        'presentation': public_steps(rows), 'snapshot': self._engine_snapshot(eng)}
             return None
 
         if entry.get('actionIdx', 0) == 0:
@@ -1314,7 +1343,10 @@ class AutoChessMatch:
                 'popups': popups,
             })
 
-        return {
+        if rows is not None:
+            vfx_events = [*observed_moves(rows, before_units, after_units, eng._is_flying),
+                          *(ev for ev in vfx_events if ev['type'] != 'move')]
+        frame = {
             'round': (eng._get_state() or {}).get('round', 1),
             'actor_uid': base,
             'actor_name': entry.get('name', base),
@@ -1325,6 +1357,9 @@ class AutoChessMatch:
             'vfx_events': vfx_events,
             'snapshot': self._engine_snapshot(eng),
         }
+        if rows is not None:
+            frame['presentation'] = public_steps(rows)
+        return frame
 
     def _engine_snapshot(self, eng):
         md = eng._get_map() or {}
@@ -1359,7 +1394,7 @@ class AutoChessMatch:
                 'is_summon': bool(e.get('isSummon', False)),
                 'coord_history': list(e.get('coord_history', [])),
             })
-        return {
+        snapshot = {
             'round': (eng._get_state() or {}).get('round', 1),
             'overtime_start_round': getattr(eng, 'overtime_start_round', 15),
             'width': md.get('width', 10),
@@ -1368,6 +1403,10 @@ class AutoChessMatch:
             'deploy_cols': md.get('deploy_cols', {}),
             'units': units,
         }
+        anchors = sunset_anchors(eng)
+        if anchors:
+            snapshot['sunset_anchors'] = anchors
+        return snapshot
 
     def _extract_bout_outcome(self, eng):
         res = getattr(eng, '_battle_result', None) or eng._check_battle_end()
@@ -1485,6 +1524,7 @@ class AutoChessMatch:
                         {'units': copy.deepcopy(self.board_units(b_id)), 'augments': list(right_cmd['augments']), 'tactics_profile': right_tac},
                         self.arena_preset,
                         bout_seed,
+                        record_opening=capture_replay,
                     )
                     frames = [{
                         'seq': 0,
@@ -1524,6 +1564,7 @@ class AutoChessMatch:
                 {'units': wave['units'], 'augments': []},
                 self.arena_preset,
                 self.seed + self.round_num * 1009,
+                record_opening=capture_replay,
             )
             init_frame = {
                 'seq': 0,

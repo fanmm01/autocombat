@@ -9,7 +9,7 @@ function readPath(value: unknown, parts: string[]): unknown {
     const values = value.map(item => readPath(item, tail));
     return values.some(item => item == null) ? undefined : values;
   }
-  if (value == null || typeof value !== 'object' || !Object.hasOwn(value, key)) return undefined;
+  if (value == null || typeof value !== 'object' || !Object.prototype.hasOwnProperty.call(value, key)) return undefined;
   return readPath((value as Record<string, unknown>)[key], tail);
 }
 
@@ -80,7 +80,7 @@ export function resolveEncyclopediaValues(text: string, data: EncyclopediaData):
   };
   return text.replace(/\{\{([^{}]+)\}\}/g, (token, reference: string) => {
     const [path, ...filters] = reference.split('|').map(part => part.trim());
-    if (!Object.hasOwn(roots, path.split('.')[0])) return token;
+    if (!Object.prototype.hasOwnProperty.call(roots, path.split('.')[0])) return token;
     let value = readPath(roots, path.split('.'));
     for (const filter of filters) {
       if (value == null) break;

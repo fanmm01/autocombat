@@ -36,6 +36,8 @@ def _command_skill(ctx):
             phase_hint = f' [当前阶段: {current_phase}]' if current_phase != 1 else ''
             return jsonify({'error': True,
                 'message': f'未找到技能{sn}{phase_hint}。可用技能: {avail_str}'}), 404
+        if getattr(engine, '_classic_play', False) and data.get('_ui_spell_options'):
+            spell = dict(spell, _blood_options=data['_ui_spell_options'])
 
         timing = spell.get('时机', '2')
         is_passive = has_timing(timing, '1')
@@ -44,7 +46,8 @@ def _command_skill(ctx):
 
         # Determine which action slot to use (附加优先)
         use_extra = False
-        if can_extra and my_acts.get('附加', 0) > 0:
+        classic_throw = getattr(engine, '_classic_play', False) and data.get('_ui_spell_options', {}).get('mode') == 'throw'
+        if can_extra and my_acts.get('附加', 0) > 0 and not classic_throw:
             use_extra = True
         elif can_main and my_acts.get('主动', 0) > 0:
             use_extra = False

@@ -1529,16 +1529,17 @@ class CombatEngine:
                         slot['coord'] = coord_val
                 self._set_initiative(il_cur)
 
+        origin = entry.get('coord')
+        if origin != new_coord:
+            presentation.emit(self, 'move', map_uid, origin=origin, coord=new_coord, path=path,
+                              label=reason)
         if path and len(path) > 2 and getattr(self, 'autochess_mode', False):
             # Trigger zone enter checks for intermediate tiles crossed during pathing
             for step in path[1:-1]:
                 _sync_coords(step, update_map=False)
                 self._settle_zone_enters()
 
-        origin = entry.get('coord')
         _sync_coords(new_coord, update_map=True)
-        if origin != new_coord:
-            presentation.emit(self, 'move', map_uid, origin=origin, coord=new_coord, path=path, label=reason)
         self._settle_zone_enters()
         if move_cost > 0 and (getattr(self, 'autochess_mode', False) or getattr(self, '_track_stats', False)):
             self._stat_bucket(base)['tiles_moved'] += move_cost
@@ -1683,6 +1684,9 @@ class CombatEngine:
     def _execute_ai_command(self, uid, cmd):
         """Execute without charging actions; callers charge only committed results."""
         slot = '附加' if cmd.startswith('.a ') else '主动'
+        if cmd.startswith(('.a eat', '.a give')):
+            from config.classic_play import item_action_slot
+            slot = item_action_slot(self)
         reject = lambda text, reason: ActionExecutionResult(text, False, reason, slot)
         if self._get_my_actions(uid).get('主动', 0) <= 0:
             return reject('主动作已用尽', 'no_main_actions')
@@ -2112,6 +2116,8 @@ class CombatEngine:
             elif entry and entry.get('isSummon'):
                 # Summons do not enter dying; record before group maintenance removes them.
                 self._record_graveyard_entry(base)
+                if entry.get('name') == '藤蔓':
+                    presentation.vines_changed(self)
 
 
     # ---- Dying / Death helpers ----
@@ -6065,6 +6071,8 @@ class CombatEngine:
         if presentation.recording(self):
             summon = self._unit_il_entry(sid, self._get_initiative()) or {}
             presentation.emit(self, 'summon', caster_id, sid, label=summon.get('name'), size=self._unit_size(sid))
+            if summon.get('name') == '藤蔓':
+                presentation.vines_changed(self)
         duration = eff.get('持续回合') or 0
         if isinstance(duration, str):
             duration = roll_dice(duration, rng=self._rng)
@@ -6554,6 +6562,7 @@ class CombatEngine:
         dmg_val = self._apply_autochess_damage_mods(caster_id, target_id, dmg_val)
         if damage_effect is not None:
             self._mark_flying_dive(caster_id, self._get_attack_range(spell_effect=damage_effect, spell_name=spell_name, uid=caster_id))
+        presentation.impact(self, caster_id, target_id, atk_rank, checked=bool(atk_roll))
         eff_dmg, absorbed, _ = self._absorb_damage_with_shield(target_id, dmg_val)
         old_target_hp = self._hp_safe(target_id, 0)
         cur_hp = old_target_hp
@@ -6798,6 +6807,7 @@ class CombatEngine:
             atk_rank = success_rank(check_roll, sr, crit_pct, crit_flat)
             presentation.roll(self, caster_id, target_id, check_roll, atk_rank)
             if atk_rank <= 0:
+                presentation.emit(self, 'miss', target_id)
                 out += f'  成功率检定: D100={check_roll}/{sr}{bp_str} {rank_text(atk_rank)}！\n'
                 return out
             out += f'  成功率检定: D100={check_roll}/{sr}{bp_str} {rank_text(atk_rank)}！\n'
@@ -6898,6 +6908,8 @@ class CombatEngine:
         if 'e' in _role_event.values:
             e = _role_event.values['e']
         char.phase = new_phase
+        presentation.emit(self, 'transform', uid, before=old_phase, after=new_phase,
+                          skill_id='Y9-S004' if char.serial == 'Y9' else None)
 
         # Reload spells for the new phase
         self.load_spells(uid)
@@ -7888,6 +7900,7 @@ class FullBattleEngine(CombatEngine):
             # 即使攻击失败也允许防御方反应——大失败闪避/格挡可能使攻方意外命中，
             # 成功反击也可能在攻方失败时命中造成伤害。
             if not self._allow_failed_reaction:
+                presentation.emit(self, 'miss', def_uid)
                 return (def_uid, atk_uid, lines)
 
         dodge_val = dchar.get_attr("闪避",25); bmn, bmv = dchar.get_best_melee()
@@ -7943,7 +7956,11 @@ class FullBattleEngine(CombatEngine):
             if react_rank > 0: eff_atk -= react_rank
             if react_rank == -2: eff_atk += (2 if eff_atk == -1 else 1)
             eff_atk = max(-2, min(4, eff_atk))
+            presentation.emit(self, 'reaction', def_uid, atk_uid, choice='dodge', rank=react_rank,
+                              outcome='成功' if eff_atk <= 0 and react_rank > 0 else '失败')
             if eff_atk <= 0:
+                if react_rank <= 0:
+                    presentation.emit(self, 'miss', def_uid)
                 if react_rank > 0 and atk_rank > 0:
                     self._y14_event(def_uid, 'dodge')
                 lines.append(f"  {dname} 闪避成功！" if react_rank > 0 else "  攻击未命中。")
@@ -7958,6 +7975,8 @@ class FullBattleEngine(CombatEngine):
             if react_rank == -2: eff_atk += (2 if eff_atk == -1 else 1)
             if eff_atk == -2: eff_react = min(4, eff_react + 1)
             eff_atk, eff_react = max(-2, min(4, eff_atk)), max(-2, min(4, eff_react))
+            presentation.emit(self, 'reaction', def_uid, atk_uid, choice='counter', rank=react_rank,
+                              outcome='成功' if eff_react >= eff_atk and eff_react > 0 else '失败')
             if eff_react > eff_atk and eff_react > 0:
                 if self._is_untargetable(atk_uid):
                     lines.append(f"  {dname} 反击成功！但 {aname} 不可选中，无法命中。")
@@ -7999,6 +8018,7 @@ class FullBattleEngine(CombatEngine):
                     adv = int(adv * self._get_buff_dmg_mult(atk_uid, def_uid) * self._get_buff_dmg_dice_mult(atk_uid))
                     adv += self._get_buff_dmg_flat(def_uid); adv = max(0, adv)  # AUX code 2: before shield
                     adv = self._apply_autochess_damage_mods(atk_uid, def_uid, adv)
+                    presentation.impact(self, atk_uid, def_uid, eff_atk)
                     asr = self._absorb_damage_with_shield(def_uid, adv); aeff = asr[0]
                     if asr[1] > 0: lines.append(f"  护盾吸收(atk): {asr[1]}点")
                     achp = self._get_combat_hp(def_uid) or 10
@@ -8029,6 +8049,7 @@ class FullBattleEngine(CombatEngine):
                         ddmg = int(ddmg * self._get_buff_dmg_mult(def_uid, atk_uid) * self._get_buff_dmg_dice_mult(def_uid))
                         ddmg += self._get_buff_dmg_flat(atk_uid); ddmg = max(0, ddmg)  # AUX code 2: before shield
                         ddmg = self._apply_autochess_damage_mods(def_uid, atk_uid, ddmg)
+                        presentation.impact(self, def_uid, atk_uid, eff_react)
                         dsr = self._absorb_damage_with_shield(atk_uid, ddmg); deff = dsr[0]
                         if dsr[1] > 0: lines.append(f"  护盾吸收(def): {dsr[1]}点")
                         dchp = self._get_combat_hp(atk_uid) or 10
@@ -8050,6 +8071,7 @@ class FullBattleEngine(CombatEngine):
                     return (atk_uid, def_uid, lines)
                 else:
                     lines.append("  无人得手！")
+                    presentation.emit(self, 'miss', def_uid)
                     return (None, None, lines)
         else:  # react_choice == 'block'
             # ── 格挡反应 ──
@@ -8061,6 +8083,8 @@ class FullBattleEngine(CombatEngine):
             if react_rank > 0: eff_atk -= react_rank
             if react_rank == -2: eff_atk += (2 if eff_atk == -1 else 1)
             eff_atk = max(-2, min(4, eff_atk))
+            presentation.emit(self, 'reaction', def_uid, atk_uid, choice='block', rank=react_rank,
+                              outcome='成功' if eff_atk <= 0 else '失败')
 
             if eff_atk <= 0:
                 self._y17_weapon_used(atk_uid, blocked=True)
@@ -8098,6 +8122,8 @@ class FullBattleEngine(CombatEngine):
                         absorbed = min(blk_eff, rt_block_hp)
                         blk_eff -= absorbed
                         self._set_summon_entry_fields(_block_redirect, shield_block_hp=rt_block_hp - absorbed)
+                        presentation.emit(self, 'shield', _block_redirect, value=absorbed,
+                                          change='block', before=rt_block_hp, after=rt_block_hp - absorbed)
                         lines.append(f"  {rt_name} 盾牌吸收: {absorbed}点 (剩余护盾HP: {rt_block_hp - absorbed})")
                     cur_hp = self._get_combat_hp(_block_redirect) or 10
                     cur_hp = max(0, cur_hp - blk_eff); self._set_combat_hp(_block_redirect, cur_hp, source_dmg=blk_eff, damage_source=atk_uid)
@@ -8115,6 +8141,8 @@ class FullBattleEngine(CombatEngine):
                     blk_eff -= absorbed
                     entry = self._unit_il_entry(def_uid, self._get_initiative())
                     self._set_summon_entry_fields(def_uid, shield_block_hp=block_hp - absorbed)
+                    presentation.emit(self, 'shield', def_uid, value=absorbed,
+                                      change='block', before=block_hp, after=block_hp - absorbed)
                     lines.append(f"  盾牌吸收: {absorbed}点 (剩余护盾HP: {block_hp - absorbed})")
                 # 溢出伤害扣HP（不触发致死骰）
                 cur_hp = self._get_combat_hp(def_uid) or 10
@@ -8176,6 +8204,7 @@ class FullBattleEngine(CombatEngine):
                 return _role_event.result
             if _role_event.control == 'break':
                 break
+        presentation.impact(self, winner_uid, loser_uid, winner_rank)
         sr = self._absorb_damage_with_shield(loser_uid, dmg_val); eff_dmg = sr[0]
         if sr[1] > 0: lines.append(f"  护盾吸收: {sr[1]}点")
         cur_hp = self._get_combat_hp(loser_uid) or 10
@@ -8323,6 +8352,7 @@ class FullBattleEngine(CombatEngine):
                 # 法术失败也允许反应——大失败闪避/格挡可能使法术意外命中，
                 # 成功反击也可能在法术失败时命中造成伤害。
                 if not self._allow_failed_reaction:
+                    presentation.emit(self, 'miss', target_id)
                     return out
             else:
                 out += f'  成功率检定: D100={check_roll}/{sr}{bp_str} {rank_text(atk_rank)}！\n'
@@ -8383,6 +8413,7 @@ class FullBattleEngine(CombatEngine):
             # If the spell success check failed, it NEVER deals damage.
             # A fumbled reaction does not make a failed spell hit.
             if atk_rank <= 0:
+                presentation.emit(self, 'miss', target_id)
                 out += '  法术未命中！\n'
                 return out
 
@@ -8431,6 +8462,7 @@ class FullBattleEngine(CombatEngine):
         if not can_dodge and not can_counter and not can_block:
             # If spell already failed and no reaction is possible, spell simply misses
             if atk_rank <= 0:
+                presentation.emit(self, 'miss', target_id)
                 return (True, False, [])
             return (False, False, [])
 
@@ -8448,6 +8480,7 @@ class FullBattleEngine(CombatEngine):
                 return self._resolve_spell_block(caster_id, target_id, eff, spell,
                                                   dmg_dice, block_name, block_val, block_hp, atk_rank)
             if atk_rank <= 0:
+                presentation.emit(self, 'miss', target_id)
                 return (True, False, [])
             return (False, False, [])
 
@@ -8465,6 +8498,7 @@ class FullBattleEngine(CombatEngine):
         if total_w <= 0:
             # AI chooses not to react. If spell failed, it simply misses.
             if atk_rank <= 0:
+                presentation.emit(self, 'miss', target_id)
                 return (True, False, [])
             return (False, False, [])
 
@@ -8527,6 +8561,8 @@ class FullBattleEngine(CombatEngine):
         presentation.emit(self, 'reaction', target_id, caster_id, choice='dodge', value=rr, rank=react_rank,
                           outcome='成功' if eff_atk <= 0 and react_rank > 0 else '失败')
         if eff_atk <= 0:
+            if react_rank <= 0:
+                presentation.emit(self, 'miss', target_id)
             if react_rank > 0 and atk_rank > 0:
                 self._y14_event(target_id, 'dodge')
             lines.append(f"  {dchar.name} 闪避了法术！" if react_rank > 0 else "  法术未命中。")
@@ -8545,7 +8581,6 @@ class FullBattleEngine(CombatEngine):
         def_bp = self._calc_spell_reaction_bp(target_id, eff, counter_skill)
         rr, rd = roll_d100(def_bp, rng=self._rng)
         react_rank = success_rank(rr, counter_val)
-        presentation.emit(self, 'reaction', target_id, caster_id, choice='counter', value=rr, rank=react_rank)
         rbs = f", {rd}" if rd else ""
 
         lines.append(f"{dchar.name} 的反应【反击:{counter_skill}={counter_val}】(法术):")
@@ -8559,6 +8594,8 @@ class FullBattleEngine(CombatEngine):
         eff_atk, eff_react = max(-2, min(4, eff_atk)), max(-2, min(4, eff_react))
 
         # Helper to apply counter damage based on success rank
+        presentation.emit(self, 'reaction', target_id, caster_id, choice='counter', value=rr, rank=react_rank,
+                          outcome='成功' if eff_react >= eff_atk and eff_react > 0 else '失败')
         def _apply_counter_dmg(rank, roll, cdmg, cpen, target_uid, label):
             mx = max_damage(cdmg)
             dmg_val = 0; dmg_detail = ""
@@ -8584,6 +8621,7 @@ class FullBattleEngine(CombatEngine):
                 dmg_val, dmg_detail = self._normal_damage_roll(target_id, cdmg)
 
             dmg_val = self._apply_autochess_damage_mods(target_id, target_uid, dmg_val)
+            presentation.impact(self, target_id, target_uid, rank)
             sr_abs = self._absorb_damage_with_shield(target_uid, dmg_val)
             eff_dmg = sr_abs[0]
             if sr_abs[1] > 0: lines.append(f"  护盾吸收({label}): {sr_abs[1]}点")
@@ -8675,6 +8713,8 @@ class FullBattleEngine(CombatEngine):
                     absorbed = min(blk_eff, rt_block_hp)
                     blk_eff -= absorbed
                     self._set_summon_entry_fields(_block_redirect, shield_block_hp=rt_block_hp - absorbed)
+                    presentation.emit(self, 'shield', _block_redirect, value=absorbed,
+                                      change='block', before=rt_block_hp, after=rt_block_hp - absorbed)
                     lines.append(f"  {rt_name} 盾牌吸收: {absorbed}点 (剩余护盾HP: {rt_block_hp - absorbed})")
                 if blk_eff > 0:
                     cur_hp = self._get_combat_hp(_block_redirect) or 10
@@ -8690,6 +8730,8 @@ class FullBattleEngine(CombatEngine):
                 blk_eff -= absorbed
                 entry = self._unit_il_entry(target_id, self._get_initiative())
                 self._set_summon_entry_fields(target_id, shield_block_hp=block_hp - absorbed)
+                presentation.emit(self, 'shield', target_id, value=absorbed,
+                                  change='block', before=block_hp, after=block_hp - absorbed)
                 lines.append(f"  盾牌吸收: {absorbed}点 (剩余护盾HP: {block_hp - absorbed})")
             # 溢出伤害扣HP（不触发致死）
             if blk_eff > 0:

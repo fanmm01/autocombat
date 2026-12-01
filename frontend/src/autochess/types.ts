@@ -143,6 +143,7 @@ export interface AutoChessCombatSnapshot {
   terrain: Record<string, 'wall' | 'cover' | 'leyline'>;
   deploy_cols: Record<string, number[]>;
   units: AutoChessCombatUnit[];
+  sunset_anchors?: { uid: string; coord: string; skill_id: 'Y19-S004' }[];
 }
 
 export type AutoChessVfxKind = 'fire' | 'frost' | 'star' | 'blood' | 'heal' | 'summon' | 'slash' | 'lightning' | 'shadow' | 'arcane' | 'shield';
@@ -165,7 +166,55 @@ export interface AutoChessVfxPopup {
   uid: string;
   coord: string;
   text: string;
-  kind: 'dmg' | 'heal' | 'shield' | 'summon' | 'miss';
+  kind: 'dmg' | 'heal' | 'shield' | 'summon' | 'miss' | 'mp' | 'san' | 'moon' | 'immune' | 'reaction' | 'item' | 'status';
+}
+
+export interface AutoChessPresentationEffect {
+  type?: string;
+  auxType?: string;
+  center?: string;
+  radius?: number;
+  value?: number;
+  stacks?: number;
+  stage?: number;
+  remainingRounds?: number;
+  portalCharges?: number;
+  seasonDomain?: string;
+  linked_summon?: string;
+}
+
+export interface AutoChessPresentationStep {
+  kind: 'action' | 'move' | 'roll' | 'impact' | 'reaction' | 'resource' | 'shield' | 'immune' | 'miss' |
+    'effect' | 'defeat' | 'revive' | 'summon' | 'round' | 'item' | 'prepare' | 'release' | 'sunset' |
+    'transform' | 'summon_count' | 'protect';
+  order: number;
+  uid?: string;
+  target?: string;
+  coord?: string;
+  target_coord?: string;
+  origin?: string;
+  path?: string[];
+  action_id?: string;
+  parent_id?: string;
+  skill_id?: string;
+  form?: string;
+  label?: string;
+  source?: string;
+  resource?: 'hp' | 'mp' | 'san' | 'moon';
+  before?: number;
+  after?: number;
+  value?: number;
+  rank?: number;
+  hit?: number;
+  ranged?: boolean;
+  choice?: 'dodge' | 'block' | 'counter';
+  outcome?: string;
+  crit?: boolean;
+  size?: number;
+  change?: string;
+  radius?: number;
+  effect?: AutoChessPresentationEffect;
+  before_effect?: AutoChessPresentationEffect;
 }
 
 export interface AutoChessVfxEvent {
@@ -195,6 +244,7 @@ export interface AutoChessCombatFrame {
   reason: string;
   lines: string[];
   vfx_events?: AutoChessVfxEvent[];
+  presentation?: AutoChessPresentationStep[];
   snapshot: AutoChessCombatSnapshot;
 }
 

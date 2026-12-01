@@ -43,7 +43,7 @@ def cake_unavailable_reason(eng, uid):
     actions = eng._get_my_actions(uid)
     if actions.get('主动', 0) <= 0:
         return '主动作已用尽，请结束回合'
-    if actions.get('附加', 0) <= 0:
+    if not getattr(eng, '_classic_play', False) and actions.get('附加', 0) <= 0:
         return '附加动作次数已用尽！'
     return ''
 
@@ -85,11 +85,15 @@ def spell_info(eng, uid, s):
     for eff in s.get('effects', []):
         if eff.get('type') == 19:
             cands.extend(g['uid'] for g in eng._revive_candidates(uid, eff))
-    return dict(index=s['index'], skill_id=s.get('skill_id', ''), name=s['name'], command=command, timing=timing,
+    info = dict(index=s['index'], skill_id=s.get('skill_id', ''), name=s['name'], command=command, timing=timing,
                 mp_cost=cost, san_cost=s.get('消耗san', 0), formula=s.get('_mp_formula', ''),
                 effects=s.get('effects', []), available=not reason, reason=reason,
                 cooldown=eng._get_cooldown(uid, s['index']), revive_candidates=cands,
                 once=bool(s.get('_once_per_battle')))
+    if getattr(eng, '_classic_play', False) and eng._is_y17(uid):
+        from config.classic_play import BLOOD_INPUTS
+        info['inputs'] = BLOOD_INPUTS.get(eng._y17_spell_kind(uid, s), {})
+    return info
 
 
 def spell_target_uids(eng, uid, spell, info, target):
@@ -229,10 +233,14 @@ def snapshot(room):
 def public(room, history=False):
     port = request.host.rsplit(':', 1)[1] if ':' in request.host else '80'
     invite_urls = [f'http://{ip}:{port}/ui/?room={room["code"]}' for ip in lan_ips]
+    classic = room.get('classic')
+    if classic:
+        classic = {key: value for key, value in classic.items() if key != 'settlement_replay'}
     return dict(code=room['code'], name=room['name'], local=room['local'], host=room['host'],
                 me=session_id(), members=list(room['members'].values()), revision=room['revision'],
                 running=room['running'], speed=room['speed'], controls=room['controls'],
                 snapshot=snapshot(room), history=room['history'] if history else [], invite_urls=invite_urls,
                 tournament=tournaments.room_context(room), story=room.get('story'),
+                classic=classic,
                 latest_event=room['history'][-1] if room['history'] and not history else None)
 

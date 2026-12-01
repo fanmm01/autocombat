@@ -26,6 +26,45 @@ function setup() {
   return { stage, handlers, drawn, saves };
 }
 const touch = (id, x, y) => ({ changedTouches: [{ identifier: id, clientX: x, clientY: y }], touches: [{ identifier: id, clientX: x, clientY: y }] });
+
+test('classic semicircle pages keep cancellation and choose different targets at screen edges', () => {
+  const { ringPage, ringPoints, ringHit } = bundle('minigame/src/components/classicGesture.ts');
+  const choices = Array.from({ length: 8 }, (_, i) => ({ label: `Target ${i + 1}`, value: i + 1 }));
+  const pages = [ringPage(choices, 0), ringPage(choices, 1)];
+  assert.deepEqual(pages.map(page => page.filter(p => p.value).map(p => p.value)), [[1, 2, 3, 4], [5, 6, 7, 8]]);
+  for (const [x, y] of [[12, 20], [1254, 698], [620, 315]]) {
+    const points = ringPoints(x, y, pages[0].length, 0.48);
+    for (const [i, p] of points.entries()) {
+      assert.ok(p.x >= 62 && p.x <= 1218 && p.y >= 20 && p.y <= 700);
+      assert.equal(ringHit(points, p.x, p.y), i);
+    }
+    assert.equal(pages[0].at(-1).label, '取消');
+    assert.equal(pages[0].at(-1).value, null);
+  }
+});
+
+test('classic long press releases once and background cancellation never commits', async () => {
+  const { stage, handlers } = setup();
+  let held = 0, tapped = 0, dropped = 0, cancelled = 0;
+  stage.addHitRegion({ x: 100, y: 100, w: 80, h: 80, onTap: () => tapped++, onHold: () => held++,
+    onDragStart() {}, onDrop: () => dropped++, onDragCancel: () => cancelled++ });
+  handlers.start(touch(1, 130, 130));
+  handlers.end(touch(1, 130, 130));
+  assert.equal(tapped, 1);
+  handlers.start(touch(2, 130, 130));
+  await new Promise(resolve => setTimeout(resolve, 245));
+  handlers.move(touch(2, 100, 60));
+  handlers.end(touch(2, 100, 60));
+  assert.equal(held, 1);
+  assert.equal(dropped, 1);
+  handlers.start(touch(3, 130, 130));
+  stage.cancelTouch();
+  handlers.end(touch(3, 130, 130));
+  assert.equal(cancelled, 1);
+  assert.equal(dropped, 1);
+  assert.equal(tapped, 1);
+});
+
 function matchFixture() {
   const u = { id: 'owned', serial: 'Y1', name: '测试棋子', cost: 1, role: 'tank', traits: [], range: 1, tag: '', star: 1,
     location: 'board', bench_idx: null, coord: 'A1', stance: 'balanced' };

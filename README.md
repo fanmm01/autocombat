@@ -1,6 +1,6 @@
 # autocombat · 星序战术平台
 
-> **当前版本**：`v0.7.1.0b2` ｜ **开源协议**：[MIT License](LICENSE)
+> **当前版本**：`v0.7.2b1` ｜ **开源协议**：[MIT License](LICENSE)
 
 基于 **CoC 7 版（Call of Cthulhu）** 规则构建的魔法少女半自动战斗引擎与多模式战术平台。项目以单一战斗引擎与统一角色数据源（`backend/characters_data.py`）为核心，同时提供 **浏览器战术室（WebUI）**、**星序自走棋**、**WebGAL 剧情创作与播放系统**、**多进程 AI 模拟／训练／锦标赛**、**SealDice（海豹骰）插件** 以及 **微信小游戏客户端**。
 
@@ -37,7 +37,7 @@
 | **剧情模式与创作室** | `/ui/story` (`backend/story_*.py`, `webgal-adv/`) | 支持自然文本剧情（`.txt`/`.flow`/`.chos`/`.gmf`/`.rule`）与图形流程图双向编辑；内置改版 WebGAL 独立播放引擎；最多 5 人同屏立绘；`__LOCK` 初始锁定与 `UNLOCK`/`LOCK` 玩家档案权限；多 `START`/`CONTINUE` 入口继承；无缝衔接连续 AI 战斗与战斗中途检查点；内置示例项目 `story-projects/demo/`。 |
 | **AI 模拟、训练与锦标赛** | `/ui/sim`、`/ui/tournament`、`backend/sim.py` | 多进程批量对战（`single` / `verbose` / `table` / `prelim`），按场次分配独立种子确保跨并发复现；全量或指定角色 Q-Learning 训练与自走棋进化训练；1v1／2v2／3v3 单循环预赛 + BoN 淘汰赛，支持逐回合血量／日志回放与随时进场观战接管。 |
 | **SealDice（海豹骰）插件** | `plugins/autocombat.js` | 默认且仅支持 Python 后端模式（`setab 2`），旧本地模式 `0/1` 已停用并兼容迁移；支持 `@玩家` 代骰操控、文字／图片双模式战报（`pictmode`）、群内 `.sim` 模拟、`.train` 训练与 `.jour` 锦标赛。 |
-| **微信小游戏客户端** | `minigame/` | 面向星序自走棋的轻量化 Canvas 客户端，支持大厅、多人房间、完整对局与内置维基速览，兼容微信云托管与直连 HTTP 两种传输模式。 |
+| **微信小游戏客户端** | `minigame/` | 同一大厅提供星序自走棋与经典战斗。经典支持 1–4 人编队、自由对战、锦标赛、沙盒和角色百科。自走棋排位与经典战斗共享账号金币，可用于永久解锁经典角色。兼容微信云托管与直连 HTTP。 |
 
 ---
 

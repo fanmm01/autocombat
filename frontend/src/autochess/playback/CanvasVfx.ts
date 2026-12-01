@@ -22,9 +22,12 @@ export interface VfxCanvasContext {
   strokeText(text: string, x: number, y: number): void;
   fillText(text: string, x: number, y: number): void;
 }
-import type { AutoChessVfxEvent } from '../types';
+import type { AutoChessCombatFrame, AutoChessCombatSnapshot, AutoChessVfxEvent, AutoChessVfxPopup } from '../types';
 import { clamp01, easeOut, IMPACT } from './CombatPlayback';
-import { ParticlePool } from './visuals';
+import { ParticlePool, type Point } from './visuals';
+import { combatCues, legacyPopups } from './CombatTimeline';
+import { RecordedVfx } from './RecordedVfx';
+import { drawMotif } from './SignatureVfx';
 
 export const VFX_COLORS: Record<string, string> = {
   fire: '#ff8541',
@@ -45,21 +48,61 @@ const POPUP_COLORS: Record<string, string> = {
   shield: '#95ddff',
   summon: '#d9b7ff',
   miss: '#b9c3e5',
+  immune: '#f5dfa6',
+  reaction: '#b9dcfa',
+  mp: '#8fc5ff',
+  san: '#d9acff',
+  moon: '#b6beff',
+  item: '#ffdc9b',
+  status: '#f3dcab',
 };
 export class VfxEngine {
   readonly particles = new ParticlePool();
   private events: AutoChessVfxEvent[] = [];
   private emitted = false;
   private lastTime = 0;
-  trigger(events: AutoChessVfxEvent[] | undefined): void {
+  private observed: RecordedVfx | null = null;
+  private minimal = false;
+  trigger(events: AutoChessVfxEvent[] | undefined, frame?: AutoChessCombatFrame | null, previous?: AutoChessCombatSnapshot | null): void {
     this.events = events ?? [];
+    this.observed = frame?.presentation !== undefined ? new RecordedVfx(frame) : null;
+    if (frame && previous && !this.observed) {
+      // The old protocol may already have authoritative net changes. Only fill absent kinds.
+      const existing = new Set(this.events.flatMap(event => (event.popups ?? []).map(popup => `${popup.uid}:${popup.kind}`)));
+      const popups = legacyPopups(frame, previous).filter(popup => !existing.has(`${popup.uid}:${popup.kind}`));
+      if (popups.length) this.events = [...this.events, { type: 'action', popups }];
+    }
     this.emitted = false;
   }
   clear(): void {
     this.events = [];
     this.particles.clear();
+    this.observed = null;
     this.emitted = false;
     this.lastTime = 0;
+  }
+
+  renderAnchors(ctx: VfxCanvasContext, center: (coord: string) => Point | null, snapshot: AutoChessCombatSnapshot | null,
+    frame?: AutoChessCombatFrame | null, progress = 1): void {
+    if (!snapshot?.sunset_anchors?.length && !frame?.snapshot.sunset_anchors?.length) return;
+    const anchors = new Map(snapshot?.sunset_anchors?.map(anchor => [anchor.uid, anchor.coord]));
+    if (frame && progress < 1) {
+      for (const { at, step } of combatCues(frame)) {
+        if (at > progress) break;
+        if (step.kind !== 'sunset' || !step.uid) continue;
+        if (step.change === 'prepare' && step.coord) anchors.set(step.uid, step.coord);
+        if (step.change === 'burst') anchors.delete(step.uid);
+      }
+    }
+    ctx.save();
+    ctx.strokeStyle = '#ff9a6f';
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.7;
+    for (const coord of anchors.values()) {
+      const point = center(coord);
+      if (point) drawMotif(ctx, 'sun', point.x, point.y, 13, 0);
+    }
+    ctx.restore();
   }
   render(
     ctx: VfxCanvasContext,
@@ -70,6 +113,12 @@ export class VfxEngine {
     now: number,
     information = true,
   ): void {
+    this.minimal = quality === 'minimal';
+    if (this.observed) {
+      this.observed.render(ctx, cellCenter, p, this.minimal, drawPopup);
+      if (information) this.renderInformation(ctx, cellCenter, p);
+      return;
+    }
     this.particles.limit = quality === 'minimal' ? 0 : quality === 'smooth' ? 64 : 160;
     this.particles.update(this.lastTime ? Math.min(50, now - this.lastTime) : 0);
     this.lastTime = now;
@@ -251,6 +300,10 @@ export class VfxEngine {
     cellCenter: (coord: string) => { x: number; y: number } | null,
     p: number,
   ): void {
+    if (this.observed) {
+      this.observed.renderFeedback(ctx, cellCenter, p, this.minimal, drawPopup);
+      return;
+    }
     const lanes = new Map<string, number>();
     for (const ev of this.events) {
       ctx.save();
@@ -258,23 +311,31 @@ export class VfxEngine {
         for (const popup of ev.popups ?? []) {
           const pt = cellCenter(popup.coord);
           if (!pt) continue;
-          const lane = lanes.get(popup.uid) ?? 0;
-          lanes.set(popup.uid, lane + 1);
+          const lane = lanes.get(popup.coord) ?? 0;
+          lanes.set(popup.coord, lane + 1);
           const t = clamp01((p - IMPACT) / (1 - IMPACT));
-          const x = pt.x + ((lane % 3) - 1) * 17 + (popup.kind === 'miss' ? t * 12 : 0);
-          const y = pt.y - 20 - Math.floor(lane / 3) * 17 - easeOut(t) * 22;
-          ctx.globalAlpha = p >= 1 ? 0 : 1 - t * t;
-          ctx.font = `700 ${popup.crit ? 20 : 15}px sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.lineWidth = 4;
-          ctx.strokeStyle = '#0e1120';
-          ctx.fillStyle = popup.crit ? '#ffe081' : (POPUP_COLORS[popup.kind] ?? '#fff');
-          const text = `${popup.crit ? '✦' : ''}${popup.block ? '格挡 ' : ''}${popup.text}${popup.kill ? ' ✧' : ''}`;
-          ctx.strokeText(text, x, y);
-          ctx.fillText(text, x, y);
+          if (p < 1) drawPopup(ctx, popup, pt, lane, t, this.minimal);
         }
       ctx.restore();
     }
   }
+}
+
+function drawPopup(ctx: VfxCanvasContext, popup: AutoChessVfxPopup, point: Point, lane: number, age: number, minimal: boolean): void {
+  const x = point.x + (lane % 2 ? 11 : -8);
+  const lift = minimal ? 0 : easeOut(age) * 16;
+  const offset = 22 + (Math.floor(lane / 2) % 4) * 15 + lift;
+  const y = point.y + (point.y > offset + 12 ? -offset : offset);
+  ctx.save();
+  ctx.globalAlpha = minimal ? 1 : 1 - age * age;
+  ctx.font = `700 ${popup.crit ? 19 : 14}px sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = '#0e1120';
+  ctx.fillStyle = popup.crit ? '#ffe081' : (POPUP_COLORS[popup.kind] ?? '#fff');
+  const label = `${popup.crit ? '暴击 ' : ''}${popup.block ? '格挡 ' : ''}${popup.text}${popup.kill ? ' ✧' : ''}`;
+  ctx.strokeText(label, x, y);
+  ctx.fillText(label, x, y);
+  ctx.restore();
 }

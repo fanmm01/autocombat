@@ -914,7 +914,10 @@ def action_slot_for(engine, uid, action_key):
     base, _ = parse_action(action_key)
     if base.startswith('SKILL_') and base.endswith('_THROW'):
         return '主动'
-    if base in ('EAT_CAKE', 'GIVE_CAKE', 'MOVE_TOWARD'):
+    if base in ('EAT_CAKE', 'GIVE_CAKE'):
+        from config.classic_play import item_action_slot
+        return item_action_slot(engine)
+    if base == 'MOVE_TOWARD':
         return '附加'
     acts = engine._get_my_actions(uid) if hasattr(engine, '_get_my_actions') else {}
     if base.startswith('SKILL_'):

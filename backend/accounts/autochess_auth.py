@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 
 from accounts.account_policy import LEGACY_ADMIN_ID
+from accounts.classic_progression import balance as wallet_balance, set_balance
 from autochess.autochess_catalog import UNIT_CATALOG, normalize_ruleset
 from autochess.autochess_ranked import build_leaderboard, default_ranked_profile, public_ranked_profile, settle_ranked_match
 
@@ -252,6 +253,7 @@ class AutoChessAuthService:
         perms = normalize_permissions(rec, role)
         ranked = public_ranked_profile(rec.get('ranked'))
         ranked_half_hs = public_ranked_profile(rec.get('ranked_half_hs'))
+        ranked['coins'] = wallet_balance(rec)
         ranked_half_hs['coins'] = ranked['coins']
         return {
             'id': rec['id'],
@@ -273,6 +275,7 @@ class AutoChessAuthService:
             'ranked': ranked,
             'ranked_half_hs': ranked_half_hs,
             'wx_bound': bool(rec.get('wx_openid')),
+            'wallet': dict(coins=wallet_balance(rec)),
         }
 
     @staticmethod
@@ -557,13 +560,14 @@ class AutoChessAuthService:
                 return None, None
             ranked_field = 'ranked_half_hs' if normalize_ruleset(ruleset) == 'half_hs' else 'ranked'
             raw_ranked = dict(rec.get(ranked_field) or {})
+            raw_ranked['coins'] = wallet_balance(rec)
             settled_ids = raw_ranked.get('settled_match_ids') or []
             if match_id and str(match_id) in settled_ids:
                 return self.public_account(rec), None
 
             if ranked_field == 'ranked_half_hs':
                 standard = dict(rec.get('ranked') or default_ranked_profile())
-                raw_ranked['coins'] = standard.get('coins', 0)
+                raw_ranked['coins'] = wallet_balance(rec)
             updated_ranked, settlement = settle_ranked_match(
                 raw_ranked, placement, match_id=match_id, rng=rng
             )
@@ -571,6 +575,7 @@ class AutoChessAuthService:
             if ranked_field == 'ranked_half_hs':
                 standard['coins'] = updated_ranked['coins']
                 rec['ranked'] = standard
+            set_balance(rec, updated_ranked['coins'])
 
             st = dict(rec.get('stats') or {'games': 0, 'wins': 0, 'top2': 0, 'pve_clears': 0})
             st['games'] = int(st.get('games', 0) or 0) + 1

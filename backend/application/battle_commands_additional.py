@@ -23,7 +23,9 @@ def _command_additional(ctx):
     restim_mode = ctx.restim_mode
     turn_advanced = ctx.turn_advanced
     try:
-        if my_acts.get('附加', 0) <= 0:
+        from config.classic_play import item_action_slot
+        budget = item_action_slot(engine) if action[3:].startswith(('eat', 'give')) else '附加'
+        if my_acts.get(budget, 0) <= 0:
             return jsonify({'error': True, 'message': '附加动作次数已用尽！'}), 400
 
         sub = action[3:]
@@ -46,6 +48,8 @@ def _command_additional(ctx):
                 return jsonify({'error': True,
                     'message': f'未找到技能{sn}{phase_hint}。可用技能: {avail_str}'}), 404
             timing = spell.get('时机', '2')
+            if getattr(engine, '_classic_play', False) and data.get('_ui_spell_options'):
+                spell = dict(spell, _blood_options=data['_ui_spell_options'])
             if not has_timing(timing, '3'):
                 return jsonify({'error': True, 'message': f'【{spell["name"]}】不能在附加动作阶段使用'}), 400
             # Resolve target: serial from args > numeric index from args > smart target
@@ -166,7 +170,7 @@ def _command_additional(ctx):
                 out, success = engine._eat_cake(effective_uid, target_id)
             output = out if isinstance(out, str) else str(out)
             if success:
-                engine._consume_action(effective_uid, '附加')
+                engine._consume_action(effective_uid, budget)
         elif sub.startswith('give '):
             # .a give <目标名> — 给出物品给队友
             target_name = sub[5:].strip()
@@ -181,7 +185,7 @@ def _command_additional(ctx):
             out, success = engine._eat_cake(effective_uid, target_entry['userId'])
             output = out if isinstance(out, str) else str(out)
             if success:
-                engine._consume_action(effective_uid, '附加')
+                engine._consume_action(effective_uid, budget)
         else:
             return jsonify({'error': True, 'message': f'不支持的附加动作: {sub}'}), 400
 

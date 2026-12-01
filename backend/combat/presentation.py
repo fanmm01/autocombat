@@ -19,6 +19,7 @@ class Recording:
         self.effects = visible_effects(engine._get_effects())
         self.turn = dict(engine._get_state() or {})
         self.hits = {}
+        self.vines = vine_state(engine)
 
 
 def recording(engine):
@@ -54,6 +55,18 @@ def resume_action(engine, action_id, skill_id):
         current.action = previous
 
 
+@contextmanager
+def suspend(engine):
+    if not recording(engine):
+        yield
+        return
+    token = _current.set(None)
+    try:
+        yield
+    finally:
+        _current.reset(token)
+
+
 def emit(engine, kind, uid=None, target=None, **fields):
     current = recording(engine)
     if current is None or len(current.rows) >= MAX_STEPS:
@@ -79,7 +92,9 @@ def character_resource(character, attr, before, after):
         return
     engine = current.engine
     if engine.characters.get(character.user_id) is character:
+        entry = engine._unit_il_entry(character.user_id, engine._get_initiative()) or {}
         emit(engine, 'resource', character.user_id, resource={'魔力': 'mp', '理智': 'san'}[attr],
+             label='月能' if attr == '魔力' and entry.get('name') == '虚假之月' else None,
              before=before, after=after,
              maximum=character.get_attr('魔力上限') if attr == '魔力' else 99)
 
@@ -151,6 +166,43 @@ def roll(engine, actor, target, value, rank):
         emit(engine, 'roll', actor, target, value=value, rank=rank, hit=current.hits[key])
 
 
+def impact(engine, actor, target, rank, *, checked=True):
+    current = recording(engine)
+    if current:
+        key = (current.action or {}).get('action_id')
+        emit(engine, 'impact', actor, target, rank=rank, crit=checked and rank == 4,
+             hit=current.hits.get(key))
+
+
+def vine_state(engine):
+    groups = {}
+    for entry in engine._battle_unit_entries():
+        if not entry.get('isSummon') or entry.get('name') != '藤蔓':
+            continue
+        uid = engine._resolve_uid(entry['userId'])
+        if (engine._get_combat_hp(uid) or 0) > 0:
+            owner = engine._resolve_uid(entry['ownerId'])
+            groups.setdefault(owner, {})[uid] = entry.get('coord')
+    return groups
+
+
+def vines_changed(engine):
+    current = recording(engine)
+    if not current:
+        return
+    old, new = current.vines, vine_state(engine)
+    current.vines = new
+    for uid in dict.fromkeys((*old, *new)):
+        before, after = old.get(uid, {}), new.get(uid, {})
+        if len(before) == len(after):
+            continue
+        member, coord = next(iter((after or before).items()))
+        emit(engine, 'summon_count', uid, member, target_coord=coord, before=len(before),
+             after=len(after), skill_id='Y10-S003')
+        if bool(before) != bool(after):
+            emit(engine, 'protect', uid, skill_id='Y10-S003', change='apply' if after else 'remove')
+
+
 def attach_reaction(engine, state):
     current = recording(engine)
     if current and current.action and isinstance(state, dict):
@@ -198,7 +250,7 @@ def visible_effects(effects):
         result[(*identity, ordinal)] = {
             key: effect[key] for key in ('type', 'sourceUserId', 'targetUserId',
                 'spellName', 'spellIndex', 'remainingRounds', 'auxType', 'value', 'stacks', 'center', 'radius',
-                'portalCharges', 'stage', 'seasonDomain')
+                'portalCharges', 'stage', 'seasonDomain', 'linked_summon')
             if key in effect and isinstance(effect[key], (str, int, float, bool))
         }
     return result

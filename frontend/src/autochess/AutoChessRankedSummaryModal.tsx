@@ -151,7 +151,7 @@ export function AutoChessRankedSummaryModal({
         )}
         {coins_earned > 0 && (
           <div className="muted" style={{ fontSize: '0.76rem' }}>
-            💡 局外资源「金币」已入账（当前共 {coins_after} 枚，暂未开放兑换出口）。
+            💡 金币已入账（当前共 {coins_after} 枚），可在微信小游戏内解锁经典角色。
           </div>
         )}
 

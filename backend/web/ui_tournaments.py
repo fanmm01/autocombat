@@ -97,7 +97,8 @@ class Tournaments:
                 t['settings'] = settings_snapshot()
                 self.save(t)
             if t['status'] in ('queued', 'running', 'watching'):
-                t.update(status='paused', current=None, message='服务重启，已完成赛果已保留；未完成场次将从场初重新开始')
+                current = t.get('current') if t.get('classic') and (t.get('current') or {}).get('room') else None
+                t.update(status='paused', current=current, message='服务重启，已完成赛果已保留；未完成场次将从场初重新开始')
                 self.save(t)
         for path, name, method in [('/tournaments', 'create', 'POST'), ('/tournaments', 'list', 'GET'),
                                    ('/tournaments/playoff-preview', 'preview', 'POST'),
@@ -118,12 +119,17 @@ class Tournaments:
 
     def lookup(self, tid, write=False):
         t = self.store.get('tournament', tid)
+        if t and t.get('classic'):
+            self.c['app'].extensions['combat_ui']['classic'].owned(t['classic'])
+            return t
         if not t or not self.c['session_id']() or (write and t.get('owner') != self.c['session_id']()):
             raise NotFound('赛事不存在')
         return t
 
     def public(self, t):
         result = copy.deepcopy(t)
+        if result.get('classic'):
+            self.c['app'].extensions['combat_ui']['classic'].tournament_view(result)
         result.pop('owner', None)
         result.setdefault('speed', 1)
         result['standings'] = standings(t)
@@ -151,7 +157,9 @@ class Tournaments:
     def list(self):
         if not self.c['session_id']():
             raise NotFound('赛事不存在')
-        return jsonify(tournaments=[self.public(t) for t in self.store.list('tournament')])
+        acc = self.c['app'].extensions['combat_ui']['autochess']._current_account()
+        return jsonify(tournaments=[self.public(t) for t in self.store.list('tournament')
+                                    if not t.get('classic') or (acc and t['classic']['account_id'] == acc['id'])])
 
     def get(self, tid):
         return jsonify(self.public(self.lookup(tid)))
@@ -172,6 +180,9 @@ class Tournaments:
 
     def create(self):
         data = self.c['body']()
+        classic_meta = None
+        if data.get('experience') == 'classic_play':
+            classic_meta = self.c['app'].extensions['combat_ui']['classic'].prepare_tournament(data)
         if not self.c['session_id']():
             raise BadRequest('请先建立会话')
         from ai.legacy import ai_battle as ab
@@ -182,7 +193,7 @@ class Tournaments:
         except (ValueError, TypeError) as exc:
             raise BadRequest(str(exc)) from exc
         fmt = data.get('format', cfg['SIM_DEFAULT_FORMAT'])
-        if fmt not in ('1v1', '2v2', '3v3'):
+        if fmt not in ('1v1', '2v2', '3v3') and not (fmt == '4v4' and classic_meta):
             raise BadRequest('无效赛制')
         valid = {c['serial'] for c in self.management.module().ALL_CHARACTERS}
         teams = data.get('teams') or ([[c['serial']] for c in self.management.module().ALL_CHARACTERS] if fmt == '1v1'
@@ -205,7 +216,14 @@ class Tournaments:
             rng = random.Random(seed)
             try:
                 tournament = ab.Tournament(enabled_modes=[fmt], settings=cfg, rng=rng)
-                if fmt == '1v1':
+                if classic_meta:
+                    # A compact season for the interactive client. Reuse the
+                    # original worker, scoring and tie-breaks for every game.
+                    maps = [cfg['DEFAULT_MAP_SIZE']] if fmt == '1v1' else (
+                        cfg['MAP_SIZES_2V2'] if fmt == '2v2' else cfg['MAP_SIZES_3V3'])
+                    pool = tournament._build_rr_pool(fmt, teams, [maps[0]], fmt, 1)
+                    pool = [(label, rng.choice(maps), a, b, i, j) for label, _, a, b, i, j in pool]
+                elif fmt == '1v1':
                     rr = min(cfg['RR_ROUNDS_1V1'], cfg['TARGET_1V1_MATCHES'] // (len(teams)-1))
                     pool = tournament._build_rr_pool(fmt, teams, [cfg['DEFAULT_MAP_SIZE']], fmt, rr)
                     pool += tournament._allocate_individual_bonus_matches([x[0] for x in teams], rr, cfg['TARGET_1V1_MATCHES'])
@@ -229,6 +247,8 @@ class Tournaments:
                      standings=[dict(id=i, team=team, points=0, wins=0, battles=0) for i, team in enumerate(teams)])
             if playoff is not None:
                 t['playoff'] = playoff
+            if classic_meta:
+                t['classic'] = classic_meta
             self.save(t)
             return jsonify(self.public(t))
 
@@ -236,6 +256,8 @@ class Tournaments:
         data = self.c['body']()
         with self.lock:
             t = self.lookup(tid, write=True)
+            if t.get('classic') and (t['classic'].get('pending_result') or t['classic']['claimed']):
+                raise Conflict('请先处理待确认赛果，或赛事已经领奖结束')
             rid, op = data.get('request_id'), data.get('op')
             if not isinstance(rid, str) or not 1 <= len(rid) <= 100:
                 raise BadRequest('缺少请求 ID')
@@ -260,6 +282,8 @@ class Tournaments:
                         room = self.c['rooms'].get(watch_room)
                         if not room:
                             raise Conflict('观战房间已失效，请重新加载赛事')
+                        if room.get('classic') and not room['classic']['started']:
+                            raise Conflict('请先在战斗首屏确认开战')
                         room['running'] = True
                         self.c['emit'](room, 'control', '继续比赛')
             elif op == 'pause':
@@ -330,6 +354,14 @@ class Tournaments:
                         identifier = None
                     else:
                         available = ready(t)
+                        if t.get('classic') and t.get('operation') == 'follow':
+                            classic = self.c['app'].extensions['combat_ui']['classic']
+                            if classic.placement(t) is not None or any(
+                                    0 in (participant(t, s['a']), participant(t, s['b'])) for s in available):
+                                t.update(status='paused', message='已到报名队下一场，或报名队已结束比赛')
+                                self.save(t)
+                                return
+                            available = classic.follow_candidates(t, available)
                         if t['operation'] in ('game', 'series', 'turn_game'):
                             available = [s for s in available if s['id'] == t['selected']]
                         elif t['operation'] == 'round':
@@ -506,9 +538,13 @@ class Tournaments:
         data = self.c['body']()
         with self.lock, self.c['guard'], self.c['ns']['_lock']:
             t = self.lookup(tid, write=True)
+            if t.get('classic') and (t['classic'].get('pending_result') or t['classic']['claimed']):
+                raise Conflict('请先处理赛果，或赛事已经领奖结束')
             if (t.get('current') or {}).get('room'):
                 room = self.c['rooms'].get(t['current']['room'])
                 if room:
+                    if room.get('classic'):
+                        self.c['app'].extensions['combat_ui']['classic'].rejoin(room)
                     return jsonify(room=self.c['public'](room, True), tournament=self.public(t))
             if t['status'] != 'paused' or tid in self.threads or data.get('revision') != t['revision']:
                 raise Conflict('赛况已更新或正在推进，请刷新后重试')
@@ -519,6 +555,9 @@ class Tournaments:
 
     def next_game(self, tid):
         data = self.c['body']()
+        candidate = self.lookup(tid, write=True)
+        if candidate.get('classic'):
+            return self.c['app'].extensions['combat_ui']['classic'].next_match(tid)
         with self.lock, self.c['guard'], self.c['ns']['_lock']:
             t = self.lookup(tid, write=True)
             room = self.c['room_for'](str(data.get('room', '')))
@@ -558,15 +597,12 @@ class Tournaments:
         match = dict(a=a, b=b, map_size=t['settings']['KNOCKOUT_MAP_SIZE'], seed=t['seed']+10000+t['series'].index(s)*100+len(s['games']))
         params = dict(map_size=match['map_size'], seed=match['seed'], team_a=t['teams'][a], team_b=t['teams'][b], local=True,
                       ai_slots=['Y:'+x for x in t['teams'][a]] + ['X:'+x for x in t['teams'][b]], name='锦标赛 · '+s['id'])
-        cookie = request.headers.get('Cookie', '')
         room = None
         try:
             for k in keys:
                 setattr(module, k, getattr(pinned, k))
-            with settings_scope(cfg), self.c['app'].test_request_context('/api/ui/rooms', method='POST', json=params, headers={'Cookie': cookie}):
-                response = self.c['create_room']()
-                info = response.get_json()
-            room = self.c['rooms'][info['code']]
+            with settings_scope(cfg):
+                room = self.c['create_room_state'](params, self.c['session_id']())
             eng = self.c['engine_for'](room)
             eng._ui_q_table = self.c['ns']['_load_q_table_pvp'](str(model_path(folder)))
             with self.c['room_random'](room):
@@ -579,10 +615,12 @@ class Tournaments:
             eng.max_rounds = cfg['MAX_ROUNDS_KNOCKOUT']
             eng._team_roster = list(dict.fromkeys((eng._resolve_uid(e['userId']), e.get('team', 'Y')) for e in eng._get_initiative() if not e.get('isSummon')))
             room.update(running=True, tournament_id=tid, series_id=s['id'], manual=False)
+            if t.get('classic'):
+                self.c['app'].extensions['combat_ui']['classic'].attach_tournament(room, t, s, match)
             from ai.legacy.ai_battle import round_hp_line
             room['replay_round'] = eng._get_state()['round']
             room['round_replay'] = [round_hp_line(eng, room['replay_round'])]
-            self.c['emit'](room, 'start', '锦标赛观战已开始，可在房间面板接管角色')
+            self.c['emit'](room, 'start', '请选择操控队伍并确认开战' if t.get('classic') else '锦标赛观战已开始，可在房间面板接管角色')
         except Exception:
             if room:
                 self.c['rooms'].pop(room['code'], None)
@@ -603,6 +641,9 @@ class Tournaments:
             return
         # Called with room guard held; avoid reversing the tournament/room lock order.
         t = self.store.get('tournament', tid)
+        if t and t.get('classic') and room.get('classic'):
+            if self.c['app'].extensions['combat_ui']['classic'].tournament_room_event(room, eng, t):
+                return
         current = t.get('current') if t else None
         if not current or current.get('room') != room['code']:
             return

@@ -39,6 +39,7 @@ export interface HitRegion extends Rect {
   onDragMove?: (x: number, y: number) => void;
   onDrop?: (x: number, y: number) => void;
   onDragCancel?: () => void;
+  onHold?: (x: number, y: number) => void;
   onTap: (vx: number, vy: number) => void;
 }
 
@@ -427,6 +428,10 @@ export function confirmAction(title: string, content: string): Promise<boolean> 
 }
 
 export class Stage {
+  private holdTimer: number | null = null;
+  private held = false;
+  get touchScale(): number { return this.scale; }
+  private clearHold(): void { if (this.holdTimer !== null) clearTimeout(this.holdTimer); this.holdTimer = null; }
   readonly feedback = new WxFeedback();
   readonly gesture = new DragGesture<HitRegion>();
   private captured: HitRegion | null = null;
@@ -434,6 +439,7 @@ export class Stage {
   private pressedRect: Rect | null = null;
   isPressed(rect: Rect): boolean { return !!this.pressedRect && !this.dragging && pointInRect(rect.x + rect.w / 2, rect.y + rect.h / 2, this.pressedRect); }
   cancelTouch(): void {
+    this.clearHold(); this.held = false;
     this.captured?.onDragCancel?.(); this.captured = null; this.gesture.cancel();
     this.activeTouchId = null; this.dragging = false; this.activeScroll = null; this.pressedRect = null;
   }
@@ -651,6 +657,13 @@ export class Stage {
         if (pointInRect(pt.x, pt.y, this.hitRegions[i])) { this.captured = this.hitRegions[i]; break; }
       }
       this.pressedRect = this.captured;
+      this.clearHold(); this.held = false;
+      const heldRegion = this.captured;
+      if (heldRegion?.onHold) this.holdTimer = setTimeout(() => {
+        if (this.captured === heldRegion && this.activeTouchId === t.identifier && !this.dragging) {
+          this.held = true; heldRegion.onHold?.(pt.x, pt.y);
+        }
+      }, 220) as unknown as number;
       this.gesture.start(t.identifier, t.clientX, t.clientY, this.captured);
       if (!this.captured?.onDragStart) {
         for (let i = this.scrollZones.length - 1; i >= 0; i--) {
@@ -663,9 +676,10 @@ export class Stage {
       const wasDragging = this.dragging;
       this.gesture.move(t.identifier, t.clientX, t.clientY);
       this.dragging = this.gesture.phase === 'dragging';
+      if (this.dragging) this.clearHold();
       const pt = this.toVirtual(t.clientX, t.clientY);
-      if (this.dragging && this.captured?.onDragStart) {
-        if (!wasDragging) this.captured.onDragStart(pt.x, pt.y);
+      if ((this.dragging || this.held) && this.captured?.onDragStart) {
+        if (!wasDragging && !this.held) this.captured.onDragStart(pt.x, pt.y);
         this.captured.onDragMove?.(pt.x, pt.y);
       } else if (this.dragging && this.activeScroll) {
         const max = Math.max(0, this.activeScroll.contentHeight - this.activeScroll.h);
@@ -675,7 +689,8 @@ export class Stage {
     });
     const finish = (e: WxTouchEvent, cancelled: boolean) => {
       const t = e.changedTouches.find(c => c.identifier === this.activeTouchId); if (!t) return;
-      const captured = this.captured, dragged = this.dragging;
+      const captured = this.captured, dragged = this.dragging || this.held;
+      this.clearHold(); this.held = false;
       const pt = this.toVirtual(t.clientX, t.clientY);
       this.gesture.end(t.identifier); this.captured = null; this.activeTouchId = null;
       this.dragging = false; this.activeScroll = null; this.pressedRect = null;

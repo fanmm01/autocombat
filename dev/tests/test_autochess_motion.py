@@ -6,6 +6,32 @@ from autochess.autochess_catalog import get_unit_cost
 
 
 class AutoChessMotionTests(unittest.TestCase):
+    def test_recorded_turns_preserve_fixed_seed_results_and_rng(self):
+        for seed, ruleset in ((17, 'standard'), (41, 'half_hs'), (209, 'standard')):
+            with self.subTest(seed=seed, ruleset=ruleset):
+                recorded = AutoChessMatch(match_id='recorded', seed=seed, ruleset=ruleset)
+                plain = AutoChessMatch(match_id='plain', seed=seed, ruleset=ruleset)
+                plain._capture_combat_presentation = False
+                for match in (recorded, plain):
+                    self.assertTrue(match.start_combat()[0])
+                engines = [[bout['engine'] for bout in match._live_bouts] for match in (recorded, plain)]
+                rows = []
+                while recorded.phase == 'combat':
+                    left = recorded.step_combat(steps=4, include_state=False)
+                    right = plain.step_combat(steps=4, include_state=False)
+                    rows.extend(step for frame in left['frames'] for step in frame.get('presentation', ()))
+                    self.assertEqual(left['done'], right['done'])
+                    self.assertEqual(recorded._rng.getstate(), plain._rng.getstate())
+                    for a, b in zip(*engines):
+                        self.assertEqual(a._rng.getstate(), b._rng.getstate())
+                        self.assertEqual(recorded._engine_snapshot(a), plain._engine_snapshot(b))
+                        self.assertEqual(a._battle_result, b._battle_result)
+                self.assertTrue(any(row['kind'] == 'resource' for row in rows))
+                self.assertTrue(any(row['kind'] == 'move' and len(row.get('path', ())) >= 2 for row in rows))
+                self.assertTrue(any(row['kind'] == 'action' and row.get('skill_id') for row in rows))
+                self.assertEqual(recorded.to_public_dict()['last_round_report'],
+                                 plain.to_public_dict()['last_round_report'])
+
     def match(self):
         match = AutoChessMatch(match_id='motion-test', seed=17)
         match.commanders[match.player_id]['gold'] = 100

@@ -45,6 +45,7 @@ export interface LobbyHost {
   setCatalog(cat: AutoChessCatalog): void;
   openMatch(match: AutoChessMatchState): void;
   openRooms(): void;
+  openClassic?(): void;
 }
 
 type ModalState = 'none' | 'auth' | 'leaderboard';
@@ -394,6 +395,12 @@ export class LobbyScene {
       drawClippedText(ctx, '点击进入 →', x + cardW - 18, y + cardH - 22, 120, m.color, '700 14px "PingFang SC", sans-serif', 'right', 'middle');
       stage.addHitRegion({ x, y, w: cardW, h: cardH, onTap: m.onTap });
     });
+    if (this.host.openClassic) drawButton(stage, ctx, { x: padX, y: 588, w: leftW, h: 67 }, '经典战斗 · 自由对战／锦标赛／沙盒', () => {
+      if (!this.host.getAccount()) {
+        this.modal = 'auth';
+        this.host.stage.showToast('登录后可保存经典角色和金币');
+      } else this.host.openClassic?.();
+    }, { fontSize: 19, color: PALETTE.gold, border: PALETTE.goldSoft });
 
     // Right Column: Account Summary + Saved Matches
     const rightColX = padX + leftW + 20;

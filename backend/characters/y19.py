@@ -201,8 +201,15 @@ def _sunset_round_start(self, rnd):
             with presentation.resume_action(self, cast.get('presentation_action_id'), 'Y19-S004'):
                 self._season_damage(uid, tid, damage, execute=not burst and damage >= self._hp_safe(tid))
         if burst and self._unit_il_entry(uid, self._get_initiative()):
-            self.process_command(uid, '.unh')
-            self._init_combat_hp(uid, 0)
+            before = self._get_combat_hp(uid)
+            # Untransform briefly restores HP as an implementation detail of final cleanup.
+            with presentation.suspend(self):
+                self.process_command(uid, '.unh')
+                self._init_combat_hp(uid, 0)
+            if before and before > 0:
+                with presentation.resume_action(self, cast.get('presentation_action_id'), 'Y19-S004'):
+                    presentation.emit(self, 'resource', uid, resource='hp', before=before, after=0)
+                    presentation.emit(self, 'defeat', uid)
             self._set_effects([e for e in self._get_effects()
                                if not (e.get('type') == 'dying' and e.get('targetUserId') == uid)])
             self._remove_summons_of_owner(uid)

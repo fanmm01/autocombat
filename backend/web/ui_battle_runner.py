@@ -32,7 +32,7 @@ def ai_step(room):
     with ns['_lock'], room_random(room):
         lines = ns['_run_ai_turns'](eng, Q=eng._ui_q_table, max_steps=1, ui_step=True)
         eng._check_and_mark_end(eng._get_state())
-        if (room.get('tournament_id') or room.get('story')) and eng._get_state().get('phase') == 'active' and eng._get_state().get('round', 0) > eng.max_rounds + max(0, (room.get('story') or {}).get('round_start', 1) - 1):
+        if (room.get('tournament_id') or room.get('story') or room.get('classic')) and eng._get_state().get('phase') == 'active' and eng._get_state().get('round', 0) > eng.max_rounds + max(0, (room.get('story') or {}).get('round_start', 1) - 1):
             from ai.legacy.ai_battle import BattleEngine
             eng._battle_result = BattleEngine._timeout_verdict(eng)
             st = eng._get_state()

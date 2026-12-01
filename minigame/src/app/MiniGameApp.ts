@@ -12,8 +12,9 @@ import { ensureCloudInitialized } from '../platform/wechat/transport';
 import { LobbyScene } from '../scenes/LobbyScene';
 import { MatchScene } from '../scenes/MatchScene';
 import { RoomScene } from '../scenes/RoomScene';
+import { ClassicScene } from '../scenes/ClassicScene';
 
-type ActiveSceneName = 'lobby' | 'rooms' | 'match';
+type ActiveSceneName = 'lobby' | 'rooms' | 'match' | 'classic';
 
 class MiniGameApp {
   readonly stage: Stage;
@@ -26,6 +27,7 @@ class MiniGameApp {
   private readonly lobby: LobbyScene;
   private readonly rooms: RoomScene;
   private readonly match: MatchScene;
+  private readonly classic: ClassicScene;
 
   constructor() {
     ensureCloudInitialized();
@@ -43,6 +45,12 @@ class MiniGameApp {
       },
       openMatch: match => this.switchToMatch(match),
       openRooms: () => this.switchToRooms(),
+      openClassic: () => {
+        this.stage.cancelTouch();
+        this.leaveCurrent();
+        this.activeName = 'classic';
+        this.classic.onEnter();
+      },
     });
 
     this.rooms = new RoomScene({
@@ -68,6 +76,7 @@ class MiniGameApp {
       getCatalog: (ruleset = 'standard') => this.catalogs.get(ruleset) ?? null,
       backToLobby: () => this.switchToLobby(),
     });
+    this.classic = new ClassicScene(this.stage, () => this.switchToLobby());
 
     this.setupLifecycle();
     this.setupShare();
@@ -114,6 +123,7 @@ class MiniGameApp {
     if (this.activeName === 'lobby') this.lobby.onLeave();
     else if (this.activeName === 'rooms') this.rooms.onLeave();
     else if (this.activeName === 'match') this.match.onLeave();
+    else if (this.activeName === 'classic') this.classic.onLeave();
   }
 
   private async tryJoinInviteRoom(code: string): Promise<void> {
@@ -141,6 +151,7 @@ class MiniGameApp {
       this.stage.resize();
       if (this.activeName === 'rooms') this.rooms.setForeground(true);
       if (this.activeName === 'match') this.match.setForeground(true);
+      if (this.activeName === 'classic') this.classic.setForeground(true);
       if (res?.query?.room) {
         void this.tryJoinInviteRoom(res.query.room);
       }
@@ -149,6 +160,7 @@ class MiniGameApp {
       this.foreground = false; this.stage.cancelTouch(); this.stage.feedback.setForeground(false);
       if (this.activeName === 'rooms') this.rooms.setForeground(false);
       if (this.activeName === 'match') this.match.setForeground(false);
+      if (this.activeName === 'classic') this.classic.setForeground(false);
     });
   }
 
@@ -182,6 +194,7 @@ class MiniGameApp {
       if (this.activeName === 'lobby') this.lobby.render();
       else if (this.activeName === 'rooms') this.rooms.render();
       else if (this.activeName === 'match') this.match.render();
+      else if (this.activeName === 'classic') this.classic.render();
       this.stage.endFrame();
       requestAnimationFrame(tick);
     };

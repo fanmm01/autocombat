@@ -44,11 +44,11 @@ export const signatures = {
 } satisfies Record<string, SkillVfx>;
 
 const forms: Record<string, string> = {
-  'Y14-S005': '1', 'Y14-S014': '2:swift', 'Y14-S015': '2:brave', 'Y14-S018': '3',
+  'Y14-S005': '1', 'Y14-S007': '1', 'Y14-S014': '2:swift', 'Y14-S015': '2:brave', 'Y14-S018': '3',
 };
 
 export function signatureFor(skill?: string | null, form = ''): SkillVfx | undefined {
-  if (!skill || !Object.hasOwn(signatures, skill)) return;
+  if (!skill || !Object.prototype.hasOwnProperty.call(signatures, skill)) return;
   const required = forms[skill];
   if (required && form !== required && form.split(':')[0] !== required) return;
   return signatures[skill as keyof typeof signatures];

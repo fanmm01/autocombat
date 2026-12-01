@@ -82,6 +82,8 @@ def register_ui(app, ns):
         room = rooms.get(code.upper())
         if not room:
             raise NotFound('房间不存在或服务已重启，请重新创建房间')
+        if room.get('classic'):
+            app.extensions['combat_ui']['classic'].rejoin(room)
         if session_id() not in room['members']:
             raise Forbidden('请先加入房间')
         if host and session_id() != room['host']:
@@ -164,6 +166,8 @@ def register_ui(app, ns):
         room['rng'] = eng._rng.getstate()
         sync_controls(room, eng)
         reactions.clean(room, eng)
+        if room.get('classic'):
+            app.extensions['combat_ui']['classic'].room_event(room, eng)
         if 'tournaments' in app.extensions['combat_ui']:
             app.extensions['combat_ui']['tournaments'].room_event(room, eng)
         extra = eng._drain_battle_events()
@@ -321,6 +325,9 @@ def register_ui(app, ns):
             room = rooms.get(code.upper())
             if not room:
                 raise NotFound('房间不存在或服务已重启')
+            if room.get('classic'):
+                app.extensions['combat_ui']['classic'].rejoin(room)
+                return jsonify(public(room, True))
             if room['local'] and sid != room['host']:
                 raise Forbidden('本地演习不接受其他玩家，请创建局域网房间')
             existing = room['members'].get(sid)
@@ -394,6 +401,7 @@ def register_ui(app, ns):
                     speed=room['speed'],
                     members=list(room['members'].values()),
                     controls=room['controls'],
+                    classic=room.get('classic'),
                     tournament=tournaments.room_context(room),
                     story=room.get('story'),
                 )
@@ -413,6 +421,8 @@ def register_ui(app, ns):
         data = body()
         with guard:
             room = room_for(code)
+            if room.get('classic'):
+                return app.extensions['combat_ui']['classic'].control(room, data)
             eng = engine_for(room)
             op = data.get('op')
             if op == 'ready':
@@ -514,6 +524,9 @@ def register_ui(app, ns):
     from web.ui_autochess import AutoChessUI
     autochess = AutoChessUI(bp, locals(), store, auth=auth)
     app.extensions['combat_ui']['autochess'] = autochess
+    from web.ui_classic import ClassicUI
+    classic = ClassicUI(bp, locals(), store, auth)
+    app.extensions['combat_ui']['classic'] = classic
     from infrastructure.ui_db_sync import DatabaseSync
     db_sync = DatabaseSync(
         bp,

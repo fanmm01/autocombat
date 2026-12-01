@@ -1,4 +1,5 @@
 import { CombatPlayback, IMPACT, clamp01, easeOut } from '@shared/autochess/playback/CombatPlayback';
+import { combatSounds, combatCues } from '@shared/autochess/playback/CombatTimeline';
 import { unitPoses, type Point } from '@shared/autochess/playback/visuals';
 import type { AutoChessUiEvent, AutoChessUiSource } from '@shared/autochess/types';
 import type { Sound } from '@shared/autochess/playback/feedback';
@@ -92,7 +93,6 @@ export class MatchScene {
   private readonly uiMotion = new UiMotion();
   private foreground = true;
   private baselineNext = false;
-  private impacted = false;
   private retryAfter = 0;
   private phaseAt = 0;
   private resultSounded = false;
@@ -193,12 +193,15 @@ export class MatchScene {
       this.perfWindowAt = now; this.perfFrames = 0;
     }
     this.playback.setSpeed(this.combatSpeed);
-    for (const frame of this.playback.update(now)) { this.vfx.trigger(frame.vfx_events); this.impacted = false; }
-    if (!this.impacted && this.playback.frame && this.playback.progress >= IMPACT) {
-      this.impacted = true;
-      const events = this.playback.frame.vfx_events ?? [];
-      if (events.some(e => e.type === 'action')) this.host.stage.feedback.play(events.some(e => e.vfx_kind === 'summon') ? 'summon' : 'cast');
-      if (events.some(e => e.popups?.some(p => p.kind === 'dmg'))) this.host.stage.feedback.play('hit');
+    const previous = this.playback.frame, progress = this.playback.progress;
+    for (const frame of this.playback.update(now)) this.vfx.trigger(frame.vfx_events, frame, this.playback.previous);
+    const frame = this.playback.frame;
+    if (!frame && previous) this.vfx.clear();
+    if (previous && frame && previous !== frame) {
+      for (const sound of combatSounds(previous, progress, 1)) this.host.stage.feedback.play(sound);
+    }
+    if (frame) {
+      for (const sound of combatSounds(frame, previous === frame ? progress : -1, this.playback.progress)) this.host.stage.feedback.play(sound);
     }
     if (this.drag?.phase === 'returning' && now - this.drag.started >= 180) this.drag = null;
     const m = this.authoritativeMatch;
@@ -1231,7 +1234,13 @@ export class MatchScene {
     };
 
     ctx.save(); ctx.beginPath(); ctx.rect(gx, gy, gridW, gridH); ctx.clip();
-    if (this.quality !== 'minimal' && this.host.stage.feedback.settings.shake && this.playback.progress > IMPACT && this.playback.progress < IMPACT + 0.16 && activeFrame?.vfx_events?.some(e => e.popups?.some(p => p.kind === 'dmg'))) ctx.translate(Math.sin(this.playback.progress * 120) * 2, 0);
+    const p = this.playback.progress;
+    if (this.quality !== 'minimal' && this.host.stage.feedback.settings.shake && activeFrame) {
+      const hit = activeFrame.presentation ? combatCues(activeFrame).some(cue => cue.popup?.kind === 'dmg' && p >= cue.at && p < cue.at + .14)
+        : p > IMPACT && p < IMPACT + .16 && activeFrame.vfx_events?.some(e => e.popups?.some(popup => popup.kind === 'dmg'));
+      if (hit) ctx.translate(Math.sin(p * 120) * 2, 0);
+    }
+    if (m.phase === 'combat') this.vfx.renderAnchors(ctx, cellCenter, combatSnap, activeFrame, p);
     // Draw units
     if (combatSnap) {
       this.renderCombatUnits(ctx, combatSnap.units, cellCenter, cellSize, m);

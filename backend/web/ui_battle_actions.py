@@ -37,6 +37,8 @@ if TYPE_CHECKING:
 """Existing UI functions lifted from registration without changing their bodies."""
 
 def action_payload(room, eng, data):
+    if room.get('classic') and not room['classic']['started']:
+        raise Conflict('请先确认开战设置')
     entry = active(eng)
     if not entry:
         raise Conflict('当前没有行动角色')
@@ -66,7 +68,7 @@ def action_payload(room, eng, data):
                    allow_failed_reaction=int(room['settings']['ALLOW_FAILED_REACTION']))
     for key in ('skill_name', 'skill_value', 'damage_dice', 'penetration', 'lethality',
                 'count', 'bp_suffix', 'restim_mode', 'allow_failed_reaction'):
-        if key in data:
+        if key in data and not room.get('classic'):
             payload[key] = data[key]
     if 'cake_item' in data or 'cake_source' in data:
         item, source = data.get('cake_item'), data.get('cake_source')
@@ -86,8 +88,22 @@ def action_payload(room, eng, data):
             info = spell_info(eng, uid, spell)
             if not info['available']:
                 raise BadRequest(info['reason'])
+            params = data.get('params') if room.get('classic') else None
+            if params is not None:
+                choices = info.get('inputs', {})
+                if not isinstance(params, dict) or set(params) - set(choices):
+                    raise BadRequest('该技能不接受这些参数')
+                for key, value in params.items():
+                    allowed = choices[key]
+                    if (allowed and value not in allowed) or (not allowed and (type(value) is not int or not 0 <= value <= 99999999)):
+                        raise BadRequest('技能参数无效')
+                payload['_ui_spell_options'] = params
+                if params.get('mode') == 'throw':
+                    payload['action'] = f'.s{sn}'
             valid = spell_target_uids(eng, uid, spell, info, target or uid)
-            if target and target not in valid:
+            specialized = eng._is_y17(uid) and params and (params.get('mode') == 'throw' or eng._y17_spell_kind(uid, spell) == 'store')
+            if target and target not in (eng._enemy_targets(uid) if specialized and params.get('mode') == 'throw' else
+                    eng._ally_targets(uid, include_self=True) if specialized else valid):
                 raise BadRequest('该技能不能作用于所选目标')
         elif target and target not in eng._enemy_targets(uid):
             raise BadRequest('请选择可攻击的敌方单位')
@@ -119,9 +135,19 @@ def execute(room, eng, data, bid):
         reason = cake_unavailable_reason(eng, slot_uid)
         if reason:
             raise BadRequest(reason)
-    eng._manual_attack_bp = data.get('bp_suffix', '')
+    before = dict(eng._get_my_actions(slot_uid)) if room.get('classic') else None
+    eng._manual_attack_bp = payload.get('bp_suffix', '')
     try:
-        return invoke('submit_action', bid, payload)
+        result = invoke('submit_action', bid, payload)
+        if before is not None:
+            after = eng._get_my_actions(slot_uid)
+            result['classic_committed'] = bool(result.get('needs_reaction') or
+                (eng._get_state() or {}).get('phase') == 'ended' or
+                active(eng) is None or active(eng)['userId'] != slot_uid or
+                any(after.get(key, 0) < val for key, val in before.items()))
+            if not result['classic_committed'] and data['command'] != '.i end':
+                raise BadRequest(result.get('output') or '该行动不可执行')
+        return result
     finally:
         eng._manual_attack_bp = ''
 
@@ -235,6 +261,8 @@ def submit_ui_action(code):
         eng = engine_for(room)
         with room_random(room):
             if data.get('choice'):
+                if room.get('classic'):
+                    raise BadRequest('经典战斗的防御反应由设置的策略处理')
                 p = pending_for(room)
                 if not p:
                     raise Conflict('当前没有待处理的反应')
@@ -248,6 +276,9 @@ def submit_ui_action(code):
             else:
                 result = execute(room, eng, data, room['battle_id'])
                 kind = 'action'
+                if room.get('classic') and result.get('classic_committed') and data.get('command') != '.i end' and not room['classic']['participated']:
+                    room['classic']['participated'] = True
+                    room['_classic_first_action'] = True
             eng._check_and_mark_end(eng._get_state())
         emit(room, kind, result.get('output', ''))
         response = public(room)

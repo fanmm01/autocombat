@@ -236,6 +236,7 @@ class BattleAction:
 
     @classmethod
     def from_command(cls, engine, uid, command, target_id=None):
+        from config.classic_play import item_action_slot
         match = re.fullmatch(r'\.(a )?s(\d+)(?:\s+(.*))?', command)
         skill_id = None
         if match and int(match[2]):
@@ -250,7 +251,7 @@ class BattleAction:
             command,
             target_id,
             skill_id,
-            '附加' if command.startswith('.a ') else '主动',
+            item_action_slot(engine) if command.startswith(('.a eat', '.a give')) else ('附加' if command.startswith('.a ') else '主动'),
             command[5:] if command.startswith('.a m ') else None,
             params,
         )
