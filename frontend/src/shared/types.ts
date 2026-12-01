@@ -14,14 +14,14 @@ export type Skill = { index: number; skill_id?: string; name: string; command: s
 export type Unit = { protected?: boolean; life_state?: 'active' | 'dying' | 'defeated'; transformed?: boolean; mode?: string; weapon?: string; size?: number; uid: string; serial: string; name: string; team: string; coord: string; hp: number; hp_max: number; mp: number; mp_max: number; san: number; summon: boolean; owner?: string; representative: string; group_count: number; spirit?: number; statuses: Effect[]; buffs: Effect[]; inventory: Effect[]; controller: string; move_remaining: number; actions: Record<string, number>; phase: number; auto_reaction?: { enabled: boolean; choice: string; remaining: number; revision: number }; reaction_choices?: string[] };
 export type Snapshot = { chants?: { uid: string; target?: string; name?: string; remaining?: number }[]; sunset?: { uid: string; center: string; round: number }[]; state: { phase: string; round: number; activeIndex: number }; map: { width: number; height: number; obstacles: Record<string, any>; occupants: Record<string, string> }; initiative: Effect[]; units: Unit[]; turn: { uid: string; slot_uid: string; skills: Skill[]; controller: string; actions: Record<string, number>; cake_unavailable_reason: string; shared_cake_count?: number; next_cake?: CakeChoice | null; cake_options?: CakeOption[] } | null; effects: Effect[]; graveyard: Effect[]; reaction: { defender: string; attacker: string; attacker_uid?: string; defender_name: string; skill: string; damage: string; roll: number | null; controller: string; choices: string[] } | null; result: { winner: string } | null; revision: number };
 export type PresentationStep = {
-  kind: 'action' | 'roll' | 'reaction' | 'resource' | 'move' | 'shield' | 'immune' | 'miss' |
+  kind: 'action' | 'roll' | 'impact' | 'reaction' | 'resource' | 'move' | 'shield' | 'immune' | 'miss' |
         'effect' | 'defeat' | 'revive' | 'summon' | 'round' | 'item' | 'prepare' | 'release' |
         'sunset' | 'transform' | 'summon_count' | 'protect';
   uid?: string; target?: string; coord?: string; target_coord?: string; origin?: string;
   path?: string[] | null; label?: string; skill_id?: string | null; form?: string; action_id?: string | null;
   parent_id?: string | null; resource?: 'hp' | 'mp' | 'san'; source?: string; before?: number;
   after?: number; maximum?: number; value?: number; rank?: number; hit?: number; ranged?: boolean;
-  choice?: string; outcome?: string; size?: number; change?: string; radius?: number;
+  choice?: string; outcome?: string; size?: number; change?: string; radius?: number; crit?: boolean;
   effect_id?: (string | number)[]; effect?: Effect; before_effect?: Effect | null;
 };
 export type BattleEvent = { presentation?: PresentationStep[]; id: number; kind: string; output: string; time: number; snapshot: Snapshot };

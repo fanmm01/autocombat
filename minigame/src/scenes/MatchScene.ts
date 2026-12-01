@@ -1,5 +1,5 @@
-import { CombatPlayback, IMPACT, clamp01, easeOut } from '@shared/autochess/playback/CombatPlayback';
-import { combatSounds, combatCues } from '@shared/autochess/playback/CombatTimeline';
+import { CombatPlayback, clamp01, easeOut } from '@shared/autochess/playback/CombatPlayback';
+import { CombatMotion } from '../rendering/combatMotion';
 import { unitPoses, type Point } from '@shared/autochess/playback/visuals';
 import type { AutoChessUiEvent, AutoChessUiSource } from '@shared/autochess/types';
 import type { Sound } from '@shared/autochess/playback/feedback';
@@ -89,7 +89,8 @@ export class MatchScene {
   private busy = false;
   private selectedUnitId: string | null = null;
   private hideRoundResult = false;
-  private readonly playback = new CombatPlayback();
+  private readonly motion = new CombatMotion();
+  private readonly playback = new CombatPlayback(() => this.motion.time);
   private readonly uiMotion = new UiMotion();
   private foreground = true;
   private baselineNext = false;
@@ -129,6 +130,8 @@ export class MatchScene {
     this.selectedUnitId = null;
     this.hideRoundResult = false;
     const frames = match.combat_frames || [];
+    this.motion.clear();
+    this.host.stage.feedback.setCombat(match.phase === 'combat');
     this.playback.reset(`${match.id}:${match.round_num}:${match.watching_cid ?? match.player.id}`,
       match.live_snapshot ?? frames[frames.length - 1]?.snapshot ?? null, frames[frames.length - 1]?.seq ?? -1);
     this.playback.setSpeed(this.combatSpeed);
@@ -157,6 +160,7 @@ export class MatchScene {
     this.pendingSpectate = false;
     this.authoritativeMatch = null;
     this.playback.dispose(); this.uiMotion.clear(); this.drag = null; this.boardCache = null;
+    this.motion.clear(); this.host.stage.feedback.setCombat(false);
     this.host.stage.cancelTouch(); this.host.stage.feedback.mixer.stop();
     this.room = null;
     this.stopTimers();
@@ -167,6 +171,7 @@ export class MatchScene {
   setForeground(active: boolean): void {
     this.foreground = active; this.lastUpdate = 0; this.baselineNext = true;
     this.vfx.clear(); this.uiMotion.clear(); this.drag = null; this.host.stage.cancelTouch();
+    this.motion.clear();
     this.playback.skipToLatest(this.authoritativeMatch?.live_snapshot ?? this.playback.snapshot);
     this.roomPoller?.setForeground(active);
     this.clearPrepTimer(); this.clearRoundResultTimer();
@@ -193,18 +198,18 @@ export class MatchScene {
       this.perfWindowAt = now; this.perfFrames = 0;
     }
     this.playback.setSpeed(this.combatSpeed);
-    const previous = this.playback.frame, progress = this.playback.progress;
-    for (const frame of this.playback.update(now)) this.vfx.trigger(frame.vfx_events, frame, this.playback.previous);
+    const previous = this.playback.frame;
+    const visualNow = this.motion.tick(now, this.quality, this.combatSpeed);
+    for (const frame of this.playback.update(visualNow)) this.vfx.trigger(frame.vfx_events, frame, this.playback.previous);
     const frame = this.playback.frame;
     if (!frame && previous) this.vfx.clear();
-    if (previous && frame && previous !== frame) {
-      for (const sound of combatSounds(previous, progress, 1)) this.host.stage.feedback.play(sound);
-    }
-    if (frame) {
-      for (const sound of combatSounds(frame, previous === frame ? progress : -1, this.playback.progress)) this.host.stage.feedback.play(sound);
-    }
+    this.motion.observe(frame, this.playback.progress, this.playback.slotMs, this.quality, this.combatSpeed);
     if (this.drag?.phase === 'returning' && now - this.drag.started >= 180) this.drag = null;
     const m = this.authoritativeMatch;
+    if (m && ['round_result', 'finished'].includes(m.phase) && now - this.phaseAt >= 1000 && this.playback.settling) {
+      this.playback.skipToLatest(m.live_snapshot ?? this.playback.snapshot); this.motion.clear(); this.vfx.clear();
+    }
+    this.host.stage.feedback.setCombat(m?.phase === 'combat' || this.playback.settling);
     if (m?.phase === 'combat') this.scheduleCombatStep();
     if (m && ['round_result', 'finished'].includes(m.phase) && !this.playback.settling && !this.resultSounded) {
       this.resultSounded = true;
@@ -371,6 +376,8 @@ export class MatchScene {
     if (prevPhase !== next.phase) {
       this.phaseAt = now; this.resultSounded = false; this.drag = null;
       this.host.stage.cancelTouch(); this.uiMotion.clear();
+      this.host.stage.feedback.setCombat(next.phase === 'combat');
+      if (prevPhase === 'prep' && next.phase === 'combat' && !this.baselineNext) this.host.stage.feedback.play('augment', true);
     }
     if (prev && prev.round_num === next.round_num) {
       const delta = next.player.gold - prev.player.gold;
@@ -386,11 +393,11 @@ export class MatchScene {
     const snapshot = next.live_snapshot ?? latest?.snapshot ?? null;
     const view = `${next.id}:${next.round_num}:${next.watching_cid ?? next.player.id}`;
     if (view !== this.frameView || this.baselineNext || next.phase === 'prep' || next.player.skip_combat) {
-      this.playback.reset(view, snapshot, latest?.seq ?? -1); this.vfx.clear();
+      this.motion.clear(); this.playback.reset(view, snapshot, latest?.seq ?? -1); this.vfx.clear();
       this.baselineNext = false;
     } else {
       if (!this.playback.snapshot && frames[0]) this.playback.reset(view, frames[0].snapshot, frames[0].seq ?? -1);
-      if (!this.playback.enqueue(frames, snapshot, !!this.room)) this.vfx.clear();
+      if (!this.playback.enqueue(frames, snapshot, !!this.room)) { this.vfx.clear(); this.motion.clear(); }
     }
     this.frameView = view;
     if (next.phase === 'round_result' || next.phase === 'finished') this.playback.finish();
@@ -1235,11 +1242,7 @@ export class MatchScene {
 
     ctx.save(); ctx.beginPath(); ctx.rect(gx, gy, gridW, gridH); ctx.clip();
     const p = this.playback.progress;
-    if (this.quality !== 'minimal' && this.host.stage.feedback.settings.shake && activeFrame) {
-      const hit = activeFrame.presentation ? combatCues(activeFrame).some(cue => cue.popup?.kind === 'dmg' && p >= cue.at && p < cue.at + .14)
-        : p > IMPACT && p < IMPACT + .16 && activeFrame.vfx_events?.some(e => e.popups?.some(popup => popup.kind === 'dmg'));
-      if (hit) ctx.translate(Math.sin(p * 120) * 2, 0);
-    }
+    ctx.translate(this.motion.shake(this.motion.time, this.host.stage.feedback.settings, this.quality), 0);
     if (m.phase === 'combat') this.vfx.renderAnchors(ctx, cellCenter, combatSnap, activeFrame, p);
     // Draw units
     if (combatSnap) {
@@ -1301,7 +1304,8 @@ export class MatchScene {
       ctx.save();
       ctx.globalAlpha = pose.alpha;
       ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.arc(center.x, center.y + pose.height * cellSize + radius * 0.7, radius * 0.7, 0, Math.PI * 2); ctx.fill();
-      ctx.translate(center.x, center.y); ctx.scale(pose.scale, pose.scale); ctx.translate(-center.x, -center.y);
+      const deform = this.motion.deformation(u.uid, this.motion.time, this.quality);
+      ctx.translate(center.x + deform.x, center.y + deform.y); ctx.scale(pose.scale * deform.sx, pose.scale * deform.sy); ctx.translate(-center.x, -center.y);
       drawEmblemBadge(
         ctx,
         center.x,
@@ -1321,6 +1325,7 @@ export class MatchScene {
     }
     // All foreground skill shapes are below the tactical labels.
     this.vfx.render(ctx, cellCenter, this.playback.progress, this.playback.slotMs, this.quality, Date.now(), false);
+    this.motion.render(ctx, cellCenter, cellSize, this.motion.time, this.host.stage.feedback.settings, this.quality);
     for (const { pose, center } of labels) {
       const u = pose.unit, barW = Math.max(26, cellSize * 0.72);
       ctx.save(); ctx.globalAlpha = pose.alpha;

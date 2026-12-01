@@ -35,6 +35,7 @@ export interface Rect {
 
 export interface HitRegion extends Rect {
   id?: string;
+  menuFeedback?: boolean;
   onDragStart?: (x: number, y: number) => void;
   onDragMove?: (x: number, y: number) => void;
   onDrop?: (x: number, y: number) => void;
@@ -273,6 +274,7 @@ export function drawButton(
     disabled?: boolean;
     sublabel?: string;
     sublabelColor?: string;
+    menuFeedback?: boolean;
   } = {},
 ): void {
   const disabled = Boolean(opts.disabled);
@@ -336,6 +338,7 @@ export function drawButton(
       w: rect.w,
       h: rect.h,
       onTap,
+      menuFeedback: opts.menuFeedback,
     });
   }
 }
@@ -428,6 +431,7 @@ export function confirmAction(title: string, content: string): Promise<boolean> 
 }
 
 export class Stage {
+  menuFeedback = false;
   private holdTimer: number | null = null;
   private held = false;
   get touchScale(): number { return this.scale; }
@@ -572,6 +576,7 @@ export class Stage {
   }
 
   beginFrame(): void {
+    this.menuFeedback = false;
     this.hitRegions = [];
     this.scrollZones = [];
     this.ctx.setLineDash([]);
@@ -590,6 +595,7 @@ export class Stage {
   }
 
   addHitRegion(region: HitRegion): void {
+    if (this.settingsOpen || this.menuFeedback) region.menuFeedback = true;
     this.hitRegions.push(region);
   }
 
@@ -618,7 +624,7 @@ export class Stage {
 
   private renderSettings(): void {
     const ctx = this.ctx;
-    drawButton(this, ctx, { x: 8, y: 684, w: 34, h: 28 }, '⚙', () => { this.cancelTouch(); this.settingsOpen = !this.settingsOpen; }, { fontSize: 17 });
+    drawButton(this, ctx, { x: 8, y: 684, w: 34, h: 28 }, '⚙', () => { this.cancelTouch(); this.settingsOpen = !this.settingsOpen; }, { fontSize: 17, menuFeedback: true });
     if (!this.settingsOpen) return;
     this.clearHits();
     fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6,8,16,.82)');
@@ -697,7 +703,7 @@ export class Stage {
       if (cancelled) captured?.onDragCancel?.();
       else if (dragged) captured?.onDrop?.(pt.x, pt.y);
       else if (captured && pointInRect(pt.x, pt.y, captured)) {
-        this.feedback.play('click'); captured.onTap(pt.x, pt.y);
+        this.feedback.play('click', false, captured.menuFeedback); captured.onTap(pt.x, pt.y);
       }
     };
     wx.onTouchEnd(e => finish(e, false)); wx.onTouchCancel(e => finish(e, true));

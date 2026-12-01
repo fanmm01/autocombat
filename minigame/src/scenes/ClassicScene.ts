@@ -1,5 +1,8 @@
 import { classicCatalog, classicRequest as api, classicRequestId, getClassicProfile, getClassicRoom,
-  type Character, type ClassicChoice, type ClassicProfile, type ClassicRoom, type Effect } from '../net/classicApi';
+  type BattleEvent, type Character, type ClassicChoice, type ClassicPoll, type ClassicProfile, type ClassicRoom, type Effect } from '../net/classicApi';
+import { ClassicPlayback } from '../rendering/classicPlayback';
+import { ClassicVfx, classicPoses } from '../rendering/classicVfx';
+import { MotionQuality, type Quality } from '../rendering/combatMotion';
 import { ringHit, ringPage, ringPoints, type RingOption } from '../components/classicGesture';
 import { LongPoller } from '../net/poller';
 import { PALETTE as P, Stage, confirmAction, drawButton, drawClippedText, drawEmblemBadge,
@@ -33,6 +36,7 @@ export class ClassicScene {
   private overlay: 'wiki' | 'settings' | 'log' | 'saves' | 'items' | 'targets' | 'control' | '' = '';
   private wiki = '';
   private busy = false;
+  private runToken = 0;
   private active = false;
   private foreground = true;
   private epoch = 0;
@@ -44,6 +48,7 @@ export class ClassicScene {
   private ringKey = '';
   private cells: string[] = [];
   private logs: string[] = [];
+  private readonly logRows = new Map<number, BattleEvent>();
   private optionActions: { label: string; action: Action }[] = [];
   private scroll = 0;
   private skillPage = 0;
@@ -59,6 +64,17 @@ export class ClassicScene {
   private bracketOffset = 0;
   private advanceAfterFollow = false;
   private readonly poller: LongPoller;
+  private readonly playback = new ClassicPlayback();
+  private readonly vfx = new ClassicVfx();
+  private readonly motionQuality = new MotionQuality();
+  private quality: Quality = 'standard';
+  private baselineNext = false;
+  private roomSession = 0;
+  private recovery: Promise<void> | null = null;
+  private resultSounded = true;
+  private openingAt = 0;
+
+  get animating(): boolean { return this.view === 'room' && this.playback.animating; }
 
   constructor(private stage: Stage, private back: () => void) {
     this.poller = new LongPoller(() => this.poll(), err => {
@@ -72,6 +88,8 @@ export class ClassicScene {
     this.busy = false;
     this.view = 'setup';
     this.room = null;
+    this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.motionQuality.reset();
+    this.stage.feedback.setCombat(false);
     this.tournament = null;
     this.overlay = '';
     this.advanceAfterFollow = false;
@@ -92,37 +110,65 @@ export class ClassicScene {
     });
   }
 
-  onLeave(): void { this.active = false; this.epoch++; this.poller.stop(); this.cancelGesture(); }
+  onLeave(): void {
+    this.active = false; this.epoch++; this.roomSession++; this.poller.stop(); this.cancelGesture();
+    this.playback.reset(null); this.vfx.clear(); this.recovery = null; this.stage.feedback.setCombat(false); this.stage.cancelTouch();
+  }
   setForeground(value: boolean): void {
     this.foreground = value;
+    this.roomSession++; this.baselineNext = true; this.recovery = null;
+    this.choicesLoading = -1; this.choicesRevision = -1;
+    this.playback.reset(this.room); this.vfx.clear(); this.motionQuality.reset(); this.cancelGesture();
+    this.stage.cancelTouch(); this.busy = false;
     this.poller.setForeground(value);
-    if (!value) this.cancelGesture();
+    if (value && this.room) void this.recoverHistory(true);
   }
 
   private cancelGesture(): void { this.ring = null; this.cells = []; }
   private async run(fn: () => Promise<void>): Promise<void> {
     if (this.busy || !this.active) return;
     this.busy = true;
+    const token = ++this.runToken;
     const epoch = this.epoch;
     try { await fn(); }
     catch (err) {
-      if (epoch === this.epoch) this.stage.showToast(err instanceof Error ? err.message : String(err));
-    } finally { if (epoch === this.epoch) this.busy = false; }
+      if (epoch === this.epoch && token === this.runToken && this.foreground) this.stage.showToast(err instanceof Error ? err.message : String(err));
+    } finally { if (epoch === this.epoch && token === this.runToken) this.busy = false; }
   }
 
   private post<T>(path: string, data: Effect): Promise<T> { return api<T>(path, { method: 'POST', data }); }
   private character(serial: string): Character | undefined { return this.catalog.find(c => c.serial === serial); }
   private name(serial: string): string { return this.character(serial)?.name ?? serial; }
   private units(room = this.room): Effect[] { return room?.snapshot.units ?? []; }
-  private get turn(): Effect | undefined { return this.room?.snapshot.turn; }
+  private get turn(): Effect | undefined { return this.room?.snapshot.turn ?? undefined; }
   private get ended(): boolean { return this.room?.snapshot.state.phase === 'ended'; }
-  private get humanTurn(): boolean { return Boolean(this.room?.classic.started && this.room.me === this.turn?.controller && !this.ended && !this.room.snapshot.reaction); }
+  private get authoritativeHumanTurn(): boolean { return Boolean(this.room?.classic.started && this.room.me === this.turn?.controller && !this.ended && !this.room.snapshot.reaction); }
+  private get humanTurn(): boolean { return this.foreground && !this.baselineNext && !this.playback.blocked && this.authoritativeHumanTurn; }
   private get tourPath(): string { return `/tournaments/${this.tournament?.id}`; }
 
-  private roomState(room: ClassicRoom): void {
-    if (!this.active || (this.room?.code === room.code && room.revision < this.room.revision)) return;
+  private roomState(room: ClassicRoom, events: BattleEvent[] = [], baseline = false): void {
+    if (!this.active) return;
+    const rows = [...(room.history ?? []), ...(room.latest_event ? [room.latest_event] : []), ...events];
+    if (this.room?.code === room.code && room.revision < this.room.revision) {
+      this.playback.ingest(this.room, rows); return;
+    }
+    const previous = this.room;
+    const reset = baseline || this.baselineNext || this.playback.code !== room.code;
     const changed = this.room?.revision !== room.revision || this.room?.code !== room.code;
     this.room = room;
+    if (reset) {
+      this.playback.reset(room); this.vfx.clear(); this.baselineNext = false;
+      this.resultSounded = room.snapshot.state.phase === 'ended'; this.openingAt = 0;
+    } else {
+      const outcome = this.playback.ingest(room, rows);
+      if (outcome === 'synced') this.vfx.clear();
+      if (outcome === 'gap' && !this.recovery) void this.recoverHistory();
+      if (previous && !previous.classic.started && room.classic.started && room.snapshot.state.phase === 'active') {
+        this.openingAt = Date.now(); this.stage.feedback.setCombat(true); this.stage.feedback.play('augment', true);
+      }
+      if (room.snapshot.state.phase === 'ended' && previous?.snapshot.state.phase !== 'ended') this.resultSounded = false;
+    }
+    this.stage.feedback.setCombat(room.snapshot.state.phase === 'active' || this.playback.blocked);
     if (changed) {
       this.cancelGesture();
       this.choices = [];
@@ -131,19 +177,45 @@ export class ClassicScene {
       this.ringKey = '';
       if (this.overlay === 'targets' && room.revision !== this.targetRevision) this.overlay = '';
     }
-    const rows = room.history ?? (room.latest_event ? [room.latest_event] : []);
     this.addLogs(rows);
-    if (this.humanTurn) void this.loadChoices();
+    if (this.authoritativeHumanTurn) void this.loadChoices();
+  }
+
+  private async recoverHistory(baseline = false): Promise<void> {
+    if (!this.room || this.recovery) return;
+    const code = this.room.code, session = this.roomSession;
+    const work = (async () => {
+      try {
+        const restored = await getClassicRoom(code);
+        if (!this.active || !this.foreground || session !== this.roomSession || this.room?.code !== code || this.view !== 'room') return;
+        if (baseline) this.roomState(restored.revision >= this.room.revision ? restored : this.room, [], true);
+        else {
+          this.roomState(restored);
+          if (this.playback.received < this.room.revision) { this.playback.reset(this.room, true); this.vfx.clear(); }
+        }
+      } catch {
+        if (session === this.roomSession && this.room?.code === code && this.foreground) {
+          this.playback.reset(this.room, true); this.vfx.clear(); this.baselineNext = false;
+        }
+      }
+    })();
+    this.recovery = work;
+    try { await work; } finally { if (this.recovery === work) this.recovery = null; }
   }
 
   private addLogs(rows: Effect[]): void {
-    for (const e of rows) if (e.output && e.output !== this.logs[this.logs.length - 1]) this.logs.push(e.output);
-    this.logs = this.logs.slice(-60);
+    for (const event of rows) if (event.output) this.logRows.set(event.id, event as BattleEvent);
+    const retained = [...this.logRows.values()].sort((a, b) => a.id - b.id).slice(-60);
+    this.logRows.clear(); for (const event of retained) this.logRows.set(event.id, event);
+    this.logs = retained.map(event => event.output);
   }
 
   private openRoom(room: ClassicRoom): void {
     if (!this.active) return;
+    this.roomSession++; this.recovery = null;
+    this.choicesLoading = -1;
     this.logs = [];
+    this.logRows.clear();
     this.view = 'room';
     this.overlay = '';
     this.side = room.classic.side || 'spectator';
@@ -151,7 +223,7 @@ export class ClassicScene {
       u.team === this.side && !u.summon && (!room.classic.selected_serials || room.classic.selected_serials.includes(u.serial))).map(u => u.uid);
     this.inspected = this.selected[0] ?? '';
     this.skillPage = 0;
-    this.roomState(room);
+    this.roomState(room, [], true);
     this.poller.stop();
     this.poller.start();
   }
@@ -165,13 +237,16 @@ export class ClassicScene {
       if (this.ended) return 'stop';
       const before = this.room;
       try {
-        const result = await api<Effect>(`/rooms/${before.code}/poll?after=${before.revision}&timeout=8`, { timeout: 13000 });
-        if (epoch !== this.epoch || this.room?.code !== before.code || this.view !== 'room' || !this.foreground) return 'timeout';
-        if (result.reset) this.roomState(await getClassicRoom(before.code));
+        const session = this.roomSession;
+        const result = await api<ClassicPoll>(`/rooms/${before.code}/poll?after=${before.revision}&timeout=8`, { timeout: 13000 });
+        if (epoch !== this.epoch || session !== this.roomSession || this.room?.code !== before.code || this.view !== 'room' || !this.foreground) return 'timeout';
+        if (result.reset) { this.baselineNext = true; await this.recoverHistory(true); }
         else if (result.events.length) {
           const last = result.events[result.events.length - 1];
           this.addLogs(result.events);
-          this.roomState({ ...before, ...result, revision: last.id, snapshot: last.snapshot });
+          this.roomState({ ...before, ...result, revision: last.id, snapshot: last.snapshot, history: result.events, latest_event: last }, result.events);
+        } else if (this.room.revision === before.revision) {
+          this.roomState({ ...this.room, ...result, history: [] });
         }
       } catch (err) {
         if (!(err instanceof ApiError) || err.status !== 404 || epoch !== this.epoch) throw err;
@@ -198,9 +273,10 @@ export class ClassicScene {
     const room = this.room;
     if (!room || this.choicesLoading === room.revision || this.choicesRevision === room.revision) return;
     this.choicesLoading = room.revision;
+    const session = this.roomSession;
     try {
       const reply = await api<{ revision: number; choices: ClassicChoice[] }>(`/classic/rooms/${room.code}/choices`);
-      if (this.active && this.room?.code === room.code && this.room.revision === reply.revision) {
+      if (this.active && this.foreground && session === this.roomSession && this.room?.code === room.code && this.room.revision === reply.revision) {
         this.choices = reply.choices;
         this.choicesRevision = reply.revision;
       }
@@ -208,7 +284,7 @@ export class ClassicScene {
       if (this.active && this.room?.code === room.code && !(err instanceof ApiError && err.status === 409)) {
         this.stage.showToast(err instanceof Error ? err.message : String(err));
       }
-    } finally { if (this.choicesLoading === room.revision) this.choicesLoading = -1; }
+    } finally { if (session === this.roomSession && this.choicesLoading === room.revision) this.choicesLoading = -1; }
   }
 
   private async action(action: Action, revision = this.room?.revision): Promise<void> {
@@ -217,15 +293,20 @@ export class ClassicScene {
     this.cancelGesture();
     this.overlay = '';
     const payload = { ...action, revision, request_id: classicRequestId() };
+    const session = this.roomSession;
     if (action.command !== '.i end') await this.post(`/rooms/${room.code}/preview`, payload);
-    if (!this.active || !this.foreground || room.code !== this.room?.code || revision !== this.room.revision) return;
-    this.roomState(await this.post<ClassicRoom>(`/rooms/${room.code}/action`, payload));
+    if (!this.active || !this.foreground || session !== this.roomSession || room.code !== this.room?.code || revision !== this.room.revision) return;
+    const response = await this.post<ClassicRoom>(`/rooms/${room.code}/action`, payload);
+    if (!this.active || !this.foreground || session !== this.roomSession || room.code !== this.room?.code || this.view !== 'room') return;
+    this.roomState(response);
     if (this.ended) await this.refreshProfile();
   }
 
   private async control(op: string, data: Effect = {}): Promise<void> {
     if (!this.room) return;
-    this.roomState(await this.post<ClassicRoom>(`/rooms/${this.room.code}/control`, { op, ...data }));
+    const code = this.room.code, session = this.roomSession;
+    const response = await this.post<ClassicRoom>(`/rooms/${code}/control`, { op, ...data });
+    if (this.foreground && session === this.roomSession && this.room?.code === code && this.view === 'room') this.roomState(response);
   }
 
   private async selectSide(side: Side): Promise<void> {
@@ -246,6 +327,7 @@ export class ClassicScene {
     if (!this.active) return;
     this.tournament = t;
     this.view = 'tournament';
+    this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.stage.feedback.setCombat(false);
     this.room = null;
     this.overlay = '';
     this.series = '';
@@ -328,15 +410,28 @@ export class ClassicScene {
   }
 
   render(): void {
+    const now = Date.now();
+    this.quality = this.motionQuality.sample(now, this.animating, this.stage.feedback.settings.quality);
+    const started = this.playback.update(now, this.quality === 'minimal', this.quality === 'standard');
+    this.vfx.add(started, this.quality, this.room?.speed ?? 1);
+    if (this.quality === 'minimal' || !this.playback.cues.length) this.vfx.clear();
+    if (this.view === 'room' && this.room) {
+      this.stage.feedback.setCombat(this.room.snapshot.state.phase === 'active' || this.playback.blocked);
+      if (this.ended && !this.playback.blocked && !this.resultSounded) {
+        this.resultSounded = true;
+        const winner = this.room.snapshot.result?.winner;
+        this.stage.feedback.play(winner === this.side ? 'win' : 'lose', true);
+      }
+    }
     const ctx = this.stage.ctx;
     const left = Math.max(22, this.stage.safeLeft), right = 1280 - Math.max(22, this.stage.safeRight);
     ctx.fillStyle = P.bgDeep; ctx.fillRect(0, 0, 1280, 720);
     this.button({ x: left, y: 12, w: 105, h: 42 }, this.view === 'setup' ? '← 大厅' : '← 返回', () => {
       if (this.view === 'setup') this.back();
       else if (this.tournament && this.view === 'room') void this.run(() => this.openTournament(this.tournament!.id));
-      else { this.poller.stop(); this.view = 'setup'; this.room = null; this.tournament = null; this.scroll = 0; this.overlay = ''; }
+      else { this.poller.stop(); this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.stage.feedback.setCombat(false); this.view = 'setup'; this.room = null; this.tournament = null; this.scroll = 0; this.overlay = ''; }
     });
-    this.label(this.view === 'room' ? `经典战斗 · 第 ${this.room?.snapshot.state.round ?? 0} 回合` : '经典战斗', left + 122, 35, 290, P.textMain, 22);
+    this.label(this.view === 'room' ? `经典战斗 · 第 ${this.playback.snapshot?.state.round ?? this.room?.snapshot.state.round ?? 0} 回合` : '经典战斗', left + 122, 35, 290, P.textMain, 22);
     if (this.view === 'room' && this.room?.classic.tournament_id) {
       const match = this.tournament?.series.find((s: Effect) => s.id === this.tournament?.current?.series);
       if (match) this.label(`${match.stage}  ${match.score.join(' : ')}  BO${match.best_of}`, left + 382, 35, 266, P.gold, 16);
@@ -346,7 +441,13 @@ export class ClassicScene {
     if (this.view === 'tournament') this.renderTournament(left, right);
     if (this.view === 'room') this.renderRoom(left, right);
     if (this.ring) this.renderRing();
-    if (this.overlay) this.renderOverlay(left, right);
+    if (this.overlay) { this.stage.menuFeedback = true; this.renderOverlay(left, right); this.stage.menuFeedback = false; }
+    if (this.playback.caughtUpUntil > now) this.label('已同步最新战况', 520, 516, 300, P.textSub, 12);
+    if (this.view === 'room' && this.openingAt && now - this.openingAt < 650 && this.quality !== 'minimal') {
+      ctx.save(); ctx.globalAlpha = Math.sin((now - this.openingAt) / 650 * Math.PI);
+      fillRoundRect(ctx, 430, 260, 420, 70, 12, P.violetDark);
+      drawClippedText(ctx, '经典对决 · 开战', 640, 304, 380, P.gold, '700 25px sans-serif', 'center'); ctx.restore();
+    }
   }
 
   private renderSetup(left: number, right: number): void {
@@ -516,7 +617,8 @@ export class ClassicScene {
   private renderRoom(left: number, right: number): void {
     const room = this.room;
     if (!room) return;
-    const units = this.units(), actor = units.find(u => u.uid === this.turn?.uid);
+    const snapshot = this.playback.snapshot ?? room.snapshot;
+    const units = snapshot.units, actor = units.find(u => u.uid === snapshot.turn?.uid);
     const selected = units.find(u => u.uid === this.inspected) ?? actor;
     const info = { x: left, y: 66, w: 198, h: 460 }, arena = { x: left + 208, y: 66, w: right - left - 427, h: 460 };
     const orders = { x: right - 209, y: 66, w: 209, h: 460 }, dock = { x: left, y: 536, w: right - left, h: 164 };
@@ -533,9 +635,9 @@ export class ClassicScene {
       this.button({ x: info.x + 12, y: 351, w: info.w - 24, h: 42 }, '角色百科', () => this.wikiFor(selected.serial), false, !c);
     }
     this.button({ x: info.x + 12, y: 470, w: info.w - 24, h: 43 }, '战斗日志', () => this.show('log'));
-    this.drawBoard(arena, room, units);
+    this.drawBoard(arena, { ...room, snapshot });
     this.label('先攻与双方阵容', orders.x + 12, 99, orders.w - 24, P.textMain);
-    const base = (room.snapshot.initiative ?? []).map((e: Effect) => units.find(u => u.uid === (e.baseUserId || e.userId))).filter(Boolean) as Effect[];
+    const base = (snapshot.initiative ?? []).map((e: Effect) => units.find(u => u.uid === (e.baseUserId || e.userId))).filter(Boolean) as Effect[];
     const rows = [...new Map(base.map(u => [u.uid, u])).values()];
     rows.slice(0, 9).forEach((u, i) => this.button({ x: orders.x + 8, y: 111 + i * 38, w: orders.w - 16, h: 34 },
       `${u.team === 'Y' ? '左' : '右'} · ${u.name} ${u.controller === room.me ? '手动' : 'AI'}`, () => { this.inspected = u.uid; }, u.uid === actor?.uid));
@@ -545,16 +647,27 @@ export class ClassicScene {
       this.show('control');
     }, false, this.ended || !room.classic.started);
     if (!room.classic.started && !this.ended) { this.renderPreparation(dock, units); return; }
-    if (this.ended) { this.renderResult(dock, room); return; }
+    if (this.ended && !this.playback.blocked) { this.renderResult(dock, room); return; }
     this.renderActions(dock, room, selected, actor);
   }
 
-  private drawBoard(rect: Rect, room: ClassicRoom, units: Effect[]): void {
+  private drawBoard(rect: Rect, room: ClassicRoom): void {
     const ctx = this.stage.ctx, map = room.snapshot.map;
+    const now = this.playback.time;
     this.boardPoints.clear();
     if (!map?.width || !map?.height) return;
     const cell = Math.min((rect.w - 40) / map.width, (rect.h - 42) / map.height);
     const x0 = rect.x + (rect.w - cell * map.width) / 2, y0 = rect.y + (rect.h - cell * map.height) / 2;
+    const bounds = { x: x0, y: y0, w: cell * map.width, h: cell * map.height };
+    const center = (coord: string) => {
+      const match = /^([A-Z])(\d+)$/.exec(coord);
+      if (!match) return null;
+      const x = match[1].charCodeAt(0) - 65, y = Number(match[2]) - 1;
+      return x < 0 || y < 0 || x >= map.width || y >= map.height ? null : { x: x0 + (x + .5) * cell, y: y0 + (y + .5) * cell };
+    };
+    ctx.save(); ctx.beginPath(); ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h); ctx.clip();
+    const shake = this.vfx.motion.shake(now, this.stage.feedback.settings, this.quality);
+    ctx.translate(shake, 0);
     const activeRing = this.ring && ringPage(this.ring.options, this.ring.page).find((_o, i) => i === ringHit(
       ringPoints(this.ring!.x, this.ring!.y, ringPage(this.ring!.options, this.ring!.page).length, this.stage.touchScale), this.ring!.px, this.ring!.py));
     const activeTarget = activeRing?.value?.target;
@@ -571,19 +684,41 @@ export class ClassicScene {
       ctx.fillRect(px, py, cell - 1, cell - 1);
       if (usable) this.stage.addHitRegion({ x: px, y: py, w: cell, h: cell, onTap: () => void this.run(() => this.action({ command: `.a m ${coord}` })) });
     }
-    for (const u of units) {
-      const match = /^([A-P])(\d+)$/.exec(u.coord || '');
-      if (!match || u.life_state === 'defeated') continue;
-      const x = x0 + (match[1].charCodeAt(0) - 65 + 0.5) * cell, y = y0 + (Number(match[2]) - 0.5) * cell;
+    this.vfx.anchors(ctx, room.snapshot, center, cell, now, this.quality);
+    const poses = classicPoses(room.snapshot, this.playback.cues, now, this.quality);
+    for (const pose of poses) {
+      const u = pose.unit;
+      if (pose.alpha <= 0) continue;
+      const x = x0 + (pose.x + .5) * cell, y = y0 + (pose.y + .5) * cell;
       this.boardPoints.set(u.uid, { x, y });
       const c = this.character(u.serial);
       const border = activeTarget === u.uid ? P.gold : targets.has(u.uid) ? P.emerald : u.team === 'Y' ? P.cyan : P.rose;
-      drawEmblemBadge(ctx, x, y - 2, cell * 0.38, c?.emblem ?? 'star', c?.color ?? P.violet, border, u.summon);
-      drawProgressBar(ctx, x - cell * 0.4, y + cell * 0.29, cell * 0.8, 4, u.hp / Math.max(1, u.hp_max), P.bgDeep, border, 2);
-      if (this.humanTurn) this.gestureRegion({ x: x - cell / 2, y: y - cell / 2, w: cell, h: cell }, `target:${u.uid}`,
+      const deform = this.vfx.motion.deformation(u.uid, now, this.quality);
+      ctx.save(); ctx.globalAlpha = pose.alpha;
+      ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.arc(x, y + cell * .2, cell * .25, 0, Math.PI * 2); ctx.fill();
+      ctx.translate(x + deform.x, y + deform.y); ctx.scale(pose.sx * deform.sx, pose.sy * deform.sy);
+      drawEmblemBadge(ctx, 0, -2, cell * (u.size === 2 ? .58 : .34), c?.emblem ?? 'star', c?.color ?? P.violet, border, undefined, u.summon);
+      ctx.restore();
+      const hitSize = cell * (u.size === 2 ? 2 : 1);
+      if (this.humanTurn) this.gestureRegion({ x: x - hitSize / 2, y: y - hitSize / 2, w: hitSize, h: hitSize }, `target:${u.uid}`,
         () => this.choices.filter(choice => choice.targets.includes(u.uid)).map(choice => ({ label: choice.name, value: { command: choice.command, target: u.uid } })),
         () => { this.inspected = u.uid; });
-      else this.stage.addHitRegion({ x: x - cell / 2, y: y - cell / 2, w: cell, h: cell, onTap: () => { this.inspected = u.uid; } });
+      else this.stage.addHitRegion({ x: x - hitSize / 2, y: y - hitSize / 2, w: hitSize, h: hitSize, onTap: () => { this.inspected = u.uid; } });
+    }
+    this.vfx.motion.render(ctx, center, cell, now, this.stage.feedback.settings, this.quality, true);
+    // Tactical labels are always above the shapes and decorative particles.
+    for (const pose of poses) {
+      if (pose.alpha <= 0) continue;
+      const { unit: u } = pose, x = x0 + (pose.x + .5) * cell, y = y0 + (pose.y + .5) * cell;
+      ctx.save(); ctx.globalAlpha = pose.alpha;
+      const barWidth = cell * (u.size === 2 ? 1.4 : .8), bottom = y + cell * (u.size === 2 ? .57 : .29);
+      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, 4, pose.lagHp / Math.max(1, u.hp_max), P.bgDeep, P.gold, 2);
+      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, 4, u.hp / Math.max(1, u.hp_max), 'rgba(0,0,0,0)', u.team === 'Y' ? P.emerald : P.rose, 2);
+      if (pose.shield > 0) drawProgressBar(ctx, x - barWidth / 2, bottom + 6, barWidth, 3,
+        Math.min(1, pose.shield / Math.max(1, u.hp_max)), P.bgDeep, P.cyan, 1);
+      if (u.protected) { ctx.strokeStyle = P.gold; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(x, y, cell * .37, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); }
+      drawClippedText(ctx, u.name, x, y - cell * (u.size === 2 ? .65 : .38), cell * 1.2, P.textMain, '600 10px sans-serif', 'center');
+      ctx.restore();
     }
     if (activeTarget) {
       const origin = this.boardPoints.get(this.turn?.uid), tip = this.boardPoints.get(activeTarget);
@@ -591,6 +726,8 @@ export class ClassicScene {
         ctx.strokeStyle = P.gold; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(origin.x, origin.y); ctx.lineTo(tip.x, tip.y); ctx.stroke();
       }
     }
+    this.vfx.feedback(ctx, this.playback.cues, room.snapshot, center, cell, now, this.quality, bounds);
+    ctx.restore();
   }
 
   private renderPreparation(dock: Rect, units: Effect[]): void {
@@ -628,7 +765,7 @@ export class ClassicScene {
     }
     this.button({ x: dock.x + dock.w - 188, y: dock.y + 99, w: 168, h: 49 }, this.tournament ? '赛事总览' : '返回编队', () => {
       if (this.tournament) void this.run(() => this.openTournament(this.tournament!.id));
-      else { this.view = 'setup'; this.room = null; this.scroll = 0; }
+      else { this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.stage.feedback.setCombat(false); this.view = 'setup'; this.room = null; this.scroll = 0; }
     }, true);
     if (this.tournament && !room.classic.requires_decision) this.button({ x: dock.x + dock.w - 367, y: dock.y + 99, w: 168, h: 49 }, '下一场', () => void this.run(async () => {
       await this.openTournament(this.tournament!.id);
@@ -638,7 +775,7 @@ export class ClassicScene {
 
   private renderActions(dock: Rect, room: ClassicRoom, selected?: Effect, actor?: Effect): void {
     const x = dock.x + 12, y = dock.y + 43;
-    this.label(this.humanTurn ? '轻点智能施放 · 按住滑选目标 · 按住角色反向选择技能' : room.snapshot.reaction ? '正在结算反应' : '等待 AI 行动',
+    this.label(this.playback.blocked ? '战斗演出中…' : this.humanTurn ? '轻点智能施放 · 按住滑选目标 · 按住角色反向选择技能' : room.snapshot.reaction ? '正在结算反应' : '等待 AI 行动',
       x, dock.y + 23, dock.w - 24, P.textSub, 14);
     const skills: Effect[] = (this.turn?.skills ?? []).filter((s: Effect) => s.index === 0 || /[23]/.test(s.timing));
     const slot = (dock.w - 32) / 6;

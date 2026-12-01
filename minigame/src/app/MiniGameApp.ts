@@ -187,7 +187,7 @@ class MiniGameApp {
     let lastFrame = -Infinity;
     const tick = (time: number) => {
       // Static menus do not need sixty complete Canvas redraws per second.
-      const interval = this.activeName === 'match' ? 0 : 1000 / 30;
+      const interval = this.activeName === 'match' || this.activeName === 'classic' && this.classic.animating ? 0 : 1000 / 30;
       if (!this.foreground || time - lastFrame < interval) { requestAnimationFrame(tick); return; }
       lastFrame = time;
       this.stage.beginFrame();

@@ -1,13 +1,17 @@
 import { apiRequest } from '../platform/wechat/transport';
 import { withEncyclopedia, type CatalogCharacter } from '@shared/encyclopedia/encyclopedia';
-import type { Character, Effect } from '@shared/shared/types';
+import type { BattleEvent, Character, Effect, Snapshot } from '@shared/shared/types';
 
-export type { Character, Effect };
+export type { BattleEvent, Character, Effect, Snapshot };
 export interface ClassicProfile { coins: number; starters: string[]; unlocked: string[]; prices: Record<string, number> }
 export interface ClassicRoom {
   code: string; me: string; revision: number; running: boolean; speed: number;
-  controls: Record<string, string>; snapshot: Effect; classic: Effect;
-  history?: Effect[]; latest_event?: Effect; tournament?: { id: string };
+  controls: Record<string, string>; snapshot: Snapshot; classic: Effect;
+  history?: BattleEvent[]; latest_event?: BattleEvent | null; tournament?: { id: string };
+}
+export interface ClassicPoll {
+  events: BattleEvent[]; reset: boolean; running: boolean; speed: number;
+  controls: Record<string, string>; classic?: Effect;
 }
 export interface ClassicChoice { name: string; command: string; targets: string[]; recommended: string; index: number }
 export const classicRequest = apiRequest;

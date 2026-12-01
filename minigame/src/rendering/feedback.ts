@@ -9,13 +9,15 @@ import { readStorage, writeStorage } from '../platform/wechat/storage';
 
 export class WxFeedback {
   readonly mixer: FeedbackMixer;
+  private combat = false;
   private audio = new Map<Sound, { context: WxInnerAudioContext; ready: boolean }>();
   private interrupted = false;
   private loadTimer: number | null = null;
   private loadGeneration = 0;
   constructor() {
+    const stored = readStorage<Partial<MotionSettings>>('autochess-motion-v1');
     this.mixer = new FeedbackMixer(
-      motionSettings(readStorage<Partial<MotionSettings>>('autochess-motion-v1')),
+      motionSettings(stored ?? { shake: true }),
       {
         ready: (sound) => !this.interrupted && this.audio.get(sound)?.ready === true,
         play: (sound, volume) => {
@@ -70,7 +72,8 @@ export class WxFeedback {
     const next = () => {
       this.loadTimer = null;
       if (generation !== this.loadGeneration || !this.mixer.foreground) return;
-      const sound = SOUNDS[index++];
+      const sounds = SOUNDS.filter(sound => !['cast', 'hit', 'summon'].includes(sound));
+      const sound = sounds[index++];
       if (!sound) return;
       try {
         const context = wx.createInnerAudioContext!();
@@ -89,11 +92,17 @@ export class WxFeedback {
       } catch {
         /* Unsupported audio is silent. */
       }
-      if (index < SOUNDS.length) this.loadTimer = setTimeout(next, 32);
+      if (index < sounds.length) this.loadTimer = setTimeout(next, 32);
     };
     this.loadTimer = setTimeout(next, 0);
   }
-  play(sound: Sound, haptic = false): void {
+  setCombat(active: boolean): void {
+    if (this.combat === active) return;
+    this.combat = active; this.mixer.stop();
+  }
+  play(sound: Sound, haptic = false, menu = false): void {
+    if (['cast', 'hit', 'summon'].includes(sound)) return;
+    if (this.combat && !menu && !['augment', 'win', 'lose'].includes(sound)) return;
     this.mixer.play(sound, haptic);
   }
   setForeground(active: boolean): void {
