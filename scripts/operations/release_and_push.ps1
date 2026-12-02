@@ -93,13 +93,13 @@ try {
 
     Write-Host "[3/3] Pushing to remotes..." -ForegroundColor Cyan
     $env:GIT_TERMINAL_PROMPT = "0"
-    if (-not $SkipGitHub) {
-        Write-Host "-> Pushing to origin (GitHub)..." -ForegroundColor DarkCyan
-        & git push origin @pushRefs
-        if ($LASTEXITCODE -ne 0) {
-            throw "git push origin failed with exit code $LASTEXITCODE"
-        }
-    }
+    # if (-not $SkipGitHub) {
+    #     Write-Host "-> Pushing to origin (GitHub)..." -ForegroundColor DarkCyan
+    #     & git push origin @pushRefs
+    #     if ($LASTEXITCODE -ne 0) {
+    #         throw "git push origin failed with exit code $LASTEXITCODE"
+    #     }
+    # }
 
     if (-not $SkipGitee) {
         Write-Host "-> Pushing to gitee (Gitee)..." -ForegroundColor DarkCyan

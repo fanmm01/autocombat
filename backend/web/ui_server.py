@@ -564,6 +564,9 @@ def register_ui(app, ns):
     app.extensions['combat_ui']['db_sync'] = db_sync
     if db_sync.enabled and db_sync.peer_url:
         db_sync.wait_for_startup_sync()
+    from infrastructure.demo_pack_loader import load_bundled_demo_pack
+    load_bundled_demo_pack(store, auth, app=app)
+    if db_sync.enabled and db_sync.peer_url:
         db_sync.start()
     from web.ui_utilities import register_utilities
     register_utilities(bp, locals())
