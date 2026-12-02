@@ -333,7 +333,9 @@ async function run({ baseUrl } = {}) {
           assert.equal(check.depth, 0, `Canvas ctx.save/restore depth unbalanced: ${check.depth}`);
           assert.ok(check.texts.some((t) => t.includes('星序自走棋')), 'Lobby title not rendered');
           assert.ok(check.texts.some((t) => t.includes('百科图鉴')), 'Wiki button not rendered');
-          assert.ok(check.texts.some((t) => t.includes('好友联机房间')), 'Rooms card not rendered');
+          assert.ok(check.texts.some((t) => t.includes('星序棋盘 · 常态局')), 'Standard category strip not rendered');
+          assert.ok(check.texts.some((t) => t.includes('星序棋盘 · 觉醒局')), 'Awakened category strip not rendered');
+          assert.ok(check.texts.some((t) => t.includes('经典战术对决')), 'Classic category strip not rendered');
           return { frameCount: check.frameCount, textCount: check.texts.length };
         } finally {
           await ctx.close();
@@ -469,7 +471,7 @@ async function run({ baseUrl } = {}) {
             const spy = window.__wxMock.state.mainCanvasSpy;
             return {
               frameCount: spy.frameCount,
-              hasModal: Boolean(spy.findText('动效、反馈与操作设置')),
+              hasModal: Boolean(spy.findText(/显示、动效与.*设置|动效、反馈与操作设置/)),
               depth: spy.depth,
               underflows: spy.underflows,
             };

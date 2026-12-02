@@ -21,7 +21,6 @@ import {
   drawPill,
   drawWrappedText,
   fillRoundRect,
-  promptInput,
   strokeRoundRect,
 } from '../rendering/ui';
 import {
@@ -193,7 +192,7 @@ export class RoomScene {
   }
 
   async handleJoinCode(codeInput?: string): Promise<void> {
-    const code = codeInput || (await promptInput('加入联机房间', '输入 6 位房间码'));
+    const code = codeInput || (await this.host.stage.prompt('加入联机房间', '输入 6 位房间码', '', { maxLength: 12 }));
     if (!code) return;
     await this.runBusy(async () => {
       const room = await joinRoom(code);

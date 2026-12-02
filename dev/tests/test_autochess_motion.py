@@ -219,6 +219,32 @@ class AutoChessMotionTests(unittest.TestCase):
         self.assertEqual(board['bench_idx'], 2)
         self.assert_drag_rejected(match, 'swap', start)
 
+    def test_engine_snapshot_includes_summon_group_count_representative_and_size(self):
+        match = self.match()
+        self.assertTrue(match.start_combat()[0])
+        eng = match._live_bouts[0]['engine']
+        owner = next(
+            eng._resolve_uid(e['userId'])
+            for e in eng._get_initiative()
+            if not e.get('isSummon') and e.get('team') == 'Y'
+        )
+        s1 = eng._create_summon(owner, '蜂鸟')
+        s2 = eng._create_summon(owner, '蜂鸟')
+        s3 = eng._create_summon(owner, '蜂鸟')
+        self.assertTrue(all((s1, s2, s3)))
+        snap = match._engine_snapshot(eng)
+        summons = [u for u in snap['units'] if u['uid'] in (s1, s2, s3)]
+        self.assertEqual(len(summons), 3)
+        for u in summons:
+            self.assertTrue(u['is_summon'])
+            self.assertEqual(u['representative'], s1)
+            self.assertEqual(u['group_count'], 3)
+            self.assertEqual(u['size'], 1)
+        mirrored = match._mirror_snapshot_for_right(snap)
+        mir_summons = [u for u in mirrored['units'] if u['uid'] in (s1, s2, s3)]
+        self.assertEqual(len(mir_summons), 3)
+        self.assertTrue(all(u['representative'] == s1 and u['group_count'] == 3 and u['size'] == 1 for u in mir_summons))
+
 
 if __name__ == '__main__':
     unittest.main()

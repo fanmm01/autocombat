@@ -14,6 +14,7 @@ import { CharacterLink } from '../knowledge/KnowledgeUI';
 import { PlayoffGraph, defaultPlayoff, playoffLabels, drawLabels } from '../tournament/Playoffs';
 
 import { AdminManagementPanel, PermissionGatePanel, PlayerManagementPanel, hasPermission, isSuperAdmin } from '../account/AccountUI';
+import { useConfirm } from '../shared/ConfirmDialog';
 
 import type { AutoChessAccount } from '../autochess/types';
 import { Feedback, rid, labels, backupReasons, EnumMap, defaultSpell, defaultEffect, simulationKey, simulationStatus } from "../shared/expansionSupport";
@@ -84,6 +85,7 @@ export function DataEditor({
   authLoaded: boolean;
   onOpenAuth: (mode?: 'login' | 'register', prompt?: string) => void;
 }) {
+  const confirmDialog = useConfirm();
   const canManageChars = hasPermission(account, 'character_manage');
   const canManagePlayers = hasPermission(account, 'player_manage');
   const superAdmin = isSuperAdmin(account);
@@ -235,7 +237,7 @@ export function DataEditor({
         {dirty && <p className="muted">请先保存修改，再启动训练。</p>}
         {enabledCount < 6 && <p className="muted">默认训练包含 3 对 3 抽样，需要至少启用 6 名角色。</p>}
         {training && <><p role="status">训练：{training.status === 'queued' ? '排队中' : training.status}{training.message && ' · ' + training.message}</p><p>训练目标：{training.params?.target_serials?.slice().sort(compareSerials).map((s: string) => `${s} · ${characters.find(ch => ch.serial === s)?.name || s}`).join('、') || '全部启用角色'}</p>{training.params?.enabled_serials && <p>本次固定参战角色池：{training.params.enabled_serials.slice().sort(compareSerials).map((s: string) => `${s} · ${characters.find(ch => ch.serial === s)?.name || s}`).join('、')}</p>}{training.result?.summons && <p>已重训关联召唤物：{training.result.summons.join('、') || '无'}</p>}{training.status === 'completed' && training.params?.target_serials && <p className="muted">指定角色训练完成；全局待训练标记保留，请在需要时执行全量训练。</p>}{training.result?.preserved_characters?.length > 0 && <p>已保留且未重训的角色表：{training.result.preserved_characters.join('、')}</p>}<pre className="verbose-log">{training.logs?.join('\n')}</pre></>}
-        <div className="backup-list">{backups.map(b => <div key={b.id}><span>{new Date(b.time * 1000).toLocaleString()} · {backupReasons[b.reason] || b.reason}</span><a className="button subtle" href={`/api/ui/backups/${b.id}/download`}>下载</a><button className="button" disabled={busy} onClick={() => { if (confirm('恢复此备份？当前版本会先自动备份。')) work(async () => { await api(`/backups/${b.id}/restore`, {}); await load(); onSaved(); setMessage('备份已恢复'); }); }}>恢复</button></div>)}</div></section>
+        <div className="backup-list">{backups.map(b => <div key={b.id}><span>{new Date(b.time * 1000).toLocaleString()} · {backupReasons[b.reason] || b.reason}</span><a className="button subtle" href={`/api/ui/backups/${b.id}/download`}>下载</a><button className="button" disabled={busy} onClick={() => { void confirmDialog({ title: '恢复此备份？', message: '当前版本会先自动备份，再恢复为所选历史版本。', confirmLabel: '确认恢复', cancelLabel: '取消', tone: 'warning' }).then(ok => { if (ok) work(async () => { await api(`/backups/${b.id}/restore`, {}); await load(); onSaved(); setMessage('备份已恢复'); }); }); }}>恢复</button></div>)}</div></section>
         : tab === 'players' ? <PlayerManagementPanel onError={onError} />
         : tab === 'admins' ? <AdminManagementPanel onError={onError} />
         : <section className="panel editor-content"><Fields value={data[tab]} name={tab} enums={data.enums} samples={samples} change={next => edit({ ...data, [tab]: next })}/></section>}

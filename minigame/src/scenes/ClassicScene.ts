@@ -2,6 +2,16 @@ import { classicCatalog, classicRequest as api, classicRequestId, getClassicProf
   type BattleEvent, type Character, type ClassicChoice, type ClassicPoll, type ClassicProfile, type ClassicRoom, type Effect } from '../net/classicApi';
 import { ClassicPlayback } from '../rendering/classicPlayback';
 import { ClassicVfx, classicPoses } from '../rendering/classicVfx';
+import {
+  classicBarWidth,
+  classicSummonStackCount,
+  classicUnitRadius,
+  collapseClassicSummonPoses,
+  drawSummonStackBadge,
+  drawSummonStackRings,
+  resolveSummonTokenVisual,
+  traceHexagonPath,
+} from '../rendering/summonDisplay';
 import { MotionQuality, type Quality } from '../rendering/combatMotion';
 import { ringHit, ringPage, ringPoints, type RingOption } from '../components/classicGesture';
 import { classicSaveKey, recentClassicSaves, type ClassicSave } from '../components/classicSaves';
@@ -12,12 +22,13 @@ import { resolveClassicSkillDetail, stripEncyclopediaMarkup } from '@shared/ency
 import { renderSkillDetailView, wrapCanvasLines } from '../components/skillDetailView';
 import { readStorage, writeStorage } from '../platform/wechat/storage';
 import { LongPoller } from '../net/poller';
-import { PALETTE as P, Stage, confirmAction, drawButton, drawCircleButton, drawClippedText, drawEmblemBadge,
-  drawGlassPanel, drawPill, drawProgressBar, fillRoundRect, resolveFontSize, strokeRoundRect, promptInput, type Circle, type Rect } from '../rendering/ui';
-import { ApiError } from '../platform/wechat/transport';
+import { PALETTE as P, Stage, drawButton, drawCircleButton, drawClippedText, drawEmblemBadge,
+  drawGlassPanel, drawPill, drawProgressBar, fillRoundRect, resolveFontSize, strokeRoundRect, type Circle, type Rect } from '../rendering/ui';
+import { ApiError, getSavedPlayerName } from '../platform/wechat/transport';
 
 type Side = 'Y' | 'X' | 'spectator';
-type Mode = 'free' | 'tournament' | 'sandbox';
+export type ClassicSetupMode = 'free' | 'tournament' | 'sandbox';
+type Mode = ClassicSetupMode;
 type Action = { command: string; target?: string; cake_item?: string; cake_source?: string; params?: Record<string, number | string> };
 type Ring = { x: number; y: number; px: number; py: number; page: number; revision: number; options: RingOption<Action>[] };
 const notice = '模拟沿用原规则；进入战斗后，主动食用／给予消耗主动作。';
@@ -165,18 +176,30 @@ export class ClassicScene {
 
   get animating(): boolean { return this.view === 'room' && this.playback.animating; }
 
-  constructor(private stage: Stage, private back: () => void, private getAccountId: () => string | null = () => null) {
+  constructor(
+    private stage: Stage,
+    private back: () => void,
+    private getAccountId: () => string | null = () => null,
+    private openMelee?: () => void,
+  ) {
     this.poller = new LongPoller(() => this.poll(), err => {
       if (this.active && this.foreground) this.stage.showToast(err.message);
     });
   }
 
-  onEnter(): void {
+  onEnter(initialMode?: ClassicSetupMode): void {
     this.active = true;
     this.epoch++;
     this.navigation++;
     this.busy = false;
     this.view = 'setup';
+    if (initialMode) {
+      if (this.mode !== initialMode) {
+        this.rosterSide = 'Y';
+        this.teams = { Y: [], X: [] };
+      }
+      this.mode = initialMode;
+    }
     this.room = null;
     this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.motionQuality.reset();
     this.stage.feedback.setCombat(false);
@@ -195,13 +218,13 @@ export class ClassicScene {
       const navigation = this.navigation, account = this.getAccountId();
       const [profile, catalog, matches, tournaments, settings] = await Promise.all([
         getClassicProfile(), classicCatalog(), api<{ matches: Effect[] }>('/classic/matches'),
-        api<{ tournaments: Effect[] }>('/tournaments'), api<Effect>('/settings').catch((): Effect => ({})),
+        this.fetchClassicTournaments(), api<Effect>('/settings').catch((): Effect => ({})),
       ]);
       if (epoch !== this.epoch || account !== this.getAccountId()) return;
       this.profile = profile;
       this.catalog = catalog;
       this.matches = matches.matches;
-      this.tournaments = tournaments.tournaments.filter(t => t.classic);
+      this.tournaments = tournaments;
       const defaults = settings.values?.PLAYOFF_CONFIG ?? settings.effective?.PLAYOFF_CONFIG ?? settings.PLAYOFF_CONFIG;
       if (defaults) this.playoff = defaults;
       if (account && this.foreground && this.view === 'setup' && !this.overlay && navigation === this.navigation)
@@ -536,10 +559,8 @@ export class ClassicScene {
     try {
       t = await api<Effect>(this.tourPath);
     } catch (err) {
-      if (epoch === this.epoch && this.view === 'tournament' && this.tournament?.id === tid
-        && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
-        this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tid });
-        return 'stop';
+      if (epoch === this.epoch && this.view === 'tournament' && this.tournament?.id === tid && this.handleTournamentError(err, tid)) {
+        return err instanceof ApiError && err.status === 503 ? 'timeout' : 'stop';
       }
       throw err;
     }
@@ -621,7 +642,7 @@ export class ClassicScene {
     const units = this.units().filter(u => !u.summon && u.team === side).map(u => u.uid);
     if (!meta.started && !meta.started_once && !meta.sandbox && side !== 'spectator' && side !== meta.registered_side) {
       const message = this.tournament ? '操作对方会转为沙盒，放弃锦标赛奖励。本场仍可赚取手动对战金币。' : '操作对方会转为沙盒。本场仍可赚取手动对战金币。';
-      if (!await confirmAction('操作对方队伍', message)) return;
+      if (!await this.stage.confirm('操作对方队伍', message, { tone: 'warning', confirmText: '转为沙盒' })) return;
       await this.control('selection', { side, units, confirm_sandbox: true });
     }
     this.side = side;
@@ -698,6 +719,35 @@ export class ClassicScene {
     this.view = 'setup'; this.room = null; this.tournament = null; this.scroll = 0; this.overlay = '';
   }
 
+  private async fetchClassicTournaments(): Promise<Effect[]> {
+    try {
+      const res = await api<{ tournaments: Effect[] }>('/tournaments');
+      return res.tournaments.filter(item => item.classic);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+        await api('/session', { method: 'POST', data: { name: getSavedPlayerName().slice(0, 20) } }).catch(() => undefined);
+        const retry = await api<{ tournaments: Effect[] }>('/tournaments');
+        return retry.tournaments.filter(item => item.classic);
+      }
+      throw err;
+    }
+  }
+
+  private handleTournamentError(err: unknown, id: string): boolean {
+    if (!(err instanceof ApiError)) return false;
+    if (err.status === 404) {
+      this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id });
+      return true;
+    }
+    if (err.status === 403 || err.status === 503) {
+      if (this.active && this.foreground) {
+        this.stage.showToast(err.message || (err.status === 503 ? '云端存档正在同步，请稍后重试' : '请先在大厅登录账号或重新建立会话'));
+      }
+      return true;
+    }
+    return false;
+  }
+
   private exitToSetup(toastMsg?: string, stale?: { kind: 'tournament' | 'match'; id?: string }): void {
     if (stale?.id) {
       if (stale.kind === 'tournament') this.tournaments = this.tournaments.filter(t => t.id !== stale.id);
@@ -707,20 +757,16 @@ export class ClassicScene {
     if (toastMsg && this.active && this.foreground) this.stage.showToast(toastMsg);
   }
 
-  private async recoverRoomMissing(before: ClassicRoom, toastOnTournament = true): Promise<boolean> {
+  private async recoverRoomMissing(before: ClassicRoom, _toastOnTournament = true): Promise<boolean> {
     const epoch = this.epoch, session = this.roomSession;
     const tournamentId = this.tournament?.id ?? (typeof before.classic?.tournament_id === 'string' ? before.classic.tournament_id : '');
     if (tournamentId) {
       try {
         await this.openTournament(tournamentId);
-        if (toastOnTournament && this.active && this.foreground && epoch === this.epoch) {
-          this.stage.showToast('当前战斗房间已失效，已返回赛事总览，可重新进入该场次');
-        }
         return true;
       } catch (err) {
         if (epoch !== this.epoch || !this.active) return false;
-        if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
-          this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tournamentId });
+        if (this.handleTournamentError(err, tournamentId)) {
           return false;
         }
         throw err;
@@ -738,8 +784,12 @@ export class ClassicScene {
       return true;
     } catch (err) {
       if (epoch !== this.epoch || !this.active) return false;
-      if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+      if (err instanceof ApiError && err.status === 404) {
         this.exitToSetup('对局不存在或服务已重启，已返回经典编队', { kind: 'match', id: matchId });
+        return false;
+      }
+      if (err instanceof ApiError && (err.status === 403 || err.status === 503)) {
+        if (this.foreground) this.stage.showToast(err.message || '请先在大厅登录账号');
         return false;
       }
       throw err;
@@ -781,7 +831,7 @@ export class ClassicScene {
           return;
         } catch (err) {
           if (!this.active || epoch !== this.epoch || token !== this.runToken) return;
-          if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+          if (err instanceof ApiError && err.status === 404) {
             this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tournamentId });
             return;
           }
@@ -792,7 +842,7 @@ export class ClassicScene {
       await this.openTournament(tournamentId);
     } catch (err) {
       if (!this.active || epoch !== this.epoch || token !== this.runToken) return;
-      if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+      if (err instanceof ApiError && err.status === 404) {
         this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tournamentId });
         return;
       }
@@ -808,7 +858,9 @@ export class ClassicScene {
     if (this.mode === 'tournament') {
       const t = await this.post<Effect>('/tournaments', { experience: 'classic_play', team_size: this.size,
         registered_team: this.teams.Y, playoff: this.playoff, seed: this.seeds });
-      await this.openTournament(t.id);
+      if (!this.active) return;
+      this.tournaments = [t, ...this.tournaments.filter(item => item.id !== t.id)];
+      this.applyTournament(t);
       return;
     }
     this.tournament = null;
@@ -826,8 +878,7 @@ export class ClassicScene {
       if (updated.revision >= this.tournament.revision) this.tournament = updated;
       this.poller.start();
     } catch (err) {
-      if (this.active && navigation === this.navigation && this.tournament?.id === id && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
-        this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id });
+      if (this.active && navigation === this.navigation && this.tournament?.id === id && this.handleTournamentError(err, id)) {
         return;
       }
       throw err;
@@ -843,8 +894,7 @@ export class ClassicScene {
       if (updated.revision >= this.tournament.revision) this.tournament = updated;
       this.poller.start();
     } catch (err) {
-      if (this.active && navigation === this.navigation && this.tournament?.id === id && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
-        this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id });
+      if (this.active && navigation === this.navigation && this.tournament?.id === id && this.handleTournamentError(err, id)) {
         return;
       }
       throw err;
@@ -864,8 +914,7 @@ export class ClassicScene {
         this.poller.start();
       }
     } catch (err) {
-      if (this.active && this.tournament?.id === id && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
-        this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id });
+      if (this.active && this.tournament?.id === id && this.handleTournamentError(err, id)) {
         return;
       }
       throw err;
@@ -874,14 +923,13 @@ export class ClassicScene {
 
   private async participation(op: string): Promise<void> {
     if (!this.tournament) return;
-    if (op === 'sandbox' && !await confirmAction('转为沙盒', '转换后将放弃本次锦标赛奖励。已获得的单场金币保留。')) return;
+    if (op === 'sandbox' && !await this.stage.confirm('转为沙盒', '转换后将放弃本次锦标赛奖励。已获得的单场金币保留。', { tone: 'warning', confirmText: '确认转换' })) return;
     const id = this.tournament.id;
     try {
       this.tournament = await this.post<Effect>(`${this.tourPath}/participation`, { op, confirmed: true, revision: this.tournament.revision });
       if (op === 'claim') await this.refreshProfile();
     } catch (err) {
-      if (this.active && this.tournament?.id === id && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
-        this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id });
+      if (this.active && this.tournament?.id === id && this.handleTournamentError(err, id)) {
         return;
       }
       throw err;
@@ -1042,9 +1090,14 @@ export class ClassicScene {
     tabs.forEach(([mode, label], i) => this.button({ x: left + 18 + 132 * i, y: 91, w: 122, h: 46 }, label, () => {
       this.navigation++; this.mode = mode; this.rosterSide = 'Y'; this.teams = { Y: [], X: [] }; this.scroll = 0; this.rosterOffset = 0;
     }, this.mode === mode));
+    if (this.openMelee) {
+      drawButton(this.stage, ctx, { x: left + 18 + 132 * tabs.length + 12, y: 91, w: 156, h: 46 }, '3/5 队混战', () => {
+        this.openMelee?.();
+      }, { bg: '#242b52', border: P.cyan, color: P.cyan, fontSize: 18, menuFeedback: true, menuCue: 'menu_open' });
+    }
     this.button({ x: right - 151, y: 91, w: 132, h: 46 }, '赛事／存档', () => void this.run(async () => {
-      const [m, t] = await Promise.all([api<{ matches: Effect[] }>('/classic/matches'), api<{ tournaments: Effect[] }>('/tournaments')]);
-      this.matches = m.matches; this.tournaments = t.tournaments.filter(item => item.classic); this.show('saves');
+      const [m, t] = await Promise.all([api<{ matches: Effect[] }>('/classic/matches'), this.fetchClassicTournaments()]);
+      this.matches = m.matches; this.tournaments = t; this.show('saves');
     }));
     this.label('每队人数', left + 20, 171, 115, P.textSub);
     const sizeIndX = this.stage.stepTabIndicator('classic-size', left + 121 + (this.size - 1) * 87);
@@ -1136,7 +1189,7 @@ export class ClassicScene {
     const usable = this.profile?.unlocked.includes(c.serial) || this.mode === 'sandbox' || this.rosterSide === 'X';
     if (!usable) {
       void this.run(async () => {
-        if (!await confirmAction('永久解锁', `使用 ${this.profile?.prices[c.serial] ?? 300} 金币解锁 ${c.name}？`)) return;
+        if (!await this.stage.confirm('永久解锁', `使用 ${this.profile?.prices[c.serial] ?? 300} 金币解锁 ${c.name}？`, { confirmText: '确认解锁' })) return;
         this.profile = await this.post<ClassicProfile>('/classic/unlock', { serial: c.serial });
       });
     } else if (team.includes(c.serial)) this.teams[this.rosterSide] = team.filter(s => s !== c.serial);
@@ -1510,10 +1563,27 @@ export class ClassicScene {
     ctx.fillStyle = aura;
     ctx.beginPath(); ctx.arc(cx, cy, 40, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
-    drawEmblemBadge(ctx, cx, cy, 28, c?.emblem ?? 'star', c?.color ?? P.violet, isActor ? P.gold : teamColor, undefined, selected.summon);
+    const selectedStack = selected.summon ? classicSummonStackCount(selected, this.units()) : 1;
+    const inspectorBadgeR = selected.summon ? 22 : 28;
+    const inspectorVisual = selected.summon ? resolveSummonTokenVisual(selected.name, c?.color ?? P.violet) : null;
+    drawEmblemBadge(
+      ctx,
+      cx,
+      cy,
+      inspectorBadgeR,
+      inspectorVisual ? inspectorVisual.emblem : c?.emblem ?? 'star',
+      inspectorVisual ? inspectorVisual.accent : c?.color ?? P.violet,
+      isActor ? P.gold : teamColor,
+      undefined,
+      selected.summon,
+    );
+    if (selected.summon && selectedStack > 1) {
+      drawSummonStackBadge(ctx, cx, cy, inspectorBadgeR, selectedStack, '#ffd875', false);
+    }
 
     drawClippedText(ctx, selected.name, cx, rect.y + 118, rect.w - 20, P.textMain, '700 21px "PingFang SC", sans-serif', 'center', 'middle');
-    const subInfo = [c?.role || (selected.summon ? '召唤单位' : ''), selected.coord ? `位置 ${selected.coord}` : ''].filter(Boolean).join(' · ');
+    const summonLabel = selected.summon ? `召唤单位 ×${selectedStack}` : '';
+    const subInfo = [c?.role || summonLabel, selected.coord ? `位置 ${selected.coord}` : ''].filter(Boolean).join(' · ');
     drawClippedText(ctx, subInfo || '战斗单位', cx, rect.y + 141, rect.w - 20, P.textMuted, '16px "PingFang SC", sans-serif', 'center', 'middle');
 
     // Resource bars (HP / MP / SAN)
@@ -1611,8 +1681,10 @@ export class ClassicScene {
       strokeRoundRect(ctx, card.x, card.y, card.w, card.h, 9, isActor ? P.gold : isInspected ? P.cyan : 'rgba(72, 86, 136, 0.42)', isActor ? 1.6 : 1);
       fillRoundRect(ctx, card.x + 1, card.y + 6, 3.5, card.h - 12, 2, dead ? '#3d4563' : teamColor);
 
+      const stackCount = u.summon ? classicSummonStackCount(u, units) : 1;
       const prefix = isActor ? '▶ ' : '';
-      drawClippedText(ctx, `${prefix}${u.name}`, card.x + 11, card.y + 15, card.w - 64, dead ? P.textMuted : isActor ? P.gold : P.textMain, '700 16px "PingFang SC", sans-serif');
+      const stackSuffix = u.summon && stackCount > 1 ? ` ×${stackCount}` : '';
+      drawClippedText(ctx, `${prefix}${u.name}${stackSuffix}`, card.x + 11, card.y + 15, card.w - 64, dead ? P.textMuted : isActor ? P.gold : P.textMain, '700 16px "PingFang SC", sans-serif');
       const ctrl = u.controller === room.me ? '手' : 'AI';
       drawPill(ctx, card.x + card.w - 44, card.y + 5, 36, 20,
         u.controller === room.me ? 'rgba(92, 225, 208, 0.16)' : 'rgba(115, 126, 166, 0.16)',
@@ -1620,8 +1692,16 @@ export class ClassicScene {
         ctrl, u.controller === room.me ? P.cyan : P.textSub, 14);
 
       const hpRatio = u.hp / Math.max(1, u.hp_max);
-      drawProgressBar(ctx, card.x + 11, card.y + card.h - 10, card.w - 64, 4.5, hpRatio, '#0f1324', dead ? '#3a425e' : u.team === 'Y' ? P.emerald : P.rose, 2);
-      drawClippedText(ctx, dead ? '阵亡' : `${u.hp}`, card.x + card.w - 8, card.y + card.h - 9, 44, dead ? P.rose : P.textSub, '600 14px sans-serif', 'right');
+      const mpVal = Math.max(0, Number(u.mp ?? 0));
+      const mpMax = Number(u.mp_max ?? 0);
+      const hasMp = !u.summon || mpVal > 0 || mpMax > 0;
+      const hpBarY = hasMp ? card.y + card.h - 13 : card.y + card.h - 10;
+      drawProgressBar(ctx, card.x + 11, hpBarY, card.w - 64, 4, hpRatio, '#0f1324', dead ? '#3a425e' : u.team === 'Y' ? P.emerald : P.rose, 2);
+      if (hasMp) {
+        const mpDenom = Math.max(1, mpMax || Math.max(10, mpVal));
+        drawProgressBar(ctx, card.x + 11, hpBarY + 5.5, card.w - 64, 2.5, Math.min(1, mpVal / mpDenom), '#0f1324', dead ? '#34415e' : '#6ca8ff', 1.2);
+      }
+      drawClippedText(ctx, dead ? '阵亡' : `${u.hp}`, card.x + card.w - 8, card.y + card.h - 10, 44, dead ? P.rose : P.textSub, '600 14px sans-serif', 'right');
 
       if (card.y >= body.y - 4 && card.y + card.h <= body.y + body.h + 4) {
         this.stage.addHitRegion({ x: card.x, y: Math.max(card.y, body.y), w: card.w, h: Math.min(card.y + card.h, body.y + body.h) - Math.max(card.y, body.y), onTap: () => { this.inspected = u.uid; } });
@@ -1746,88 +1826,145 @@ export class ClassicScene {
     }
 
     this.vfx.anchors(ctx, room.snapshot, center, cell, now, this.quality);
-    const poses = classicPoses(room.snapshot, this.playback.cues, now, this.quality);
-    for (const pose of poses) {
+    const renderPoses = collapseClassicSummonPoses(
+      classicPoses(room.snapshot, this.playback.cues, now, this.quality),
+      room.snapshot,
+    );
+    const minimal = this.quality === 'minimal';
+    for (const { pose, stackCount, memberUids } of renderPoses) {
       const u = pose.unit;
       if (pose.alpha <= 0) continue;
       const x = x0 + (pose.x + .5) * cell, y = y0 + (pose.y + .5) * cell;
-      this.boardPoints.set(u.uid, { x, y });
+      for (const mid of memberUids) this.boardPoints.set(mid, { x, y });
       const c = this.character(u.serial);
-      const isActor = u.uid === actor?.uid;
-      const isSelected = u.uid === selected?.uid;
-      const badgeR = cell * (u.size === 2 ? .56 : .33);
-      const border = activeTarget === u.uid ? P.gold : targets.has(u.uid) ? P.emerald : isActor ? P.gold : u.team === 'Y' ? P.cyan : P.rose;
+      const isActor = Boolean(actor && (u.uid === actor.uid || memberUids.includes(actor.uid)));
+      const isSelected = Boolean(selected && (u.uid === selected.uid || memberUids.includes(selected.uid)));
+      const isActiveTarget = Boolean(activeTarget && (u.uid === activeTarget || memberUids.includes(activeTarget)));
+      const isTarget = memberUids.some(id => targets.has(id));
+      const teamColor = u.team === 'Y' ? P.cyan : P.rose;
+      const summonVisual = u.summon ? resolveSummonTokenVisual(u.name, c?.color ?? P.violet) : null;
+      const badgeR = classicUnitRadius(cell, Boolean(u.summon), u.size ?? 1);
+      const border = isActiveTarget ? P.gold : isTarget ? P.emerald : isActor ? P.gold : teamColor;
       const deform = this.vfx.motion.deformation(u.uid, now, this.quality);
 
       ctx.save(); ctx.globalAlpha = pose.alpha;
       // Active actor breathing floor aura
       if (isActor) {
-        const ringR = badgeR + 4 + (this.quality === 'minimal' ? 0 : pulse * 2.5);
+        const ringR = badgeR + (u.summon ? 3.5 : 4) + (minimal ? 0 : pulse * 2.5);
         ctx.beginPath(); ctx.arc(x, y, ringR, 0, Math.PI * 2);
         ctx.strokeStyle = `rgba(244, 200, 106, ${0.42 + pulse * 0.36})`;
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = u.summon ? 1.8 : 2.2;
         ctx.stroke();
       } else if (isSelected) {
-        const sR = badgeR + 5;
+        const sR = badgeR + (u.summon ? 4 : 5);
         ctx.strokeStyle = 'rgba(92, 225, 208, 0.72)';
         ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.arc(x, y, sR, 0, Math.PI * 2); ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(0,0,0,.38)'; ctx.beginPath(); ctx.arc(x, y + badgeR * .62, badgeR * .78, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = u.summon ? 'rgba(0,0,0,.32)' : 'rgba(0,0,0,.38)';
+      ctx.beginPath(); ctx.arc(x, y + badgeR * .62, badgeR * .78, 0, Math.PI * 2); ctx.fill();
+      if (u.summon && !minimal) {
+        ctx.strokeStyle = `${summonVisual?.accent ?? '#cca2ff'}78`;
+        ctx.lineWidth = 1.1;
+        traceHexagonPath(ctx, x, y + badgeR * .14, badgeR * 1.24);
+        ctx.stroke();
+      }
       ctx.translate(x + deform.x, y + deform.y); ctx.scale(pose.sx * deform.sx, pose.sy * deform.sy);
-      drawEmblemBadge(ctx, 0, -2, badgeR, c?.emblem ?? 'star', c?.color ?? P.violet, border, undefined, u.summon);
+      if (u.summon && stackCount > 1) {
+        drawSummonStackRings(ctx, 0, -2, badgeR, stackCount, teamColor, minimal);
+      }
+      drawEmblemBadge(
+        ctx,
+        0,
+        -2,
+        badgeR,
+        summonVisual ? summonVisual.emblem : c?.emblem ?? 'star',
+        summonVisual ? summonVisual.accent : c?.color ?? P.violet,
+        border,
+        undefined,
+        u.summon,
+      );
       ctx.restore();
 
       const hitSize = cell * (u.size === 2 ? 2 : 1);
+      const matchTargetUid = (list: string[]) => (list.includes(u.uid) ? u.uid : memberUids.find(id => list.includes(id)));
       if (this.humanTurn) this.gestureRegion({ x: x - hitSize / 2, y: y - hitSize / 2, w: hitSize, h: hitSize }, `target:${u.uid}`,
         () => this.choices.flatMap(choice => choice.merged_options?.length
-          ? choice.merged_options.filter(opt => opt.targets.includes(u.uid)).map(opt => ({ label: opt.label, value: { command: opt.command, target: u.uid } }))
-          : choice.targets.includes(u.uid) ? [{
-            label: choice.name,
-            value: {
-              command: choice.recommended_command || choice.command,
-              target: u.uid,
-              ...(choice.recommended_params && Object.keys(choice.recommended_params).length ? { params: choice.recommended_params } : {}),
-            },
-          }] : []),
+          ? choice.merged_options.flatMap(opt => {
+            const matched = matchTargetUid(opt.targets);
+            return matched ? [{ label: opt.label, value: { command: opt.command, target: matched } }] : [];
+          })
+          : (() => {
+            const matched = matchTargetUid(choice.targets);
+            return matched ? [{
+              label: choice.name,
+              value: {
+                command: choice.recommended_command || choice.command,
+                target: matched,
+                ...(choice.recommended_params && Object.keys(choice.recommended_params).length ? { params: choice.recommended_params } : {}),
+              },
+            }] : [];
+          })()),
         () => { this.inspected = u.uid; });
       else this.stage.addHitRegion({ x: x - hitSize / 2, y: y - hitSize / 2, w: hitSize, h: hitSize, onTap: () => { this.inspected = u.uid; } });
     }
     this.vfx.motion.render(ctx, center, cell, now, this.stage.feedback.settings, this.quality, true);
 
     // Tactical labels are always above the shapes and decorative particles.
-    for (const pose of poses) {
+    for (const { pose, stackCount, memberUids } of renderPoses) {
       if (pose.alpha <= 0) continue;
       const { unit: u } = pose, x = x0 + (pose.x + .5) * cell, y = y0 + (pose.y + .5) * cell;
-      const badgeR = cell * (u.size === 2 ? .56 : .33);
+      const badgeR = classicUnitRadius(cell, Boolean(u.summon), u.size ?? 1);
+      const isActor = Boolean(actor && (u.uid === actor.uid || memberUids.includes(actor.uid)));
       ctx.save(); ctx.globalAlpha = pose.alpha;
-      const barWidth = Math.max(26, cell * (u.size === 2 ? 1.38 : .82));
+      const barWidth = classicBarWidth(cell, Boolean(u.summon), u.size ?? 1);
+      const hpH = u.summon ? 4 : 5;
+      const subH = u.summon ? 2 : 2.5;
+      const subStep = subH + 1;
+      const mpVal = Math.max(0, Number(u.mp ?? 0));
+      const mpMax = Number(u.mp_max ?? 0);
+      const hasMp = !u.summon || mpVal > 0 || mpMax > 0;
+      const hasShield = pose.shield > 0;
+      const plateH = hpH + 2 + (hasMp ? subStep : 0) + (hasShield ? subStep : 0);
       const bottom = y + badgeR + 2;
-      fillRoundRect(ctx, x - barWidth / 2 - 1, bottom - 1, barWidth + 2, 7, 3, 'rgba(8, 11, 24, 0.90)');
-      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, 5, pose.lagHp / Math.max(1, u.hp_max), '#13182d', P.gold, 2);
-      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, 5, u.hp / Math.max(1, u.hp_max), 'rgba(0,0,0,0)', u.team === 'Y' ? P.emerald : P.rose, 2);
-      if (pose.shield > 0) drawProgressBar(ctx, x - barWidth / 2, bottom + 6.5, barWidth, 3,
-        Math.min(1, pose.shield / Math.max(1, u.hp_max)), '#101528', P.cyan, 1.5);
+      fillRoundRect(ctx, x - barWidth / 2 - 1, bottom - 1, barWidth + 2, plateH, 2.5, 'rgba(8, 11, 24, 0.90)');
+      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, hpH, pose.lagHp / Math.max(1, u.hp_max), '#13182d', P.gold, 2);
+      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, hpH, u.hp / Math.max(1, u.hp_max), 'rgba(0,0,0,0)', u.team === 'Y' ? P.emerald : P.rose, 2);
+      let nextBarY = bottom + hpH + 1;
+      if (hasMp) {
+        const mpDenom = Math.max(1, mpMax || Math.max(10, mpVal));
+        drawProgressBar(ctx, x - barWidth / 2, nextBarY, barWidth, subH, Math.min(1, mpVal / mpDenom), '#101426', '#6ca8ff', 1.2);
+        nextBarY += subStep;
+      }
+      if (hasShield) {
+        drawProgressBar(ctx, x - barWidth / 2, nextBarY, barWidth, subH, Math.min(1, pose.shield / Math.max(1, u.hp_max)), '#101528', P.cyan, 1.2);
+      }
       if (u.protected) {
         ctx.strokeStyle = P.gold; ctx.lineWidth = 1.6; ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.arc(x, y, badgeR + 4, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(x, y, badgeR + (u.summon ? 3 : 4), 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       }
       // Compact status/buff indicator dots right of token
       const hasDebuff = (u.statuses ?? []).length > 0;
       const hasBuff = (u.buffs ?? []).length > 0;
       if (hasDebuff || hasBuff) {
         const dx = x + badgeR + 4;
-        if (hasDebuff) { ctx.fillStyle = P.rose; ctx.beginPath(); ctx.arc(dx, y - 5, 3, 0, Math.PI * 2); ctx.fill(); }
-        if (hasBuff) { ctx.fillStyle = P.emerald; ctx.beginPath(); ctx.arc(dx, y + 4, 3, 0, Math.PI * 2); ctx.fill(); }
+        const dotOffsetY = u.summon && stackCount > 1 ? 6 : 0;
+        if (hasDebuff) { ctx.fillStyle = P.rose; ctx.beginPath(); ctx.arc(dx, y - 5 + dotOffsetY, 2.8, 0, Math.PI * 2); ctx.fill(); }
+        if (hasBuff) { ctx.fillStyle = P.emerald; ctx.beginPath(); ctx.arc(dx, y + 4 + dotOffsetY, 2.8, 0, Math.PI * 2); ctx.fill(); }
       }
-      const nameY = y - badgeR - 10;
-      const nameFs = resolveFontSize(cell >= 50 ? 15 : 14, { min: 11, max: 18 });
+      const nameY = y - badgeR - (u.summon ? 8 : 10);
+      const nameFs = u.summon
+        ? resolveFontSize(cell >= 50 ? 12 : 11, { min: 10, max: 14 })
+        : resolveFontSize(cell >= 50 ? 15 : 14, { min: 11, max: 18 });
       ctx.font = `700 ${nameFs}px "PingFang SC", sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 3.2; ctx.strokeStyle = 'rgba(8, 11, 24, 0.92)';
-      ctx.strokeText(u.name, x, nameY, cell * 1.6);
-      ctx.fillStyle = u.uid === actor?.uid ? P.gold : P.textMain;
-      ctx.fillText(u.name, x, nameY, cell * 1.6);
+      ctx.lineWidth = u.summon ? 2.6 : 3.2; ctx.strokeStyle = 'rgba(8, 11, 24, 0.92)';
+      ctx.strokeText(u.name, x, nameY, cell * (u.summon ? 1.35 : 1.6));
+      ctx.fillStyle = isActor ? P.gold : P.textMain;
+      ctx.fillText(u.name, x, nameY, cell * (u.summon ? 1.35 : 1.6));
+      if (u.summon && stackCount > 1) {
+        drawSummonStackBadge(ctx, x, y - 2, badgeR, stackCount, '#ffd875', true);
+      }
       ctx.restore();
     }
 
@@ -1933,18 +2070,33 @@ export class ClassicScene {
 
       // Emblem with subtle glow
       const ey = y + (compact ? 54 : 68);
-      const emblemR = compact ? 20 : 26;
+      const cardStack = u.summon ? classicSummonStackCount(u, this.units()) : 1;
+      const emblemR = u.summon ? (compact ? 16 : 21) : (compact ? 20 : 26);
       ctx.save();
       const aura = ctx.createRadialGradient(cx, ey, 6, cx, ey, compact ? 28 : 36);
       aura.addColorStop(0, isSelected ? 'rgba(244, 200, 106, 0.28)' : u.team === 'Y' ? 'rgba(92, 225, 208, 0.22)' : 'rgba(241, 108, 141, 0.22)');
       aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(cx, ey, compact ? 28 : 36, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
-      drawEmblemBadge(ctx, cx, ey, emblemR, c?.emblem ?? 'star', c?.color ?? P.violet, isSelected ? P.gold : dead ? P.rose : teamColor, undefined, u.summon);
+      const cardVisual = u.summon ? resolveSummonTokenVisual(u.name, c?.color ?? P.violet) : null;
+      drawEmblemBadge(
+        ctx,
+        cx,
+        ey,
+        emblemR,
+        cardVisual ? cardVisual.emblem : c?.emblem ?? 'star',
+        cardVisual ? cardVisual.accent : c?.color ?? P.violet,
+        isSelected ? P.gold : dead ? P.rose : teamColor,
+        undefined,
+        u.summon,
+      );
+      if (u.summon && cardStack > 1) {
+        drawSummonStackBadge(ctx, cx, ey, emblemR, cardStack, '#ffd875', compact);
+      }
 
       // Name & role
       drawClippedText(ctx, u.name, cx, y + (compact ? 88 : 112), cardW - 14, dead ? P.textMuted : isSelected ? P.gold : P.textMain, `700 ${compact ? 18 : 20}px "PingFang SC", sans-serif`, 'center', 'middle');
-      const roleText = [c?.role || (u.summon ? '召唤单位' : '参战角色'), u.coord || ''].filter(Boolean).join(' · ');
+      const roleText = [c?.role || (u.summon ? `召唤单位 ×${cardStack}` : '参战角色'), u.coord || ''].filter(Boolean).join(' · ');
       drawClippedText(ctx, roleText, cx, y + (compact ? 107 : 135), cardW - 14, P.textMuted, '15px "PingFang SC", sans-serif', 'center', 'middle');
 
       // HP / MP / SAN bars matching in-battle left inspector
@@ -2125,10 +2277,7 @@ export class ClassicScene {
         try {
           await this.openTournament(tid);
         } catch (err) {
-          if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
-            this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tid });
-            return;
-          }
+          if (this.handleTournamentError(err, tid)) return;
           throw err;
         }
         await this.participation(op);
@@ -2147,10 +2296,7 @@ export class ClassicScene {
         try {
           await this.openTournament(tid);
         } catch (err) {
-          if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
-            this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tid });
-            return;
-          }
+          if (this.handleTournamentError(err, tid)) return;
           throw err;
         }
         if (this.tournament?.phase === 'playoffs' && (this.tournament.classic.placement == null || this.tournament.classic.sandbox)) await this.next();
@@ -2742,10 +2888,7 @@ export class ClassicScene {
             try {
               this.tournament = await api<Effect>(this.tourPath);
             } catch (err) {
-              if (tid && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
-                this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tid });
-                return;
-              }
+              if (tid && this.handleTournamentError(err, tid)) return;
               throw err;
             }
             await this.participation('sandbox');
@@ -3022,7 +3165,7 @@ export class ClassicScene {
       this.playoff.reset_final = !this.playoff.reset_final; void this.run(() => this.settingsPreview());
     }, false, !['hybrid12', 'double16'].includes(this.playoff.format));
     this.button({ x: body.x + split * 2, y: body.y + 102, w: split - 8, h: 41 }, `种子 · ${this.seeds ?? '随机'}`, () => void this.run(async () => {
-      const seed = await promptInput('赛事种子', '留空使用随机种子', String(this.seeds ?? ''));
+      const seed = await this.stage.prompt('赛事种子', '留空使用随机种子', String(this.seeds ?? ''), { maxLength: 16 });
       if (seed === null) return;
       if (seed && (!/^\d+$/.test(seed) || Number(seed) >= 2 ** 31)) throw Error('请输入 0–2147483647');
       this.seeds = seed ? Number(seed) : undefined;
@@ -3033,7 +3176,7 @@ export class ClassicScene {
       if (y < list.y || y + 40 > list.y + list.h) return;
       const s = this.preview[i];
       this.button({ x: list.x, y, w: list.w, h: 40 }, `${s.stage} · ${s.id}    ${this.source(s.a)} 对 ${this.source(s.b)}    BO${s.best_of}`, () => void this.run(async () => {
-        const bo = await promptInput(`${s.stage} · BO`, '输入正奇数，留空恢复默认', String(s.best_of));
+        const bo = await this.stage.prompt(`${s.stage} · BO`, '输入正奇数，留空恢复默认', String(s.best_of), { maxLength: 6 });
         if (bo === null) return;
         const key = `${this.playoff.format}/${s.round}`;
         if (!bo) delete this.playoff.round_bo[key];
@@ -3060,7 +3203,7 @@ export class ClassicScene {
           return;
         }
         void this.run(async () => {
-          const input = await promptInput(labels[key], '留空采用技能默认值', String(value ?? ''));
+          const input = await this.stage.prompt(labels[key], '留空采用技能默认值', String(value ?? ''), { maxLength: 10 });
           if (input === null) return;
           if (input && !/^\d{1,8}$/.test(input)) throw Error('请填写非负整数');
           if (input) this.parameters[key] = Number(input);

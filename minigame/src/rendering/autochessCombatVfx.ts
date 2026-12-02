@@ -27,6 +27,7 @@ import {
   liftHex,
 } from './motionPrimitives';
 import { PALETTE, drawClippedText, fillRoundRect, resolveFontSize, strokeRoundRect } from './ui';
+import { autoChessUnitRadius } from './summonDisplay';
 
 type CenterFn = (coord: string) => Point | null;
 
@@ -54,6 +55,8 @@ interface Afterimage {
   team: 'Y' | 'X';
   start: number;
   duration: number;
+  isSummon?: boolean;
+  size?: number;
 }
 
 interface ActiveShapeCue {
@@ -649,7 +652,16 @@ export class AutoChessCombatVfx {
         });
         if (pt) {
           if (step.choice === 'dodge' && unit && speed < 4) {
-            this.afterimages.push({ serial: unit.serial, x: pt.x, y: pt.y, team: unit.team, start: now, duration: 200 });
+            this.afterimages.push({
+              serial: unit.serial,
+              x: pt.x,
+              y: pt.y,
+              team: unit.team,
+              start: now,
+              duration: 200,
+              isSummon: unit.is_summon,
+              size: unit.size,
+            });
           } else if (step.choice === 'block') {
             this.rings.spawn(pt.x, pt.y, cell * 0.2, cell * 0.44, '#7ce8ff', 210, 2, false);
             const bn = this.scaledBurst(3, 1, quality, speed);
@@ -1004,9 +1016,12 @@ export class AutoChessCombatVfx {
         const pt = center(actor.coord);
         if (pt) {
           ctx.save();
-          const r = cell * 0.4 + (quality === 'minimal' ? 0 : pulse * 1.6);
+          const baseR = actor.is_summon
+            ? autoChessUnitRadius(cell, true, actor.size ?? 1) + 5
+            : cell * 0.4;
+          const r = baseR + (quality === 'minimal' ? 0 : pulse * 1.6);
           ctx.strokeStyle = hexToRgba(PALETTE.gold, 0.58 + pulse * 0.22);
-          ctx.lineWidth = 2;
+          ctx.lineWidth = actor.is_summon ? 1.6 : 2;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, r, 0, Math.PI * 2);
           ctx.stroke();
@@ -1034,10 +1049,11 @@ export class AutoChessCombatVfx {
         if (!pt) continue;
         ctx.save();
         ctx.strokeStyle = hexToRgba(PALETTE.rose, 0.45 + pulse * 0.4);
-        ctx.lineWidth = 2;
+        ctx.lineWidth = u.is_summon ? 1.6 : 2;
         ctx.setLineDash([4, 3]);
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, cell * 0.43, 0, Math.PI * 2);
+        const dyingR = u.is_summon ? autoChessUnitRadius(cell, true, u.size ?? 1) + 5.5 : cell * 0.43;
+        ctx.arc(pt.x, pt.y, dyingR, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
         ctx.restore();
@@ -1050,7 +1066,10 @@ export class AutoChessCombatVfx {
         const t = clamp01((now - af.start) / af.duration);
         ctx.save();
         ctx.globalAlpha = (1 - t) * 0.38;
-        drawBadge(af.serial, af.x, af.y - 3, Math.max(12, Math.floor(cell * 0.3)), af.team);
+        const afRadius = af.isSummon
+          ? autoChessUnitRadius(cell, true, af.size ?? 1)
+          : Math.max(12, Math.floor(cell * 0.3));
+        drawBadge(af.serial, af.x, af.y - 3, afRadius, af.team);
         ctx.restore();
       }
     }

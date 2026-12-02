@@ -702,6 +702,36 @@ def round_hp_line(engine, round_number, initiative=None):
         d = summon_detail.setdefault(owner, {})
         d[sname] = d.get(sname, 0) + shp
 
+    if getattr(engine, '_is_melee_battle', False):
+        team_ids = list(engine._all_team_ids())
+        parts_by_team = {t: [] for t in team_ids}
+        seen_uids = set()
+        for e in il:
+            if e.get('isSummon') or e.get('_suppressed', False):
+                continue
+            base = e.get('baseUserId', e['userId'])
+            if base in seen_uids:
+                continue
+            seen_uids.add(base)
+            uid = e['userId']
+            hp = engine._get_combat_hp(uid) or 0
+            name = re.sub(r'\s*\(行动\d+\)\s*', '', e.get('name', uid))
+            shp = summon_total.get(engine._resolve_uid(uid), 0)
+            if shp > 0:
+                char = engine.get_char(uid)
+                if char and char.get_attr('召唤物HP单独显示', 0) == 1:
+                    details = summon_detail.get(uid, {})
+                    parts = ''.join(f'{sn}{sh}' for sn, sh in details.items())
+                    hp_str = f'{name}(HP:{hp}|{parts})'
+                else:
+                    hp_str = f'{name}(HP:{hp}|召{shp})'
+            else:
+                hp_str = f'{name}(HP:{hp})'
+            t = e.get('team', 'Y')
+            parts_by_team.setdefault(t, []).append(hp_str)
+        chunks = [f'{t}: {", ".join(parts_by_team.get(t, []))}' for t in team_ids]
+        return f'    第{round_number}回合 ' + ' | '.join(chunks)
+
     y_hp_parts = []
     x_hp_parts = []
     seen_y_uids = set()
@@ -742,6 +772,37 @@ def round_hp_line(engine, round_number, initiative=None):
     return f'    第{round_number}回合 Y: {", ".join(y_hp_parts)} | X: {", ".join(x_hp_parts)}'
 
 
+def _melee_timeout_verdict(engine):
+    """Multi-team melee timeout settlement: rank all teams by surviving status & avg HP ratio."""
+    from combat.melee_rules import build_melee_placements
+    team_ids = list(engine._all_team_ids())
+    ratios = engine._melee_team_hp_ratios()
+    eliminated_records = list(getattr(engine, '_eliminated_teams', None) or [])
+    eliminated_set = {rec['team'] for rec in eliminated_records}
+    surviving = [t for t in team_ids if t not in eliminated_set]
+    if not surviving:
+        surviving = [t for t in team_ids if ratios.get(t, 0.0) > 0]
+    tiebreak = {t: engine._rng.random() for t in surviving}
+    surviving.sort(key=lambda t: (-ratios.get(t, 0.0), tiebreak[t]))
+    winner = surviving[0] if surviving else (eliminated_records[-1]['team'] if eliminated_records else team_ids[0])
+    placements = build_melee_placements(team_ids, surviving, eliminated_records, ratios)
+    summary = ' '.join(f'{t}队={ratios.get(t, 0.0):.2f}' for t in team_ids)
+    battle_log('info', f'  [混战超时] {summary} → {winner}胜')
+    res = {
+        'winner': winner,
+        'rounds': getattr(engine, 'max_rounds', 30),
+        'timeout': True,
+        'ended': True,
+        'placements': placements,
+        'team_ratios': {t: round(r, 4) for t, r in ratios.items()},
+    }
+    if 'Y' in ratios:
+        res['y_ratio'] = round(ratios['Y'], 4)
+    if 'X' in ratios:
+        res['x_ratio'] = round(ratios['X'], 4)
+    return res
+
+
 class BattleEngine(FullBattleEngine):
     def __init__(self, display_level=None, delay=None, quiet=False, max_rounds=None):
         self._settings = settings_snapshot()
@@ -756,6 +817,8 @@ class BattleEngine(FullBattleEngine):
         """达到配置回合上限 → 按非召唤物HP占最大体力比例（队内人均）判定胜负
         使用原始队伍名单（含已阵亡角色，HP比=0），而非仅存活角色。
         多动角色只算一次。"""
+        if getattr(self, '_is_melee_battle', False):
+            return _melee_timeout_verdict(self)
         roster = getattr(self, '_team_roster', None)
         y_sum = 0.0; x_sum = 0.0
         y_cnt = 0; x_cnt = 0
@@ -1050,6 +1113,14 @@ class BattleEngine(FullBattleEngine):
                 else:
                     # Normal end: file-only (debug) in prelim; terminal+file in knockout
                     battle_log('debug', f'  [战斗结束] Y队[{y_disp}] X队[{x_disp}] → {br["winner"]}胜')
+                if getattr(self, '_is_melee_battle', False):
+                    return {
+                        'winner': br['winner'],
+                        'rounds': rc,
+                        'mutual_death': br.get('mutual_death', False),
+                        'placements': br.get('placements', []),
+                        'team_ratios': br.get('team_ratios', {}),
+                    }
                 return {'winner': br['winner'], 'rounds': rc,
                         'mutual_death': br.get('mutual_death', False),
                         'y_overflow': br.get('y_overflow', 0),

@@ -410,6 +410,36 @@ def build_ranked_ai_profile(tier_id, archetype_def):
     return profile
 
 
+_CLASSIC_PRACTICE_BOTS = (
+    ('苍星·守序者 (运营AI)', 'econ', '运营AI'),
+    ('绯月·跃迁者 (速升AI)', 'fast_lv', '速升AI'),
+    ('炽羽·强袭者 (追三AI)', 'reroll', '追三AI'),
+)
+
+
+def generate_practice_bots(count=3, rng=None):
+    """Build AI commander specs for 4/6/8/10-player practice lobbies."""
+    total = max(0, int(count))
+    bots = [
+        {'name': name, 'personality': pers, 'ai_style_label': label}
+        for name, pers, label in _CLASSIC_PRACTICE_BOTS[:total]
+    ]
+    extra = total - len(bots)
+    if extra > 0:
+        roller = rng or random
+        picked_archs = roller.sample(RANKED_AI_ARCHETYPES, min(extra, len(RANKED_AI_ARCHETYPES)))
+        used = {'苍星·守序者', '绯月·跃迁者', '炽羽·强袭者'}
+        raw_names = [n for n in generate_random_bot_names(extra + len(used) + 4, rng=roller) if n not in used]
+        for idx, arch in enumerate(picked_archs):
+            base_name = raw_names[idx] if idx < len(raw_names) else f'星序棋手#{idx + 4}'
+            bots.append({
+                'name': f'{base_name} ({arch["label"]})',
+                'personality': arch['personality'],
+                'ai_style_label': arch['label'],
+            })
+    return bots
+
+
 def generate_ranked_bots(tier_id, count=7, rng=None):
     """Sample distinct strategy archetypes and random names for a ranked lobby."""
     roller = rng or random

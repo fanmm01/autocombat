@@ -254,7 +254,7 @@ test('room poll 404 returns to tournament overview when tournament exists, and e
       assert.equal(outcome, 'changed');
       assert.equal(f.scene.view, 'tournament');
       assert.equal(f.scene.tournament.id, t.id);
-      assert.ok(toasts.some(m => m.includes('战斗房间已失效')));
+      assert.ok(!toasts.some(m => m.includes('战斗房间已失效')));
     }
     f.scene.onLeave();
   }
@@ -678,5 +678,50 @@ test('uses concrete team names instead of 左队/右队 everywhere and appends s
   f.scene.openRoom(freeEnded);
   f.render();
   assert.ok(f.drawn.some(s => s.includes('角色2·角色4胜') && !s.includes('大比分')));
+  f.scene.onLeave();
+});
+
+test('classic board collapses stacked summons into smaller badges with ×N counts and draws MP blue bars on icons', () => {
+  const f = fixture();
+  const fillColors = [];
+  const rawCtx = f.stage.ctx;
+  const origFill = rawCtx.fill;
+  rawCtx.fill = function () {
+    fillColors.push(String(rawCtx.fillStyle || ''));
+    return origFill.apply(this, arguments);
+  };
+
+  const room = savedRoom('m-summon-mp');
+  room.classic = { id: 'm-summon-mp', started: true, side: 'Y' };
+  room.snapshot.state = { phase: 'active', round: 2 };
+  room.snapshot.units = [
+    { uid: 'u1', serial: 'Y1', name: '角色1', team: 'Y', coord: 'B2', hp: 18, hp_max: 20, mp: 7, mp_max: 10, san: 60, life_state: 'active', summon: false, representative: 'u1', group_count: 1, statuses: [], buffs: [], inventory: [], controller: 'p', actions: { 主动: 1, 附加: 1 }, move_remaining: 4 },
+    { uid: 's1', serial: '', name: '角色1 的 蜂鸟', team: 'Y', coord: 'C3', hp: 8, hp_max: 8, mp: 0, mp_max: 0, san: 50, life_state: 'active', summon: true, representative: 's1', group_count: 4, statuses: [], buffs: [], inventory: [], controller: 'p', actions: { 主动: 1, 附加: 0 }, move_remaining: 5 },
+    { uid: 's2', serial: '', name: '角色1 的 蜂鸟', team: 'Y', coord: 'C3', hp: 8, hp_max: 8, mp: 0, mp_max: 0, san: 50, life_state: 'active', summon: true, representative: 's1', group_count: 4, statuses: [], buffs: [], inventory: [], controller: 'p', actions: { 主动: 1, 附加: 0 }, move_remaining: 5 },
+    { uid: 's3', serial: '', name: '角色1 的 蜂鸟', team: 'Y', coord: 'C3', hp: 8, hp_max: 8, mp: 0, mp_max: 0, san: 50, life_state: 'active', summon: true, representative: 's1', group_count: 4, statuses: [], buffs: [], inventory: [], controller: 'p', actions: { 主动: 1, 附加: 0 }, move_remaining: 5 },
+    { uid: 's4', serial: '', name: '角色1 的 蜂鸟', team: 'Y', coord: 'C3', hp: 8, hp_max: 8, mp: 0, mp_max: 0, san: 50, life_state: 'active', summon: true, representative: 's1', group_count: 4, statuses: [], buffs: [], inventory: [], controller: 'p', actions: { 主动: 1, 附加: 0 }, move_remaining: 5 },
+    { uid: 'u2', serial: 'Y2', name: '角色2', team: 'X', coord: 'H5', hp: 16, hp_max: 20, mp: 5, mp_max: 12, san: 55, life_state: 'active', summon: false, representative: 'u2', group_count: 1, statuses: [], buffs: [], inventory: [], controller: 'ai', actions: { 主动: 1, 附加: 1 }, move_remaining: 4 },
+  ];
+  room.snapshot.initiative = [
+    { userId: 'u1', baseUserId: 'u1' },
+    { userId: 's1', baseUserId: 's1' },
+    { userId: 'u2', baseUserId: 'u2' },
+  ];
+  room.snapshot.turn = { uid: 'u1', controller: 'p', skills: [] };
+  f.scene.openRoom(room);
+  f.scene.inspected = 's1';
+  f.render();
+
+  // Board stack badge, initiative strip suffix, and inspector subtitle should all reflect ×4
+  assert.ok(f.drawn.includes('×4'), 'board/inspector summon badge should show ×4');
+  assert.ok(f.drawn.some(s => s.includes('蜂鸟') && s.includes('×4')), 'initiative strip should append ×4 to stacked summon');
+  assert.ok(f.drawn.some(s => s.includes('召唤单位 ×4')), 'unit inspector should display 召唤单位 ×4');
+  // Collapsed summon group still maps every member UID in boardPoints for VFX & targeting
+  for (const sid of ['s1', 's2', 's3', 's4']) {
+    assert.ok(f.scene.boardPoints.has(sid), `boardPoints should contain summon member ${sid}`);
+  }
+  assert.deepEqual(f.scene.boardPoints.get('s2'), f.scene.boardPoints.get('s1'));
+  // MP blue bar fill (#6ca8ff) should be rendered for Classic board icons & initiative strip
+  assert.ok(fillColors.includes('#6ca8ff'), 'Classic board unit icons should render MP blue bar (#6ca8ff)');
   f.scene.onLeave();
 });

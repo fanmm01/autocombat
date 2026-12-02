@@ -417,13 +417,15 @@ async function run({ baseUrl } = {}) {
               label,
               { timeout: 5000 }
             );
-          await waitLabel('好友联机房间');
-          await page.evaluate(() => window.__wxMock.tapText('好友联机房间'));
+          await waitLabel('星序棋盘 · 常态局');
+          await page.evaluate(() => window.__wxMock.tapText('星序棋盘 · 常态局'));
+          await waitLabel('好友联机开黑');
+          await page.evaluate(() => window.__wxMock.tapText('好友联机开黑'));
           await waitLabel('← 返回大厅');
           await page.evaluate(() => window.__wxMock.tapText('← 返回大厅'));
-          await waitLabel('4 人标准演习局');
+          await waitLabel('4人常态演习');
 
-          await page.evaluate(() => window.__wxMock.tapText('4 人标准演习局'));
+          await page.evaluate(() => window.__wxMock.tapText('4人常态演习'));
           await waitLabel('开始战斗');
           await page.evaluate(() => window.__wxMock.tapText('开始战斗'));
           await page.waitForFunction(
@@ -435,9 +437,13 @@ async function run({ baseUrl } = {}) {
             { timeout: 5000 }
           );
           await page.evaluate(() => window.__wxMock.tapText('← 大厅'));
-          await waitLabel('经典战斗');
+          await waitLabel('← 返回体系');
+          await page.evaluate(() => window.__wxMock.tapText('← 返回体系'));
+          await waitLabel('经典战术对决');
 
-          await page.evaluate(() => window.__wxMock.tapText('经典战斗'));
+          await page.evaluate(() => window.__wxMock.tapText('经典战术对决'));
+          await waitLabel('自由对战');
+          await page.evaluate(() => window.__wxMock.tapText('自由对战'));
           await waitLabel('← 大厅');
           await page.evaluate(() => window.__wxMock.tapText('← 大厅'));
           await waitLabel('星序自走棋');

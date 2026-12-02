@@ -223,14 +223,63 @@ def snapshot(room):
         if effect.get('type') == 'zone':
             effect['center'] = eng._zone_caster_coord(effect, il)
             effect['affected'] = [u['uid'] for u in units if eng._zone_covers_uid(effect, u['uid'], il)]
-    return clean(dict(state=st, map=eng._get_map(), initiative=il, units=units, turn=turn,
-                      effects=effects, graveyard=grave, reaction=reaction,
-                      sunset=[dict(uid=uid, center=cast['center'], round=cast['start'])
-                              for uid, cast in eng.get_json('sunset_casts', {}).items()],
-                      chants=[dict(uid=e['sourceUserId'], target=e.get('stored_target'),
-                                   name=e.get('spellName'), remaining=e.get('remainingRounds'))
-                              for e in effects if e.get('type') == 'chanting'],
-                      result=getattr(eng, '_battle_result', None), revision=room['revision']))
+    snap = dict(state=st, map=eng._get_map(), initiative=il, units=units, turn=turn,
+                effects=effects, graveyard=grave, reaction=reaction,
+                sunset=[dict(uid=uid, center=cast['center'], round=cast['start'])
+                        for uid, cast in eng.get_json('sunset_casts', {}).items()],
+                chants=[dict(uid=e['sourceUserId'], target=e.get('stored_target'),
+                             name=e.get('spellName'), remaining=e.get('remainingRounds'))
+                        for e in effects if e.get('type') == 'chanting'],
+                result=getattr(eng, '_battle_result', None), revision=room['revision'])
+    if getattr(eng, '_is_melee_battle', False):
+        from combat.melee_rules import melee_team_meta
+        melee_meta = room.get('classic_melee') or {}
+        team_specs_by_id = {t['id']: t for t in (melee_meta.get('params') or {}).get('teams', [])}
+        elim_by_team = {rec['team']: rec for rec in (getattr(eng, '_eliminated_teams', None) or [])}
+        placements_by_team = {
+            p['team']: p['rank']
+            for p in ((getattr(eng, '_battle_result', None) or {}).get('placements') or [])
+        }
+        roster = getattr(eng, '_team_roster', None) or []
+        team_summaries = []
+        for idx, tid in enumerate(eng._all_team_ids()):
+            base_meta = (getattr(eng, '_team_meta', None) or {}).get(tid) or melee_team_meta(tid, idx)
+            spec = team_specs_by_id.get(tid) or {}
+            members = [uid for uid, t in roster if t == tid]
+            total_cnt = len(members)
+            alive_cnt = 0
+            hp_sum = 0
+            max_hp_sum = 0
+            for uid in members:
+                ch = eng.get_char(uid)
+                hp = max(0, eng._get_combat_hp(uid) or 0)
+                mhp = max(1, ch.get_attr('体力上限', hp) if ch else max(1, hp))
+                hp_sum += hp
+                max_hp_sum += mhp
+                if hp > 0 or eng._is_dying(uid):
+                    alive_cnt += 1
+            team_summaries.append(dict(
+                id=tid,
+                name=base_meta.get('name', f'{tid}队'),
+                short=base_meta.get('short', f'{tid}队'),
+                color=base_meta.get('color', '#5ce1d0'),
+                bar_color=base_meta.get('bar_color', base_meta.get('color', '#48d68d')),
+                zone_fill=base_meta.get('zone_fill', 'rgba(92, 225, 208, 0.16)'),
+                zone_stroke=base_meta.get('zone_stroke', base_meta.get('color', '#5ce1d0')),
+                owner_name=spec.get('owner_name', 'AI'),
+                is_ai=bool(spec.get('is_ai', True)),
+                alive=alive_cnt,
+                total=total_cnt,
+                hp=hp_sum,
+                max_hp=max(1, max_hp_sum),
+                eliminated=tid in elim_by_team or alive_cnt == 0,
+                eliminated_round=(elim_by_team.get(tid) or {}).get('round'),
+                placement=placements_by_team.get(tid),
+            ))
+        snap['teams'] = team_summaries
+        if melee_meta.get('turn_deadline'):
+            snap['turn_deadline'] = melee_meta['turn_deadline']
+    return clean(snap)
 
 
 def public(room, history=False):
@@ -239,11 +288,14 @@ def public(room, history=False):
     classic = room.get('classic')
     if classic:
         classic = {key: value for key, value in classic.items() if key != 'settlement_replay'}
-    return dict(code=room['code'], name=room['name'], local=room['local'], host=room['host'],
-                me=session_id(), members=list(room['members'].values()), revision=room['revision'],
-                running=room['running'], speed=room['speed'], controls=room['controls'],
-                snapshot=snapshot(room), history=room['history'] if history else [], invite_urls=invite_urls,
-                tournament=tournaments.room_context(room), story=room.get('story'),
-                classic=classic,
-                latest_event=room['history'][-1] if room['history'] and not history else None)
+    out = dict(code=room['code'], name=room['name'], local=room['local'], host=room['host'],
+               me=session_id(), members=list(room['members'].values()), revision=room['revision'],
+               running=room['running'], speed=room['speed'], controls=room['controls'],
+               snapshot=snapshot(room), history=room['history'] if history else [], invite_urls=invite_urls,
+               tournament=tournaments.room_context(room), story=room.get('story'),
+               classic=classic,
+               latest_event=room['history'][-1] if room['history'] and not history else None)
+    if room.get('classic_melee'):
+        out['classic_melee'] = room['classic_melee']
+    return out
 

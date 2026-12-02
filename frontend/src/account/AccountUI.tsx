@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Shield, ShieldCheck, Trash2, UserCheck, UserPlus, Users, X } from 'lucide-react';
 import { ApiError, api } from '../shared/types';
+import { useConfirm } from '../shared/ConfirmDialog';
 import { loginAccount, logoutAccount, registerAccount, updateProfile } from '../autochess/api';
 import type { AccountRole, AdminPermission, AutoChessAccount } from '../autochess/types';
 
@@ -531,6 +532,7 @@ export function PermissionGatePanel({
 }
 
 export function PlayerManagementPanel({ onError }: { onError: (message: string) => void }) {
+  const confirmDialog = useConfirm();
   const [players, setPlayers] = useState<AccountSummary[]>([]);
   const [filter, setFilter] = useState('');
   const [loading, setLoading] = useState(true);
@@ -562,11 +564,14 @@ export function PlayerManagementPanel({ onError }: { onError: (message: string) 
   }, [players, filter]);
 
   const handleKick = async (player: AccountSummary) => {
-    if (
-      !window.confirm(
-        `确定要踢出并永久删除账号「${player.display_name}（@${player.username}）」吗？\n该账号的登录凭证将立即失效，账号数据与战绩将被清除且不可恢复。`,
-      )
-    ) {
+    const ok = await confirmDialog({
+      title: '踢出并永久删除账号',
+      message: `确定要踢出并永久删除账号「${player.display_name}（@${player.username}）」吗？\n该账号的登录凭证将立即失效，账号数据与战绩将被清除且不可恢复。`,
+      confirmLabel: '确认踢出并删除',
+      cancelLabel: '取消',
+      tone: 'danger',
+    });
+    if (!ok) {
       return;
     }
     setBusyId(player.id);
@@ -665,6 +670,7 @@ export function PlayerManagementPanel({ onError }: { onError: (message: string) 
 }
 
 export function AdminManagementPanel({ onError }: { onError: (message: string) => void }) {
+  const confirmDialog = useConfirm();
   const [admins, setAdmins] = useState<AccountSummary[]>([]);
   const [users, setUsers] = useState<AccountSummary[]>([]);
   const [permDrafts, setPermDrafts] = useState<Record<string, AdminPermission[]>>({});
@@ -737,11 +743,14 @@ export function AdminManagementPanel({ onError }: { onError: (message: string) =
   };
 
   const handleRevoke = async (admin: AccountSummary) => {
-    if (
-      !window.confirm(
-        `确定要移除「${admin.display_name}（@${admin.username}）」的管理员权限吗？\n移除后该账号将降为普通用户，保留自走棋战绩与数据。`,
-      )
-    ) {
+    const ok = await confirmDialog({
+      title: '移除管理员权限',
+      message: `确定要移除「${admin.display_name}（@${admin.username}）」的管理员权限吗？\n移除后该账号将降为普通用户，保留自走棋战绩与数据。`,
+      confirmLabel: '确认移除',
+      cancelLabel: '取消',
+      tone: 'warning',
+    });
+    if (!ok) {
       return;
     }
     setBusy(true);

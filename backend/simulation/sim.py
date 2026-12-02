@@ -470,6 +470,114 @@ def print_contribution(contrib):
             print(f'  {rank:<4} {s:<8} {name:<6} {val:>+8.4f}')
 
 
+def parse_melee_args(argv):
+    """Parse 3-team or 5-team melee args: T1 vs T2 vs T3 [vs T4 vs T5] [-n N] [-m WxH] [-s SEED] [--season S]."""
+    args = ' '.join(argv[1:])
+    args = re.sub(r'--workers\s+\d+|--fast', '', args)
+    parts = re.split(r'\s+vs\s+', args, flags=re.IGNORECASE)
+    if len(parts) not in (3, 5):
+        return None
+    last = parts[-1].strip()
+    num = setting('SIM_SINGLE_COUNT')
+    map_size = None
+    seed = random.randint(0, 99999)
+    season_status = setting('SEASON_AVG_STATUS')
+    m_n = re.search(r'-n\s+(\d+)', last)
+    if m_n: num = int(m_n.group(1)); last = last.replace(m_n.group(0), '')
+    m_m = re.search(r'-m\s+(\S+)', last)
+    if m_m: map_size = m_m.group(1); last = last.replace(m_m.group(0), '')
+    m_s = re.search(r'-s\s+(\d+)', last)
+    if m_s: seed = int(m_s.group(1)); last = last.replace(m_s.group(0), '')
+    m_season = re.search(r'--season\s+(\d+)', last)
+    if m_season: season_status = int(m_season.group(1)); last = last.replace(m_season.group(0), '')
+    parts[-1] = last
+    teams = [[t.upper() for t in re.split(r'[\s+]+', p.strip()) if t and not t.startswith('-')] for p in parts]
+    from combat.melee_rules import MELEE_DEFAULT_MAP_SIZE
+    if not map_size:
+        map_size = MELEE_DEFAULT_MAP_SIZE.get(len(teams), '14x14')
+    return teams, num, map_size, seed, season_status
+
+
+def run_melee_simulation(teams, N, map_size, seed, season_status, verbose=False):
+    """Run N multi-team melee battles (3 or 5 teams) and report wins & average placements."""
+    import copy as _copy
+    from combat.melee_rules import MELEE_MAX_ROUNDS, MELEE_OVERTIME_START_ROUND, melee_team_ids, melee_team_meta
+    if verbose:
+        N = 1
+    random.seed(seed)
+    print('初始化...', flush=True)
+    t = Tournament(); t.init_characters()
+    char_by_serial = {c['serial']: c for c in ALL_CHARACTERS}
+    nm = {c['serial']: c['name'] for c in ALL_CHARACTERS}
+    for team in teams:
+        for s in team:
+            if s not in char_by_serial:
+                print(f'无效角色: {s}', file=sys.stderr)
+                sys.exit(1)
+    team_ids = melee_team_ids(len(teams))
+    team_displays = {
+        tid: '+'.join(nm.get(s, s) for s in members)
+        for tid, members in zip(team_ids, teams)
+    }
+    wins = {tid: 0 for tid in team_ids}
+    rank_sums = {tid: 0 for tid in team_ids}
+    total_rounds = 0
+    timeouts = 0
+    t0 = time.time()
+    max_rounds = MELEE_MAX_ROUNDS.get(len(teams), 30)
+    ot_round = MELEE_OVERTIME_START_ROUND.get(len(teams), 14)
+
+    for g in range(N):
+        game_seed = seed + g * 1009
+        eng = BattleEngine(
+            display_level=DisplayLevel.DEBUG if verbose else DisplayLevel.WINLOSS,
+            delay=0, quiet=not verbose, max_rounds=max_rounds,
+        )
+        eng._rng = random.Random(game_seed)
+        ai_map = {}
+        team_uid_pairs = []
+        for tid, members in zip(team_ids, teams):
+            uids = []
+            for idx, serial in enumerate(members):
+                uid = f'{tid.lower()}_{idx}_{serial}'
+                cd = _copy.deepcopy(char_by_serial[serial])
+                load_character_to_engine(eng, cd, uid)
+                if not cd.get('pre_transformed'):
+                    eng.process_command(uid, '.hs')
+                uids.append(uid)
+                ai_map[uid] = AIController(uid, cd, tid)
+            team_uid_pairs.append((tid, uids))
+        eng._rng = random.Random(game_seed)
+        eng.setup_battle(
+            teams=team_uid_pairs,
+            map_size=map_size,
+            season_status=season_status,
+            overtime_start_round=ot_round,
+        )
+        res = eng.run_battle(ai_map)
+        winner = res.get('winner')
+        if winner in wins:
+            wins[winner] += 1
+        for p in res.get('placements') or []:
+            pt = p.get('team')
+            if pt in rank_sums:
+                rank_sums[pt] += int(p.get('rank', len(teams)))
+        total_rounds += int(res.get('rounds', 0) or 0)
+        if res.get('timeout'):
+            timeouts += 1
+
+    elapsed = time.time() - t0
+    print(f'\n{"="*62}')
+    print(f'  经典 {len(teams)} 队混战模拟 ({N}场 [{map_size}] seed={seed})')
+    print(f'{"="*62}')
+    for tid in team_ids:
+        meta = melee_team_meta(tid)
+        avg_rank = rank_sums[tid] / max(1, N)
+        print(f'  [{tid}] {meta["short"]} ({team_displays[tid]:<18}) 胜: {wins[tid]:>4}场 ({wins[tid]/max(1,N)*100:5.1f}%)  均名次: {avg_rank:.2f}')
+    print(f'  平均回合数: {total_rounds/max(1,N):.1f}  超时: {timeouts}场  耗时: {elapsed:.1f}s')
+    print(f'{"="*62}')
+
+
 def mode_single(argv, verbose=False):
     autochess = '--autochess' in argv
     arena_preset = 'autochess_standard'
@@ -535,6 +643,12 @@ def mode_single(argv, verbose=False):
                 timeouts += 1
         print(f'[自走棋模拟] {"+".join(team_a)} vs {"+".join(team_b)} ({N}场 [{arena_preset}]): Y胜={wins_a}/{N} ({wins_a/N*100:.1f}%), 平均轮={total_rounds/N:.1f}, 超时={timeouts}')
         return
+
+    if not autochess:
+        melee = parse_melee_args(argv)
+        if melee is not None:
+            run_melee_simulation(*melee, verbose=verbose)
+            return
 
     team_a, team_b, N, map_size, seed, season_status = parse_single_args(argv)
     if verbose:

@@ -25,6 +25,7 @@ import type { AutoChessAccount } from '../autochess/types';
 import { ClassicAuthModal, roleLabel } from '../account/AccountUI';
 import { RuntimeSettings, readPreferences, savePreferences, type SettingsResponse, type SettingsValues, type Preferences } from '../settings/settings';
 import { Emblem, IconButton, Tag, AiCheckbox, Modal, ArrowUpRight } from '../shared/ui';
+import { useConfirm } from '../shared/ConfirmDialog';
 import { Sigil, CharacterCard, Resource, CharacterStats } from './CharacterPresentation';
 import { styleColor, cakeEffectLabel, coordPoint } from './presentationSupport';
 import { ClassicVfxLayer, TokenMotion } from './ClassicVfxLayer';
@@ -58,9 +59,10 @@ export function ClassicApp({
   canLeaveRef,
 }: {
   onSwitchToAutoChess: () => void;
-  canLeaveRef: { current: () => boolean };
+  canLeaveRef: { current: () => boolean | Promise<boolean> };
 }) {
   const audio = useAppAudio();
+  const confirmDialog = useConfirm();
   const [catalog, setCatalog] = useState<Character[]>([]);
   const [presets, setPresets] = useState<Effect[]>([]);
   const updateRoom = (r: Room) => {
@@ -169,10 +171,17 @@ export function ClassicApp({
   const [toast, setToast] = useState('');
   const restored = useRef(false);
   const legacyInvite=useRef(/^\/ui\/?$/.test(location.pathname)&&new URLSearchParams(location.search).has('room'));
-  const navigate = (next: string, replace = false, anchor = '') => {
-    if(isAutoChessPage(next)) return;
-    if(next===page&&!detailSerial)return;
-    if (page !== next && page === 'settings' && settingsDirty && !confirm('放弃未保存的设置修改？')) return;
+  const confirmLeaveSettings = () =>
+    confirmDialog({
+      title: '放弃未保存的设置修改？',
+      message: '当前设置页存在未保存的修改，离开后这些改动将不会生效。',
+      confirmLabel: '放弃并离开',
+      cancelLabel: '继续编辑',
+      tone: 'warning',
+    });
+  const confirmLeaveSettingsRef = useRef(confirmLeaveSettings);
+  confirmLeaveSettingsRef.current = confirmLeaveSettings;
+  const commitNavigate = (next: string, replace = false, anchor = '') => {
     pageScroll.current[page]=window.scrollY;
     const params=new URLSearchParams(location.search); params.delete('character');params.delete('term');
     commitUrl(pageUrl(next,params.size?'?'+params:'')+(anchor?'#'+encodeURIComponent(anchor):''),replace);
@@ -180,11 +189,30 @@ export function ClassicApp({
     setSettingsDirty(false);setPage(next);
     if(!anchor)requestAnimationFrame(()=>window.scrollTo(0,pageScroll.current[next]||0));
   };
-  canLeaveRef.current = () => !(page === 'settings' && settingsDirty) || confirm('放弃未保存的设置修改？');
+  const navigate = (next: string, replace = false, anchor = '') => {
+    if(isAutoChessPage(next)) return;
+    if(next===page&&!detailSerial)return;
+    if (page !== next && page === 'settings' && settingsDirty) {
+      void confirmLeaveSettings().then(ok => {
+        if (ok) commitNavigate(next, replace, anchor);
+      });
+      return;
+    }
+    commitNavigate(next, replace, anchor);
+  };
+  canLeaveRef.current = () => !(page === 'settings' && settingsDirty) || confirmLeaveSettings();
   const handleSwitchToAutoChess = () => {
-    if (!canLeaveRef.current()) return;
-    setSettingsDirty(false);
-    onSwitchToAutoChess();
+    const decision = canLeaveRef.current();
+    if (decision === true) {
+      setSettingsDirty(false);
+      onSwitchToAutoChess();
+      return;
+    }
+    void Promise.resolve(decision).then(ok => {
+      if (!ok) return;
+      setSettingsDirty(false);
+      onSwitchToAutoChess();
+    });
   };
   useEffect(()=>{
     const normalized=pageFromPath(location.pathname);
@@ -195,9 +223,21 @@ export function ClassicApp({
       if(undoPop.current){undoPop.current=false;return;}
       const next=pageFromPath(location.pathname),current=routeRef.current;
       if(isAutoChessPage(next)) return;
-      if(next!==current.page&&current.page==='settings'&&current.settingsDirty&&!confirm('放弃未保存的设置修改？')) {
+      if(next!==current.page&&current.page==='settings'&&current.settingsDirty) {
+        const targetUrl = location.pathname + location.search + location.hash;
+        const targetState = event.state;
         const delta=navigationIndex.current-(event.state?.navigationIndex ?? navigationIndex.current);
-        if(delta){undoPop.current=true;window.history.go(delta);}else window.history.pushState({navigationIndex:navigationIndex.current},'',current.url);return;
+        if(delta){undoPop.current=true;window.history.go(delta);}else window.history.pushState({navigationIndex:navigationIndex.current},'',current.url);
+        void confirmLeaveSettingsRef.current().then(ok => {
+          if (!ok) return;
+          navigationIndex.current = targetState?.navigationIndex ?? navigationIndex.current;
+          window.history.pushState({ ...targetState, navigationIndex: navigationIndex.current }, '', targetUrl);
+          setPage(next); setSettingsDirty(false);
+          const params = new URLSearchParams(new URL(targetUrl, location.origin).search);
+          setDetailSerial(params.get('character')); setTerm(params.get('term'));
+          requestAnimationFrame(() => window.scrollTo(0, targetState?.scroll || 0));
+        });
+        return;
       }
       navigationIndex.current=event.state?.navigationIndex ?? navigationIndex.current;
       setPage(next);if(next!==current.page)setSettingsDirty(false);

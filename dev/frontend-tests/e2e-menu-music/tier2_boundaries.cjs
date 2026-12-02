@@ -463,7 +463,13 @@ async function run({ baseUrl } = {}) {
         const page = await ctx.newPage();
         try {
           const { errors } = await bootMiniGameDistInPage(page, REPO_ROOT);
-          await page.evaluate(() => window.__wxMock.tapText('4 人标准演习局'));
+          await page.evaluate(() => window.__wxMock.tapText('星序棋盘 · 常态局'));
+          await page.waitForFunction(
+            () => Boolean(window.__wxMock?.state?.mainCanvasSpy?.findText('4人常态演习')),
+            null,
+            { timeout: 5000 }
+          );
+          await page.evaluate(() => window.__wxMock.tapText('4人常态演习'));
           await page.waitForFunction(
             () => Boolean(window.__wxMock?.state?.mainCanvasSpy?.findText('开始战斗')),
             null,
@@ -578,12 +584,18 @@ async function run({ baseUrl } = {}) {
               label,
               { timeout: 5000 }
             );
-          await waitLabel('好友联机房间');
-          await page.evaluate(() => window.__wxMock.tapText('好友联机房间'));
+          await waitLabel('星序棋盘 · 常态局');
+          await page.evaluate(() => window.__wxMock.tapText('星序棋盘 · 常态局'));
+          await waitLabel('好友联机开黑');
+          await page.evaluate(() => window.__wxMock.tapText('好友联机开黑'));
           await waitLabel('← 返回大厅');
           await page.evaluate(() => window.__wxMock.tapText('← 返回大厅'));
-          await waitLabel('经典战斗');
-          await page.evaluate(() => window.__wxMock.tapText('经典战斗'));
+          await waitLabel('← 返回体系');
+          await page.evaluate(() => window.__wxMock.tapText('← 返回体系'));
+          await waitLabel('经典战术对决');
+          await page.evaluate(() => window.__wxMock.tapText('经典战术对决'));
+          await waitLabel('自由对战');
+          await page.evaluate(() => window.__wxMock.tapText('自由对战'));
           await waitLabel('← 大厅');
           await page.evaluate(() => window.__wxMock.tapText('← 大厅'));
           await waitLabel('星序自走棋');
@@ -603,7 +615,7 @@ async function run({ baseUrl } = {}) {
                   const t1 = performance.now();
                   resolve({
                     minimalModalFps: ((f1 - f0) * 1000) / Math.max(1, t1 - t0),
-                    hasSettings: Boolean(spy.findText('动效、反馈与操作设置')),
+                    hasSettings: Boolean(spy.findText(/显示、动效与.*设置|动效、反馈与操作设置/)),
                     hasMinimalLabel: Boolean(spy.findText('极简')),
                     storedQuality: wx.getStorageSync('autochess-motion-v1')?.quality,
                   });
@@ -705,7 +717,7 @@ async function run({ baseUrl } = {}) {
           await page.evaluate(() => window.__wxMock.tapText('⚙'));
           await page.waitForTimeout(200);
           const hasSettings = await page.evaluate(() =>
-            Boolean(window.__wxMock.state.mainCanvasSpy.findText('动效、反馈与操作设置'))
+            Boolean(window.__wxMock.state.mainCanvasSpy.findText(/显示、动效与.*设置|动效、反馈与操作设置/))
           );
           assert.deepEqual(errors, []);
           assert.equal(hasSettings, true);

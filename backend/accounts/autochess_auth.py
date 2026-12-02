@@ -191,7 +191,11 @@ class AutoChessAuthService:
         self.store = store
         self.cookie_name = cookie_name
         self.lock = threading.RLock()
+        self._sync_guard = None
         self.ensure_primary_admin()
+
+    def set_sync_guard(self, guard):
+        self._sync_guard = guard
 
     def ensure_primary_admin(self):
         """Bootstrap once from explicit deployment credentials; retain the retired user."""
@@ -378,6 +382,20 @@ class AutoChessAuthService:
                     tok = self._issue_token(rec['id'])
                     return self.public_account(rec), tok, False
 
+        # Never auto-create a fresh wx_* account on an unsynced node that could
+        # later overwrite the user's real autochess_wx_bind on the peer server.
+        if self._sync_guard is not None:
+            if not self._sync_guard():
+                raise AuthError('云端存档正在同步，请稍后重试微信登录', 503)
+
+        with self.lock:
+            bind = self.store.get(KIND_WX_BIND, clean_openid)
+            if bind:
+                rec = self.store.get(KIND_ACCOUNT, bind.get('account_id', ''))
+                if rec:
+                    tok = self._issue_token(rec['id'])
+                    return self.public_account(rec), tok, False
+
             acc_id = 'wx_' + secrets.token_hex(6)
             nick = str(display_name or '').strip()[:20] or f'星序棋手{acc_id[-4:].upper()}'
             salt = secrets.token_hex(16)
@@ -407,6 +425,7 @@ class AutoChessAuthService:
                     'account_id': acc_id,
                     'created_at': now,
                     'updated_at': now,
+                    'explicit_bind': False,
                 },
             )
             tok = self._issue_token(acc_id)
@@ -459,6 +478,7 @@ class AutoChessAuthService:
                     'account_id': acc_id,
                     'created_at': (old_bind or {}).get('created_at', now),
                     'updated_at': now,
+                    'explicit_bind': True,
                 },
             )
             tok = self._issue_token(acc_id)
@@ -531,7 +551,7 @@ class AutoChessAuthService:
             self.store.put(KIND_ACCOUNT, rec)
             return self.public_account(rec)
 
-    def record_match_result(self, account_id, placement, mode='lobby4'):
+    def record_match_result(self, account_id, placement, mode='lobby4', player_count=None):
         if not account_id:
             return None
         with self.lock:
@@ -544,7 +564,9 @@ class AutoChessAuthService:
                 st['wins'] = int(st.get('wins', 0) or 0) + 1
                 if mode == 'pve12':
                     st['pve_clears'] = int(st.get('pve_clears', 0) or 0) + 1
-            if placement is not None and placement <= 2 and mode != 'pve12':
+            total_players = int(player_count or (8 if mode == 'ranked' else 4))
+            top_half = max(1, total_players // 2)
+            if placement is not None and placement <= top_half and mode != 'pve12':
                 st['top2'] = int(st.get('top2', 0) or 0) + 1
             rec['stats'] = st
             self.store.put(KIND_ACCOUNT, rec)

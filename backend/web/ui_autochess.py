@@ -309,6 +309,7 @@ class AutoChessUI:
                 'id': match.id,
                 'owner': owner,
                 'mode': match.mode,
+                'player_count': int(getattr(match, 'player_count', len(match.commanders)) or len(match.commanders) or 4),
                 'ruleset': match.ruleset,
                 'ranked_tier': getattr(match, 'ranked_tier', None) if match.mode == 'ranked' else None,
                 'arena_preset': match.arena_preset,
@@ -404,7 +405,7 @@ class AutoChessUI:
         if not owner:
             return jsonify(matches=[], next_cursor=None)
         records, cursor = self._summary_page(_STORE_KIND, owner=owner)
-        fields = ('id', 'mode', 'ruleset', 'ranked_tier', 'arena_preset', 'round_num', 'phase', 'hp', 'updated_at')
+        fields = ('id', 'mode', 'player_count', 'ruleset', 'ranked_tier', 'arena_preset', 'round_num', 'phase', 'hp', 'updated_at')
         return jsonify(matches=[{key: rec.get(key) for key in fields} for rec in records], next_cursor=cursor)
 
     def match_create(self):
@@ -429,9 +430,11 @@ class AutoChessUI:
         raw_ai = payload.get('ai_config', {})
         if not isinstance(raw_ai, dict) or set(raw_ai) - {'strength', 'style'}:
             raise BadRequest('练习模式 AI 配置仅支持 strength 和 style')
+        player_count = payload.get('player_count')
         try:
             match = AutoChessMatch(mode=mode, arena_preset=arena, seed=seed, player_name=player_name,
-                                   ruleset=payload.get('ruleset'), ai_config=raw_ai)
+                                   ruleset=payload.get('ruleset'), ai_config=raw_ai,
+                                   player_count=player_count)
         except ValueError as exc:
             raise BadRequest(str(exc)) from exc
         if acc:
@@ -517,8 +520,11 @@ class AutoChessUI:
                     if settlement:
                         match.ranked_settlement = settlement
                 else:
-                    placement = p1.get('placement') or (1 if match.winner_id == match.player_id else 4)
-                    updated_acc = self.auth.record_match_result(acc['id'], placement=placement, mode=match.mode)
+                    total_players = len(match.commanders) or 4
+                    placement = p1.get('placement') or (1 if match.winner_id == match.player_id else total_players)
+                    updated_acc = self.auth.record_match_result(
+                        acc['id'], placement=placement, mode=match.mode, player_count=total_players
+                    )
                 stats_recorded = True
             self._save_match(match, owner, created_at=rec.get('created_at'), stats_recorded=stats_recorded)
             pub = match.to_public_dict(spectate_cid=payload.get('spectate_cid') or request.args.get('spectate'))
@@ -661,12 +667,13 @@ class AutoChessUI:
     def _record_room_stats_if_finished_locked(self, room, match):
         if match.phase != 'finished' or room.get('stats_recorded'):
             return
+        total_players = len(match.commanders) or 4
         for cid, cmd in match.commanders.items():
             acc_id = cmd.get('account_id')
             if not acc_id:
                 continue
-            placement = cmd.get('placement') or (1 if cid == match.winner_id else 4)
-            self.auth.record_match_result(acc_id, placement=placement, mode='pvp')
+            placement = cmd.get('placement') or (1 if cid == match.winner_id else total_players)
+            self.auth.record_match_result(acc_id, placement=placement, mode='pvp', player_count=total_players)
         room['stats_recorded'] = True
 
     def _public_room(self, room, match, viewer_acc_id, spectate_cid=None, host_url=None, host=None):

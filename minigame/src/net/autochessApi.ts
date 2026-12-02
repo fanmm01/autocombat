@@ -210,6 +210,7 @@ export async function createAutoChessMatch(params: {
   ruleset?: AutoChessRuleset;
   arena_preset: string;
   player_name: string;
+  player_count?: 4 | 6 | 8 | 10;
 }): Promise<AutoChessMatchState> {
   const res = await withSession(
     () =>
@@ -368,7 +369,12 @@ export function sendRoomAction(
   action: string,
   payload: Record<string, unknown> = {},
   spectateCid?: string | null,
-): Promise<{ ok: boolean; ui_events?: AutoChessUiEvent[]; message: string; room: AutoChessRoomState }> {
+): Promise<{
+  ok: boolean;
+  ui_events?: AutoChessUiEvent[];
+  message: string;
+  room: AutoChessRoomState;
+}> {
   return apiRequest(`/autochess/rooms/${encodeURIComponent(code.trim().toUpperCase())}/action`, {
     method: 'POST',
     data: {

@@ -55,6 +55,7 @@ import {
   sendAutoChessAction,
   sendRoomAction,
 } from './api';
+import { AutoChessPracticeModal, type PracticePlayerCount } from './AutoChessPracticeModal';
 import { AutoChessRankedSummaryModal } from './AutoChessRankedSummaryModal';
 import { AutoChessVfxLayer } from './AutoChessVfxLayer';
 import { AutoChessWikiModal } from './AutoChessWikiModal';
@@ -139,6 +140,7 @@ export function AutoChessPage({
   const [matches, setMatches] = useState<AutoChessMatchSummary[]>([]);
   const [match, setMatch] = useState<AutoChessMatchState | null>(null);
   const [mode, setMode] = useState<'lobby4' | 'pve12'>('lobby4');
+  const [practiceModalOpen, setPracticeModalOpen] = useState(false);
   const [arenaPreset, setArenaPreset] = useState<string>('autochess_standard');
   const [rankedArena, setRankedArena] = useState<string>('autochess_standard');
   const [rankedSettlement, setRankedSettlement] = useState<AutoChessRankedSettlement | null>(null);
@@ -550,22 +552,34 @@ export function AutoChessPage({
     setMatch(next);
   };
 
-  const handleCreate = async () => {
+  const handleCreate = async (practiceCount?: PracticePlayerCount) => {
+    const targetMode: 'lobby4' | 'pve12' = halfHsLobby ? 'lobby4' : mode;
+    if (targetMode === 'lobby4' && !practiceCount) {
+      audio.playMenuCue('menu_open');
+      setPracticeModalOpen(true);
+      return;
+    }
     setBusy(true);
     try {
       const created = await createAutoChessMatch({
-        mode: halfHsLobby ? 'lobby4' : mode,
+        mode: targetMode,
         ruleset,
         arena_preset: arenaPreset,
         player_name: playerName || '指挥官',
+        ...(targetMode === 'lobby4' && practiceCount ? { player_count: practiceCount } : {}),
         ai_config: { strength: aiStrength },
       });
+      setPracticeModalOpen(false);
       enterSoloMatch(created);
       setRankedSettlement(null);
       setConfirmSurrender(false);
       setAutoPlay(true);
       setSelectedId(null);
-      setNotice('对局创建成功，请购买并布置你的魔法少女小队！');
+      setNotice(
+        targetMode === 'lobby4' && practiceCount
+          ? `${practiceCount} 人演习对局创建成功，请购买并布置你的魔法少女小队！`
+          : '对局创建成功，请购买并布置你的魔法少女小队！',
+      );
       await refreshLobby();
     } catch (e) {
       onError((e as Error).message);
@@ -1146,7 +1160,7 @@ export function AutoChessPage({
             onMouseEnter={() => audio.playMenuCue('menu_hover')}
             onClick={() => { audio.playMenuCue('menu_tab'); setLobbyMobileTab('pve'); }}
           >
-            {halfHsLobby ? '4 人演习' : '⚔️ 单人 / PvE'}
+            {halfHsLobby ? '演习大厅' : '⚔️ 单人 / PvE'}
           </button>
           {!halfHsLobby && <button
             type="button"
@@ -1320,7 +1334,7 @@ export function AutoChessPage({
           <section className={'panel ac-pve-panel ac-lobby-tab-pane ' + (lobbyMobileTab === 'pve' ? 'ac-lobby-tab-active' : '')} style={{ padding: 16 }}>
             <div className="ac-pve-setup">
               <div className="ac-section-head" style={{ marginBottom: 8 }}>
-                <h3 style={{ margin: 0 }}>{halfHsLobby ? '半变身 4 人演习' : '单人模式 · PvE 试炼与 AI 练习'}</h3>
+                <h3 style={{ margin: 0 }}>{halfHsLobby ? '半变身演习大厅' : '单人模式 · PvE 试炼与 AI 演习'}</h3>
                 <span className="ac-badge-free">{account ? '账号云同步中' : '游客免登录可用'}</span>
               </div>
               <div className="ac-mode-pills">
@@ -1328,10 +1342,14 @@ export function AutoChessPage({
                   type="button"
                   className={'ac-mode-pill ' + (mode === 'lobby4' ? 'active' : '')}
                   onMouseEnter={() => audio.playMenuCue('menu_hover')}
-                  onClick={() => { audio.playMenuCue('menu_tab'); setMode('lobby4'); }}
+                  onClick={() => {
+                    audio.playMenuCue('menu_open');
+                    setMode('lobby4');
+                    setPracticeModalOpen(true);
+                  }}
                 >
-                  <strong>{halfHsLobby ? '半变身 4 人大厅' : '4 人 AI 锦标大厅'}</strong>
-                  <small>与 3 名策略各异的 AI 指挥官争夺第一名，第 4、8、12 回合可选星序祝福</small>
+                  <strong>{halfHsLobby ? '半变身演习大厅' : 'AI 演习锦标大厅'}</strong>
+                  <small>点开自选 4 / 6 / 8 / 10 人规模与策略 AI 争夺第一名，第 4、8、12 回合可选星序祝福</small>
                 </button>
                 {!halfHsLobby && <button
                   type="button"
@@ -1367,8 +1385,13 @@ export function AutoChessPage({
                   style={{ width: '100%' }} />
                 <small className="muted" style={{ display: 'block' }}>各档棋子使用相同的行动 AI，差异来自经济与阵容决策。对手水平仍在校准。</small>
               </label>}
-              <button className="button primary ac-pve-start-btn" disabled={busy} onClick={handleCreate}>
-                <Sparkles size={16} /> {halfHsLobby ? '开启半变身 4 人局' : '开启单人 / PvE 对局'}
+              <button className="button primary ac-pve-start-btn" disabled={busy} onClick={() => void handleCreate()}>
+                <Sparkles size={16} />{' '}
+                {halfHsLobby
+                  ? '选择人数并开启半变身演习'
+                  : mode === 'lobby4'
+                  ? '选择人数并开启演习对局'
+                  : '开启 12 波 PvE 试炼'}
               </button>
             </div>
 
@@ -1395,7 +1418,7 @@ export function AutoChessPage({
                           {m.mode === 'ranked'
                             ? '8人排位赛'
                             : m.mode === 'lobby4'
-                            ? '4人 AI 大厅'
+                            ? `${m.player_count || 4}人 AI 演习`
                             : '12波 PvE 试炼'}
                         </strong>
                         <div className="muted" style={{ fontSize: '0.78rem' }}>
@@ -1589,6 +1612,18 @@ export function AutoChessPage({
             )}
           </section>}
         </div>
+
+        <AutoChessPracticeModal
+          open={practiceModalOpen}
+          ruleset={ruleset}
+          arenaName={(catalog?.arenas || []).find(ar => ar.id === arenaPreset)?.name || arenaPreset}
+          aiStrength={aiStrength}
+          busy={busy}
+          onAiStrengthChange={setAiStrength}
+          onClose={() => setPracticeModalOpen(false)}
+          onConfirm={count => void handleCreate(count)}
+          onCue={cue => audio.playMenuCue(cue)}
+        />
 
         {wikiOverlays}
       </div>
@@ -1991,7 +2026,7 @@ export function AutoChessPage({
                 : activeMatch.mode === 'ranked'
                 ? '8 人排位榜（点击查看 / 观战）'
                 : activeMatch.mode === 'lobby4'
-                ? '4 人战绩榜（点击查看 / 观战）'
+                ? `${activeMatch.player_count || activeMatch.commanders.length} 人战绩榜（点击查看 / 观战）`
                 : '指挥官与当前波次'}
             </h4>
             <div className={'ac-standings ' + (activeMatch.commanders.length > 4 ? 'ac-standings-8p' : '')}>

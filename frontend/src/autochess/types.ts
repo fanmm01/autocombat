@@ -134,6 +134,9 @@ export interface AutoChessCombatUnit {
   flying: boolean;
   dying: boolean;
   is_summon: boolean;
+  representative?: string;
+  group_count?: number;
+  size?: number;
   coord_history: string[];
 }
 
@@ -290,6 +293,7 @@ export interface AutoChessMatchState {
   ruleset?: AutoChessRuleset;
   id: string;
   mode: 'lobby4' | 'pve12' | 'pvp_room' | 'ranked';
+  player_count?: number;
   ranked_tier?: string | null;
   ranked_settlement?: AutoChessRankedSettlement | null;
   arena_preset: string;
@@ -360,6 +364,7 @@ export interface AutoChessMatchSummary {
   ruleset?: AutoChessRuleset;
   id: string;
   mode: 'lobby4' | 'pve12' | 'ranked';
+  player_count?: number;
   ranked_tier?: string | null;
   arena_preset: string;
   round_num: number;

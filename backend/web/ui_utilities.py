@@ -10,7 +10,7 @@ def register_utilities(bp, c):
         data = c['body']()
         with c['guard'], c['ns']['_lock']:
             room = c['room_for'](code)
-            if room.get('classic'):
+            if room.get('classic') or room.get('classic_melee'):
                 raise Forbidden('经典比赛请使用战斗界面内的操作')
             eng = c['engine_for'](room)
             op, uid = data.get('op'), data.get('uid')

@@ -280,3 +280,164 @@ test('AutoChessCombatVfx filters noisy micro-popups, coalesces rapid hits, caps 
   vfx.update(now + 200, 'standard', f3.snapshot, f3, null, 0.5, 480, center, 48, settings, 4);
   assert.equal(vfx.callouts.length, 0);
 });
+
+test('summonDisplay collapses stacked AutoChess summons (both protocol & legacy) and MatchScene renders smaller summons with ×N badges', () => {
+  const { saves } = setupWx();
+  const {
+    autoChessUnitRadius,
+    autoChessBarWidth,
+    classicUnitRadius,
+    classicBarWidth,
+    collapseAutoChessSummonPoses,
+    resolveSummonTokenVisual,
+  } = bundle('minigame/src/rendering/summonDisplay.ts');
+  const { Stage } = bundle('minigame/src/rendering/ui.ts');
+  const { MatchScene } = bundle('minigame/src/scenes/MatchScene.ts');
+
+  // 0. Distinctive per-summon token visuals map all key summon templates
+  assert.equal(resolveSummonTokenVisual('春上 的 蜂鸟').emblem, 'hummingbird');
+  assert.equal(resolveSummonTokenVisual('雪羽 的 小雪人').emblem, 'snowman');
+  assert.equal(resolveSummonTokenVisual('血天使 的 血液长枪').emblem, 'lance');
+  assert.equal(resolveSummonTokenVisual('四象使 的 玄武').emblem, 'tortoise');
+  assert.equal(resolveSummonTokenVisual('四象使 的 三合一').emblem, 'trinity');
+  assert.equal(resolveSummonTokenVisual('月羽 的 虚假之月').emblem, 'bloodmoon');
+  assert.equal(resolveSummonTokenVisual('未知召唤物').emblem, 'star');
+
+  // 1. Summons must render meaningfully smaller than regular units in both AutoChess & Classic
+  assert.ok(autoChessUnitRadius(50, true, 1) < autoChessUnitRadius(50, false, 1) * 0.75);
+  assert.ok(autoChessBarWidth(50, true, 1) < autoChessBarWidth(50, false, 1) * 0.75);
+  assert.ok(classicUnitRadius(54, true, 1) < classicUnitRadius(54, false, 1) * 0.75);
+  assert.ok(classicBarWidth(54, true, 1) < classicBarWidth(54, false, 1) * 0.75);
+
+  // 2. Collapse with backend representative + group_count, including dying old rep promotion
+  const makePose = (uid, overrides = {}) => ({
+    unit: {
+      uid,
+      name: '春上 的 蜂鸟',
+      serial: '',
+      team: 'Y',
+      coord: 'B3',
+      hp: 10,
+      max_hp: 10,
+      mp: 0,
+      max_mp: 0,
+      shield: 0,
+      flying: true,
+      dying: false,
+      is_summon: true,
+      coord_history: [],
+      ...overrides,
+    },
+    x: 1,
+    y: 2,
+    scale: 1,
+    alpha: 1,
+    hp: overrides.hp ?? 10,
+    lagHp: overrides.hp ?? 10,
+    shield: 0,
+    hit: 0,
+    height: 0,
+  });
+
+  const protocolCollapsed = collapseAutoChessSummonPoses([
+    makePose('hero1', { name: '焰绯', serial: 'Y1', is_summon: false, coord: 'A1', hp: 100, max_hp: 100 }),
+    makePose('s1', { representative: 's1', group_count: 3, hp: 0 }), // dying old rep
+    makePose('s2', { representative: 's2', group_count: 2, hp: 10 }), // promoted rep
+    makePose('s3', { representative: 's2', group_count: 2, hp: 10 }), // living member
+  ]);
+  assert.equal(protocolCollapsed.length, 2);
+  const stackItem = protocolCollapsed.find(item => item.pose.unit.is_summon);
+  assert.equal(stackItem.pose.unit.uid, 's2');
+  assert.equal(stackItem.stackCount, 2);
+  assert.deepEqual(stackItem.memberUids.sort(), ['s1', 's2', 's3']);
+
+  // 3. Legacy fallback without representative/group_count groups by team+coord+name+serial
+  const legacyCollapsed = collapseAutoChessSummonPoses([
+    makePose('l1', { coord: 'C4' }),
+    makePose('l2', { coord: 'C4' }),
+    makePose('l3', { coord: 'C4' }),
+    makePose('solo', { coord: 'D4', name: '虚假之月' }),
+  ]);
+  assert.equal(legacyCollapsed.length, 2);
+  assert.equal(legacyCollapsed[0].stackCount, 3);
+  assert.equal(legacyCollapsed[1].stackCount, 1);
+
+  // 4. Total group defeat retains a single fading pose with stackCount 0
+  const dyingCollapsed = collapseAutoChessSummonPoses([
+    makePose('d1', { representative: 'd1', group_count: 0, hp: 0 }),
+    makePose('d2', { representative: 'd1', group_count: 0, hp: 0 }),
+  ]);
+  assert.equal(dyingCollapsed.length, 1);
+  assert.equal(dyingCollapsed[0].stackCount, 0);
+
+  // 5. MatchScene combat rendering emits ×3 badge (not ×1) and keeps canvas state balanced
+  const drawnTexts = [];
+  const origCreateCanvas = global.wx.createCanvas;
+  global.wx.createCanvas = () => {
+    const c = origCreateCanvas();
+    const rawCtx = c.getContext('2d');
+    const origFillText = rawCtx.fillText;
+    rawCtx.fillText = s => {
+      drawnTexts.push(String(s));
+      origFillText(s);
+    };
+    return c;
+  };
+  const stage = new Stage();
+  const scene = new MatchScene({
+    stage,
+    getAccount: () => null,
+    setAccount() {},
+    getCatalog: () => null,
+    backToLobby() {},
+  });
+  scene.scheduleCombatStep = () => {};
+  const m = {
+    id: 'm-summon',
+    motion_protocol: 1,
+    mode: 'pve12',
+    ruleset: 'standard',
+    arena_name: '测试场',
+    arena_preset: 'autochess_standard',
+    round_num: 3,
+    phase: 'combat',
+    watching_cid: 'p1',
+    opponent_name: '试炼',
+    lineup: null,
+    prep_deadline: 0,
+    winner_id: null,
+    combat_frames: [],
+    map: { width: 10, height: 7, terrain: {}, deploy_cols: { Y: [0, 1, 2], X: [7, 8, 9] } },
+    live_snapshot: {
+      round: 2,
+      overtime_start_round: 15,
+      width: 10,
+      height: 7,
+      terrain: {},
+      deploy_cols: { Y: [0, 1, 2], X: [7, 8, 9] },
+      units: [
+        { uid: 'h1', name: '焰绯', serial: 'Y1', team: 'Y', coord: 'B2', hp: 80, max_hp: 100, mp: 10, max_mp: 20, star: 2, shield: 0, flying: false, dying: false, is_summon: false, coord_history: [] },
+        { uid: 's1', name: '春上 的 蜂鸟', serial: '', team: 'Y', coord: 'C3', hp: 10, max_hp: 10, mp: 0, max_mp: 0, star: 1, shield: 0, flying: true, dying: false, is_summon: true, representative: 's1', group_count: 3, size: 1, coord_history: [] },
+        { uid: 's2', name: '春上 的 蜂鸟', serial: '', team: 'Y', coord: 'C3', hp: 10, max_hp: 10, mp: 0, max_mp: 0, star: 1, shield: 0, flying: true, dying: false, is_summon: true, representative: 's1', group_count: 3, size: 1, coord_history: [] },
+        { uid: 's3', name: '春上 的 蜂鸟', serial: '', team: 'Y', coord: 'C3', hp: 10, max_hp: 10, mp: 0, max_mp: 0, star: 1, shield: 0, flying: true, dying: false, is_summon: true, representative: 's1', group_count: 3, size: 1, coord_history: [] },
+        { uid: 'solo1', name: '影之克隆', serial: '', team: 'X', coord: 'H4', hp: 15, max_hp: 15, mp: 5, max_mp: 10, star: 1, shield: 0, flying: false, dying: false, is_summon: true, representative: 'solo1', group_count: 1, size: 1, coord_history: [] },
+      ],
+    },
+    player: {
+      id: 'p1', name: '棋手', hp: 100, max_hp: 100, gold: 10, level: 3, xp: 0, xp_to_next: 4, max_pop: 3,
+      max_interest: 5, free_rerolls: 0, streak: 0, shop_locked: false, shop: [null, null, null, null, null],
+      board: [], bench: [], bench_capacity: 6, synergies: [], augments: [], pending_augments: [], placement: null,
+    },
+    commanders: [],
+    last_round_report: null,
+    logs: [],
+  };
+  scene.onEnter(m);
+  stage.beginFrame();
+  scene.render();
+  stage.endFrame();
+  assert.ok(drawnTexts.includes('×3'), 'stacked summon count badge ×3 should be drawn on AutoChess board');
+  assert.ok(!drawnTexts.includes('×1'), 'single unstacked summon should not draw ×1 badge on board');
+  for (const depth of saves) assert.equal(depth(), 0);
+  scene.onLeave();
+});

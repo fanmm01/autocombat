@@ -11,6 +11,40 @@ from contextlib import contextmanager
 from accounts.account_policy import normalize_record
 
 
+_TOURNAMENT_PHASE_ORDER = {'regular': 0, 'playoffs': 1, 'done': 2}
+
+
+def _safe_float(val, default=0.0):
+    if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val):
+        return float(val)
+    return float(default)
+
+
+def _tournament_core_progress(doc):
+    """Monotonically non-decreasing tournament progress tuple.
+
+    Covers phase progression (regular < playoffs < done), completed regular
+    games, committed playoff games, prize claim state, and sandbox lock-in.
+    None of these fields can legitimately regress during tournament play.
+    """
+    if not isinstance(doc, dict):
+        return (-1, -1, -1, 0, 0)
+    phase = _TOURNAMENT_PHASE_ORDER.get(doc.get('phase'), 0)
+    completed = int(doc.get('completed') or 0)
+    series = doc.get('series') or ()
+    playoff_games = 0
+    if isinstance(series, list):
+        for s in series:
+            if isinstance(s, dict):
+                games = s.get('games')
+                if isinstance(games, list):
+                    playoff_games += len(games)
+    classic = doc.get('classic') if isinstance(doc.get('classic'), dict) else {}
+    claimed = 1 if classic.get('claimed') else 0
+    sandbox = 1 if classic.get('sandbox') else 0
+    return (phase, completed, playoff_games, claimed, sandbox)
+
+
 def _extract_legacy_timestamp(raw_body):
     """Best-effort timestamp extraction for legacy rows created before record_meta existed."""
     try:
@@ -31,6 +65,11 @@ class Store:
         self.node_id = str(node_id or secrets.token_hex(6))
         self._listeners = []
         with self.connect() as db:
+            try:
+                db.execute('PRAGMA journal_mode=WAL')
+                db.execute('PRAGMA synchronous=NORMAL')
+            except sqlite3.OperationalError:
+                pass
             db.execute('CREATE TABLE IF NOT EXISTS records (kind TEXT, id TEXT, body TEXT, PRIMARY KEY(kind,id))')
             db.execute(
                 'CREATE TABLE IF NOT EXISTS record_meta ('
@@ -254,9 +293,22 @@ class Store:
             rows = db.execute('SELECT body FROM records WHERE kind=? ORDER BY rowid DESC', (kind,)).fetchall()
         return [json.loads(row[0]) for row in rows]
 
-    def export_records(self, kinds=None, since=0.0, since_rev=None, include_head=False):
+    def export_records(
+        self,
+        kinds=None,
+        since=0.0,
+        since_rev=None,
+        include_head=False,
+        limit=None,
+        max_bytes=None,
+        include_page=False,
+    ):
         kind_list = list(kinds) if kinds is not None else None
         if kind_list is not None and not kind_list:
+            if include_page:
+                with self.lock, self.connect() as db:
+                    head_rev = self._next_rev(db) - 1
+                return [], head_rev, head_rev, False
             if include_head:
                 with self.lock, self.connect() as db:
                     return [], self._next_rev(db) - 1
@@ -280,21 +332,55 @@ class Store:
             f'WHERE {where} '
             f'ORDER BY {order_by}'
         )
+        row_limit = None
+        if limit is not None:
+            try:
+                parsed_limit = int(limit)
+                if parsed_limit > 0:
+                    row_limit = parsed_limit
+            except (TypeError, ValueError):
+                row_limit = None
+        byte_limit = None
+        if max_bytes is not None:
+            try:
+                parsed_bytes = int(max_bytes)
+                if parsed_bytes > 0:
+                    byte_limit = parsed_bytes
+            except (TypeError, ValueError):
+                byte_limit = None
+        if row_limit is not None:
+            sql += ' LIMIT ?'
+            params.append(row_limit + 1)
         with self.lock, self.connect() as db:
             head_rev = self._next_rev(db) - 1
             rows = db.execute(sql, params).fetchall()
         out = []
-        for kind, rid, updated_at, deleted, origin, rev, raw_body in rows:
+        has_more = False
+        used_bytes = 0
+        last_emitted_rev = int(since_rev) if since_rev is not None else 0
+        for idx, (kind, rid, updated_at, deleted, origin, rev, raw_body) in enumerate(rows):
+            if row_limit is not None and len(out) >= row_limit:
+                has_more = True
+                break
             is_deleted = bool(deleted)
             if is_deleted:
                 body = None
+                est_bytes = len(kind) + len(rid) + 128
             else:
                 if raw_body is None:
                     continue
+                est_bytes = len(raw_body.encode('utf-8')) + len(kind) + len(rid) + 128
+                if byte_limit is not None and out and used_bytes + est_bytes > byte_limit:
+                    has_more = True
+                    break
                 try:
                     body = json.loads(raw_body)
                 except (TypeError, ValueError):
                     continue
+            if byte_limit is not None and out and used_bytes + est_bytes > byte_limit:
+                has_more = True
+                break
+            rec_rev = int(rev or 0)
             out.append({
                 'kind': kind,
                 'id': rid,
@@ -302,21 +388,27 @@ class Store:
                 'updated_at': float(updated_at or 0.0),
                 'deleted': is_deleted,
                 'origin': str(origin or ''),
-                'rev': int(rev or 0),
+                'rev': rec_rev,
             })
+            used_bytes += est_bytes
+            last_emitted_rev = max(last_emitted_rev, rec_rev)
+        page_end_rev = last_emitted_rev if has_more else head_rev
+        if include_page:
+            return out, head_rev, page_end_rev, has_more
         if include_head:
             return out, head_rev
         return out
 
     def merge_records(self, incoming, allowed_kinds=None):
-        """Merge remote records using Last-Write-Wins without firing local sync listeners."""
+        """Merge remote records with domain safety invariants and LWW tie-breaking."""
         allowed = set(allowed_kinds) if allowed_kinds is not None else None
         upserted = 0
         deleted_count = 0
         skipped = 0
         changed = []
         with self.lock, self.connect() as db:
-            next_rev = self._next_rev(db)
+            start_rev = self._next_rev(db)
+            next_rev = start_rev
             for item in incoming or ():
                 if not isinstance(item, dict):
                     skipped += 1
@@ -340,36 +432,79 @@ class Store:
                 inc_ts = float(inc_ts)
                 inc_deleted = bool(item.get('deleted', False))
                 inc_origin = str(item.get('origin') or '')[:64]
+                body = item.get('body') if not inc_deleted else None
+                if not inc_deleted and not isinstance(body, dict):
+                    skipped += 1
+                    continue
 
                 row = db.execute(
-                    'SELECT updated_at, deleted, origin FROM record_meta WHERE kind=? AND id=?',
+                    'SELECT m.updated_at, m.deleted, m.origin, r.body '
+                    'FROM record_meta m '
+                    'LEFT JOIN records r ON m.kind = r.kind AND m.id = r.id '
+                    'WHERE m.kind=? AND m.id=?',
                     (kind, rid),
                 ).fetchone()
+                effective_ts = inc_ts
+                force_accept = False
                 if row is not None:
                     local_ts = float(row[0] or 0.0)
                     local_deleted = int(bool(row[1]))
                     local_origin = str(row[2] or '')
-                    if inc_ts < local_ts:
-                        skipped += 1
-                        continue
-                    if inc_ts == local_ts and (inc_origin, int(inc_deleted)) <= (local_origin, local_deleted):
-                        skipped += 1
-                        continue
+                    local_raw = row[3]
+                    local_doc = None
+                    if not local_deleted and isinstance(local_raw, str):
+                        try:
+                            parsed_local = json.loads(local_raw)
+                            if isinstance(parsed_local, dict):
+                                local_doc = parsed_local
+                        except (TypeError, ValueError):
+                            local_doc = None
+
+                    if kind == 'tournament' and not local_deleted and local_doc is not None:
+                        # Tournaments have no user delete path; never let a tombstone wipe one.
+                        if inc_deleted:
+                            skipped += 1
+                            continue
+                        local_core = _tournament_core_progress(local_doc)
+                        inc_core = _tournament_core_progress(body)
+                        if inc_core < local_core:
+                            skipped += 1
+                            continue
+                        if inc_core > local_core:
+                            force_accept = True
+                            effective_ts = max(inc_ts, local_ts)
+
+                    elif kind == 'autochess_wx_bind' and not local_deleted and local_doc is not None and not inc_deleted:
+                        local_acc = str(local_doc.get('account_id') or '')
+                        inc_acc = str(body.get('account_id') or '')
+                        if local_acc and inc_acc and local_acc != inc_acc:
+                            local_explicit = bool(local_doc.get('explicit_bind'))
+                            inc_explicit = bool(body.get('explicit_bind'))
+                            if not inc_explicit:
+                                local_created = _safe_float(local_doc.get('created_at'), local_ts)
+                                inc_created = _safe_float(body.get('created_at'), inc_ts)
+                                if local_explicit or local_created <= inc_created:
+                                    skipped += 1
+                                    continue
+
+                    if not force_accept:
+                        if inc_ts < local_ts:
+                            skipped += 1
+                            continue
+                        if inc_ts == local_ts and (inc_origin, int(inc_deleted)) <= (local_origin, local_deleted):
+                            skipped += 1
+                            continue
 
                 if inc_deleted:
                     db.execute('DELETE FROM records WHERE kind=? AND id=?', (kind, rid))
                     db.execute(
                         'INSERT OR REPLACE INTO record_meta VALUES (?,?,?,1,?,?)',
-                        (kind, rid, inc_ts, inc_origin, next_rev),
+                        (kind, rid, effective_ts, inc_origin, next_rev),
                     )
                     next_rev += 1
                     deleted_count += 1
                     changed.append((kind, rid))
                 else:
-                    body = item.get('body')
-                    if not isinstance(body, dict):
-                        skipped += 1
-                        continue
                     doc = dict(body)
                     doc['id'] = rid
                     doc = normalize_record(kind, doc)
@@ -379,7 +514,7 @@ class Store:
                     )
                     db.execute(
                         'INSERT OR REPLACE INTO record_meta VALUES (?,?,?,0,?,?)',
-                        (kind, rid, inc_ts, inc_origin, next_rev),
+                        (kind, rid, effective_ts, inc_origin, next_rev),
                     )
                     next_rev += 1
                     upserted += 1
@@ -389,6 +524,8 @@ class Store:
             'deleted': deleted_count,
             'skipped': skipped,
             'changed': changed,
+            'before_rev': start_rev - 1,
+            'max_rev': next_rev - 1,
         }
 
     def summary(self, kinds=None):

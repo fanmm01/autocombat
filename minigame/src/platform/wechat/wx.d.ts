@@ -196,6 +196,23 @@ interface WxApi {
     success?: (res: { confirm: boolean; cancel: boolean; content?: string }) => void;
     fail?: (err: { errMsg?: string }) => void;
   }): void;
+  showKeyboard?(options: {
+    defaultValue?: string;
+    maxLength?: number;
+    multiple?: boolean;
+    confirmHold?: boolean;
+    confirmType?: 'done' | 'next' | 'search' | 'go' | 'send';
+    success?: () => void;
+    fail?: (err: { errMsg?: string }) => void;
+  }): void;
+  hideKeyboard?(options?: { success?: () => void; fail?: (err: { errMsg?: string }) => void }): void;
+  updateKeyboard?(options: { value: string; success?: () => void; fail?: (err: { errMsg?: string }) => void }): void;
+  onKeyboardInput?(cb: (res: { value: string }) => void): void;
+  offKeyboardInput?(cb: (res: { value: string }) => void): void;
+  onKeyboardConfirm?(cb: (res: { value: string }) => void): void;
+  offKeyboardConfirm?(cb: (res: { value: string }) => void): void;
+  onKeyboardComplete?(cb: (res: { value: string }) => void): void;
+  offKeyboardComplete?(cb: (res: { value: string }) => void): void;
   showShareMenu?(options: { withShareTicket?: boolean; menus?: string[] }): void;
   onShareAppMessage?(cb: () => { title: string; query?: string; imageUrl?: string }): void;
   shareAppMessage?(options: { title: string; query?: string; imageUrl?: string }): void;

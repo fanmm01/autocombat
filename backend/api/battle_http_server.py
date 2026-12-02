@@ -1907,4 +1907,31 @@ if __name__ == '__main__':
     char_names = [c.get('name', c.get('serial', '?')) for c in characters_data_pvp.ALL_CHARACTERS] if hasattr(characters_data_pvp, 'ALL_CHARACTERS') else []
     print(f'[chardata] 已加载 {char_count} 个角色: {", ".join(char_names)}')
     print(f'[chardata] 已加载 {summon_tmpl_count} 个召唤物模板')
-    app.run(host='0.0.0.0', port=8889, debug=False, threaded=True)
+    import atexit, signal
+    _sync_flushed = False
+    def _flush_db_sync_on_shutdown():
+        global _sync_flushed
+        if _sync_flushed:
+            return
+        _sync_flushed = True
+        db_sync = (app.extensions.get('combat_ui') or {}).get('db_sync')
+        if db_sync is not None:
+            try:
+                db_sync.flush_and_stop(timeout=5.0)
+            except Exception as exc:
+                print(f'[db_sync] shutdown flush error: {exc}', file=sys.stderr)
+    atexit.register(_flush_db_sync_on_shutdown)
+    def _handle_shutdown_signal(signum, _frame):
+        _flush_db_sync_on_shutdown()
+        raise SystemExit(0)
+    for _sig_name in ('SIGTERM', 'SIGINT'):
+        _sig = getattr(signal, _sig_name, None)
+        if _sig is not None:
+            try:
+                signal.signal(_sig, _handle_shutdown_signal)
+            except (OSError, ValueError):
+                pass
+    try:
+        app.run(host='0.0.0.0', port=8889, debug=False, threaded=True)
+    finally:
+        _flush_db_sync_on_shutdown()

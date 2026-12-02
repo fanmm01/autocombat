@@ -38,6 +38,11 @@ from characters import character_rules_y6 as _rules_y6
 
 from combat.grid_nav import grid_dist, terrain_type, is_footprint_valid, compute_navigation, reconstruct_path, find_attack_position, find_free_coord_near, compute_displacement
 from combat.arena_presets import build_arena_map, row_band
+from combat.melee_rules import (
+    MELEE_OVERTIME_START_ROUND, MELEE_MAX_ROUNDS,
+    melee_team_meta, compute_melee_spawns,
+    build_melee_placements, melee_mutual_sort_key,
+)
 
 # ═══════════════════════════════════════════════════════════════
 #  Debug logging to file (shared with battle_http_server.py)
@@ -1095,14 +1100,37 @@ class CombatEngine:
     def _setup_battle_board(self, team_a, team_b, map_size=None, arena_preset=None,
                             autochess_mode=None, overtime_start_round=None,
                             initial_coords=None, unit_stances=None, track_stats=False,
-                            group_prefix='battle'):
+                            group_prefix='battle', teams=None, team_meta=None):
         """Initialize shared battle state, arena map, and team placement."""
+        melee_pairs = None
+        if teams is not None:
+            raw_pairs = list(teams.items()) if isinstance(teams, dict) else list(teams)
+            if len(raw_pairs) > 2:
+                melee_pairs = [(str(tc), list(ms)) for tc, ms in raw_pairs]
+            elif len(raw_pairs) == 2 and (team_a is None or team_b is None):
+                team_a = list(raw_pairs[0][1])
+                team_b = list(raw_pairs[1][1])
+        is_melee = bool(melee_pairs)
+        self._is_melee_battle = is_melee
+        self._eliminated_teams = []
+        if is_melee:
+            self._team_order = [tc for tc, _ in melee_pairs]
+            provided_meta = dict(team_meta or {})
+            self._team_meta = {
+                tc: {**melee_team_meta(tc, i), **(provided_meta.get(tc) or {})}
+                for i, (tc, _) in enumerate(melee_pairs)
+            }
+        else:
+            self._team_order = ['Y', 'X']
+            self._team_meta = {}
         if autochess_mode is not None:
             self.autochess_mode = bool(autochess_mode)
         if arena_preset is not None:
             self.arena_preset = arena_preset
         if overtime_start_round is not None:
             self.overtime_start_round = int(overtime_start_round)
+        elif is_melee and not getattr(self, 'overtime_start_round', 0):
+            self.overtime_start_round = MELEE_OVERTIME_START_ROUND.get(len(melee_pairs), 15)
         elif self.autochess_mode and not getattr(self, 'overtime_start_round', 0):
             self.overtime_start_round = 12 if (len(team_a) == 1 and len(team_b) == 1) else 15
         if unit_stances is not None:
@@ -1146,13 +1174,17 @@ class CombatEngine:
         self._summoned_templates = {}
         self._graveyard = {}
         self.set_json('sunset_casts', {})
-        for uid in team_a + team_b:
+        all_initial_uids = (
+            [uid for _, members in melee_pairs for uid in members]
+            if is_melee else (team_a + team_b)
+        )
+        for uid in all_initial_uids:
             fighter = self.get_char(uid)
             fighter.attrs.pop('leaf_marks', None)
             _role_event = _emit_character_event(self, 'CombatEngine.setup_battle_board.1', locals(), globals())
             if _role_event.stopped:
                 return _role_event.result
-        self._reset_blood_battle_state(team_a + team_b)
+        self._reset_blood_battle_state(all_initial_uids)
         if arena_preset or self.autochess_mode:
             map_data = build_arena_map(arena_preset or getattr(self, 'arena_preset', None) or 'autochess_standard')
             w, h = map_data['width'], map_data['height']
@@ -1163,6 +1195,37 @@ class CombatEngine:
         init_list = []
         map_data = self._get_map()
         coords_map = dict(initial_coords or {})
+
+        if is_melee:
+            melee_spawns = compute_melee_spawns(
+                w, h, [(tc, len(ms)) for tc, ms in melee_pairs], map_data=map_data,
+            )
+            for team_code, members in melee_pairs:
+                team_coords = melee_spawns.get(team_code, [])
+                for i, uid in enumerate(members):
+                    char = self.get_char(uid)
+                    override_c = coords_map.get(uid)
+                    if override_c and parse_coord(override_c) and override_c not in map_data['occupants'] and terrain_type(map_data, override_c) != 'wall':
+                        coord = override_c
+                    else:
+                        coord = team_coords[i]
+                    dex_val = char.get_attr("敏捷", 50)
+                    init_roll, _ = roll_d100("", rng=self._rng)
+                    init_rank = success_rank(init_roll, dex_val)
+                    init_list.append({
+                        "userId": uid, "baseUserId": uid, "name": char.name, "actionIdx": 0,
+                        "team": team_code, "dex": dex_val, "initRoll": init_roll, "initRank": init_rank, "coord": coord,
+                    })
+                    map_data["occupants"][coord] = uid
+            self._set_map(map_data)
+            init_list.sort(key=lambda e: (-e["initRank"], -e["dex"], e["initRoll"]))
+            self._set_initiative(init_list)
+            self._team_roster = [(uid, tc) for tc, ms in melee_pairs for uid in ms]
+            all_chars = all_initial_uids
+            for uid in all_chars:
+                char = self.get_char(uid)
+                self._init_combat_hp(uid, char.get_attr("体力", 10))
+            return all_chars, map_data, init_list
 
         def _default_coord(team_code, idx, count, uid):
             c = coords_map.get(uid)
@@ -1315,6 +1378,11 @@ class CombatEngine:
         self._autochess_unit_mods = {}
         self._autochess_pending_target = None
         self._last_ai_reason = ''
+        # Multi-team melee state (all opt-in; False preserves 2-team battles 100%)
+        self._is_melee_battle = False
+        self._team_order = ['Y', 'X']
+        self._team_meta = {}
+        self._eliminated_teams = []
 
     def _drain_battle_events(self):
         events = self._pending_battle_events
@@ -4549,6 +4617,147 @@ class CombatEngine:
                 state['phase'] = 'ended'
                 self._set_state(state)
 
+    def _all_team_ids(self):
+        """Return ordered team IDs; 2-team battles always return ('Y', 'X')."""
+        if not getattr(self, '_is_melee_battle', False):
+            return ('Y', 'X')
+        order = list(getattr(self, '_team_order', None) or [])
+        if order:
+            return tuple(order)
+        seen = []
+        for entry in self._get_initiative():
+            team = entry.get('team', 'Y')
+            if team not in seen:
+                seen.append(team)
+        return tuple(seen) or ('Y', 'X')
+
+    def _melee_team_hp_ratios(self):
+        """Compute per-team average non-summon HP/max_HP ratio across original roster."""
+        team_ids = self._all_team_ids()
+        sums = {t: 0.0 for t in team_ids}
+        cnts = {t: 0 for t in team_ids}
+        roster = getattr(self, '_team_roster', None)
+        if roster:
+            for uid, team in roster:
+                chp = max(0, self._get_combat_hp(uid) or 0)
+                char = self.get_char(uid)
+                mhp = char.get_attr('体力上限', chp) if char else chp
+                if mhp > 0:
+                    sums[team] = sums.get(team, 0.0) + (chp / mhp)
+                    cnts[team] = cnts.get(team, 0) + 1
+        else:
+            seen = set()
+            for e in self._get_initiative():
+                if e.get('isSummon'):
+                    continue
+                base = self._resolve_uid(e['userId'])
+                if base in seen:
+                    continue
+                seen.add(base)
+                team = e.get('team', 'Y')
+                chp = max(0, self._get_combat_hp(base) or 0)
+                char = self.get_char(base)
+                mhp = char.get_attr('体力上限', chp) if char else chp
+                if mhp > 0:
+                    sums[team] = sums.get(team, 0.0) + (chp / mhp)
+                    cnts[team] = cnts.get(team, 0) + 1
+        return {t: (sums.get(t, 0.0) / cnts[t] if cnts.get(t, 0) > 0 else 0.0) for t in team_ids}
+
+    def _cleanup_eliminated_team_summons(self, team):
+        """Remove lingering summons owned by an eliminated melee team."""
+        roster = getattr(self, '_team_roster', None) or []
+        owners = [uid for uid, t in roster if t == team]
+        for owner_uid in owners:
+            try:
+                self._remove_summons_of_owner(owner_uid, record_collateral=True)
+            except Exception:
+                pass
+
+    def _check_melee_battle_end(self):
+        """Multi-team melee (N >= 3) elimination tracking and victory/mutual-death settlement."""
+        il = self._get_initiative()
+        if self.get_json('sunset_casts', {}) and il:
+            return None
+
+        team_ids = list(self._all_team_ids())
+        alive_by_team = {t: set() for t in team_ids}
+        true_alive_by_team = {t: False for t in team_ids}
+        for e in il:
+            if e.get('isSummon'):
+                continue
+            uid = e['userId']
+            team = e.get('team', 'Y')
+            if team not in alive_by_team:
+                alive_by_team[team] = set()
+                true_alive_by_team[team] = False
+                team_ids.append(team)
+            hp = self._get_combat_hp(uid)
+            base = self._resolve_uid(uid)
+            if hp is not None and hp > 0:
+                alive_by_team[team].add(base)
+                true_alive_by_team[team] = True
+            elif hp == 0 and self._is_dying(uid):
+                alive_by_team[team].add(base)
+
+        for team in team_ids:
+            if not true_alive_by_team[team] and alive_by_team[team]:
+                if not self._team_has_healing_item(team):
+                    alive_by_team[team].clear()
+
+        if not hasattr(self, '_eliminated_teams') or self._eliminated_teams is None:
+            self._eliminated_teams = []
+        already_eliminated = {rec['team'] for rec in self._eliminated_teams}
+        newly_eliminated = [t for t in team_ids if t not in already_eliminated and not alive_by_team[t]]
+
+        cur_round = (self._get_state() or {}).get('round', 1)
+        if newly_eliminated:
+            overflow_map = getattr(self, '_last_death_overflow', {}) or {}
+            max_hp_map = getattr(self, '_last_death_max_hp', {}) or {}
+            if len(newly_eliminated) > 1:
+                tiebreak = {t: self._rng.random() for t in newly_eliminated}
+                # Larger overflow = eliminated earlier (worse placement)
+                newly_eliminated.sort(
+                    key=lambda t: melee_mutual_sort_key(t, overflow_map, max_hp_map, tiebreak),
+                    reverse=True,
+                )
+            for team in newly_eliminated:
+                self._eliminated_teams.append({
+                    'team': team,
+                    'round': cur_round,
+                    'overflow': overflow_map.get(team, float('inf')),
+                    'max_hp': max_hp_map.get(team, 1),
+                })
+                self._cleanup_eliminated_team_summons(team)
+                tlabel = (getattr(self, '_team_meta', {}) or {}).get(team, {}).get('name', f'{team}队')
+                if not getattr(self, 'fast_mode', False):
+                    self._pending_battle_events.append(f'【队伍淘汰】{tlabel} 全员阵亡！')
+
+        surviving = [t for t in team_ids if alive_by_team[t]]
+        if len(surviving) > 1:
+            return None
+
+        ratios = self._melee_team_hp_ratios()
+        if len(surviving) == 1:
+            winner = surviving[0]
+            placements = build_melee_placements(team_ids, [winner], self._eliminated_teams, ratios)
+            return {
+                'winner': winner,
+                'ended': True,
+                'placements': placements,
+                'team_ratios': {t: round(r, 4) for t, r in ratios.items()},
+            }
+
+        # Mutual annihilation among the last surviving group (already sorted worst->best in newly_eliminated)
+        winner = self._eliminated_teams[-1]['team'] if self._eliminated_teams else team_ids[0]
+        placements = build_melee_placements(team_ids, [], self._eliminated_teams, ratios)
+        return {
+            'winner': winner,
+            'ended': True,
+            'mutual_death': True,
+            'placements': placements,
+            'team_ratios': {t: round(r, 4) for t, r in ratios.items()},
+        }
+
     def _check_battle_end(self):
         """Check if the battle should end after a turn completes.
 
@@ -4564,6 +4773,8 @@ class CombatEngine:
 
         Returns dict {winner, ended, mutual_death?} if battle ended, None otherwise.
         """
+        if getattr(self, '_is_melee_battle', False):
+            return self._check_melee_battle_end()
         il = self._get_initiative()
 
         if self.get_json('sunset_casts', {}) and il:
@@ -7320,7 +7531,7 @@ class CombatEngine:
             init_list = self._get_initiative()
 
         # Natural restoration precedes paid top-ups; the moon explicitly opts out.
-        has_moon = any(self._find_summons_by_field(team, 'replenish_allies') for team in ('Y', 'X'))
+        has_moon = any(self._find_summons_by_field(team, 'replenish_allies') for team in self._all_team_ids())
         if has_moon:
             self._round_mp_regeneration(init_list)
         effects = self._get_effects()
@@ -7719,14 +7930,16 @@ class FullBattleEngine(CombatEngine):
     def _react_bw(self, val):
         self._ai_react_block_w = val
 
-    def setup_battle(self, team_a, team_b, map_size=None, season_status=None, *,
+    def setup_battle(self, team_a=None, team_b=None, map_size=None, season_status=None, *,
                      arena_preset=None, autochess_mode=None, overtime_start_round=None,
-                     initial_coords=None, unit_stances=None, track_stats=False):
+                     initial_coords=None, unit_stances=None, track_stats=False,
+                     teams=None, team_meta=None):
         all_chars, _map_data, _init_list = self._setup_battle_board(
             team_a, team_b, map_size=map_size, arena_preset=arena_preset,
             autochess_mode=autochess_mode, overtime_start_round=overtime_start_round,
             initial_coords=initial_coords, unit_stances=unit_stances,
             track_stats=track_stats, group_prefix='battle',
+            teams=teams, team_meta=team_meta,
         )
         # 主动作数基于有效MOV公式计算（被动尚未施放，先按基础值初始化）
         self._set_actions({uid: {"主动": self._calc_main_actions(uid), "附加": 3} for uid in all_chars})
@@ -9524,14 +9737,16 @@ class FastBattleEngine(FullBattleEngine):
         # Note: max_rounds=20, _ai_react_*_w dicts, _summoned_once, _summon_counters
         # are all initialized by FullBattleEngine.__init__(fast_mode=True)
 
-    def setup_battle(self, team_a, team_b, map_size=None, season_status=None, *,
+    def setup_battle(self, team_a=None, team_b=None, map_size=None, season_status=None, *,
                      arena_preset=None, autochess_mode=None, overtime_start_round=None,
-                     initial_coords=None, unit_stances=None, track_stats=False):
+                     initial_coords=None, unit_stances=None, track_stats=False,
+                     teams=None, team_meta=None):
         all_chars, _map_data, _init_list = self._setup_battle_board(
             team_a, team_b, map_size=map_size, arena_preset=arena_preset,
             autochess_mode=autochess_mode, overtime_start_round=overtime_start_round,
             initial_coords=initial_coords, unit_stances=unit_stances,
             track_stats=track_stats, group_prefix='fast',
+            teams=teams, team_meta=team_meta,
         )
         self._set_actions({uid: {"主动": self._calc_main_actions(uid), "附加": 3} for uid in all_chars})
         for uid in all_chars:

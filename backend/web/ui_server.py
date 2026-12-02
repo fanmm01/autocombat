@@ -57,10 +57,21 @@ def register_ui(app, ns):
         header_tok = (request.headers.get('X-Combat-Session') or '').strip()
         return header_tok or request.cookies.get(cookie_name, '')
 
-    def session_id():
+    def _identity_session_id():
         token = _session_token()
         saved = store.get('identity', token) if token else None
         return saved['player'] if saved else ''
+
+    def session_id():
+        sid = _identity_session_id()
+        if sid:
+            return sid
+        ac = app.extensions.get('combat_ui', {}).get('autochess')
+        if ac is not None:
+            acc = ac._current_account()
+            if acc:
+                return 'acc:' + acc['id']
+        return ''
 
     @app.before_request
     def isolate_ui_battles():
@@ -168,6 +179,8 @@ def register_ui(app, ns):
         reactions.clean(room, eng)
         if room.get('classic'):
             app.extensions['combat_ui']['classic'].room_event(room, eng)
+        if room.get('classic_melee'):
+            app.extensions['combat_ui']['classic_melee'].room_event(room, eng)
         if 'tournaments' in app.extensions['combat_ui']:
             app.extensions['combat_ui']['tournaments'].room_event(room, eng)
         extra = eng._drain_battle_events()
@@ -260,7 +273,7 @@ def register_ui(app, ns):
     def get_session():
         data = body()
         token = _session_token()
-        sid = session_id()
+        sid = _identity_session_id()
         if not sid:
             token = secrets.token_urlsafe(32)
             sid = 'player_' + secrets.token_hex(8)
@@ -327,6 +340,9 @@ def register_ui(app, ns):
                 raise NotFound('房间不存在或服务已重启')
             if room.get('classic'):
                 app.extensions['combat_ui']['classic'].rejoin(room)
+                return jsonify(public(room, True))
+            if room.get('classic_melee'):
+                app.extensions['combat_ui']['classic_melee'].rejoin_battle(room)
                 return jsonify(public(room, True))
             if room['local'] and sid != room['host']:
                 raise Forbidden('本地演习不接受其他玩家，请创建局域网房间')
@@ -405,6 +421,8 @@ def register_ui(app, ns):
                     tournament=tournaments.room_context(room),
                     story=room.get('story'),
                 )
+                if room.get('classic_melee'):
+                    meta['classic_melee'] = room['classic_melee']
                 if history and after < history[0]['id'] - 1:
                     return jsonify(events=[], reset=True, **meta)
                 events = [e for e in history if e['id'] > after]
@@ -423,6 +441,8 @@ def register_ui(app, ns):
             room = room_for(code)
             if room.get('classic'):
                 return app.extensions['combat_ui']['classic'].control(room, data)
+            if room.get('classic_melee'):
+                return app.extensions['combat_ui']['classic_melee'].control_battle(room, data)
             eng = engine_for(room)
             op = data.get('op')
             if op == 'ready':
@@ -527,6 +547,9 @@ def register_ui(app, ns):
     from web.ui_classic import ClassicUI
     classic = ClassicUI(bp, locals(), store, auth)
     app.extensions['combat_ui']['classic'] = classic
+    from web.ui_classic_melee import ClassicMeleeUI
+    classic_melee = ClassicMeleeUI(bp, locals(), store, auth)
+    app.extensions['combat_ui']['classic_melee'] = classic_melee
     from infrastructure.ui_db_sync import DatabaseSync
     db_sync = DatabaseSync(
         bp,
@@ -535,8 +558,13 @@ def register_ui(app, ns):
         on_records_changed=lambda changed: autochess.invalidate_matches(
             [rid for kind, rid in changed if kind == 'autochess_match']
         ),
+        auto_start=False,
     )
+    auth.set_sync_guard(db_sync.ensure_critical_synced)
     app.extensions['combat_ui']['db_sync'] = db_sync
+    if db_sync.enabled and db_sync.peer_url:
+        db_sync.wait_for_startup_sync()
+        db_sync.start()
     from web.ui_utilities import register_utilities
     register_utilities(bp, locals())
     _ui_context.update(locals())

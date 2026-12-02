@@ -197,8 +197,21 @@ class ClassicUI:
         self.attach(room, doc)
 
     @staticmethod
+    def _match_attempt_key(series):
+        return f"{series['id']}:{len(series['games'])}"
+
+    @staticmethod
+    def _bump_match_attempt(t, series_id, game_count):
+        key = f'{series_id}:{game_count}'
+        attempts = t['classic'].setdefault('match_attempts', {})
+        attempts[key] = int(attempts.get(key, 0) or 0) + 1
+
+    @staticmethod
     def tournament_match_id(t, series):
-        return hashlib.sha256(f"{t['id']}:{series['id']}:{len(series['games'])}".encode()).hexdigest()[:24]
+        key = ClassicUI._match_attempt_key(series)
+        attempt = int((t.get('classic') or {}).get('match_attempts', {}).get(key, 0) or 0)
+        raw = f"{t['id']}:{key}" if attempt <= 0 else f"{t['id']}:{key}:{attempt}"
+        return hashlib.sha256(raw.encode()).hexdigest()[:24]
 
     def control(self, room, data):
         self.rejoin(room)
@@ -590,6 +603,9 @@ class ClassicUI:
                     t['classic']['retry_series'] = pending['series']
                     t['current'] = None
                     self.store.delete('classic_match', pending['match_id'])
+                    series_obj = next((s for s in t.get('series', []) if s['id'] == pending['series']), None)
+                    if series_obj is not None:
+                        self._bump_match_attempt(t, series_obj['id'], len(series_obj.get('games', [])))
                 meta['pending_result'] = None
                 t.update(status='paused', message='已转沙盒' if meta['sandbox'] else '本场赛果已丢弃，请重新进入比赛')
             elif op == 'claim':
@@ -659,6 +675,7 @@ class ClassicUI:
             if requested_room and room_code and requested_room != room_code:
                 raise Conflict('当前赛事房间已变更，请刷新后重试')
             room = self.c['rooms'].get(room_code) if room_code else None
+            series_obj = next((s for s in t.get('series', []) if s['id'] == current.get('series')), None)
             if room:
                 meta = room.get('classic') or {}
                 if meta.get('started') or meta.get('started_once') or meta.get('participated') or meta.get('result'):
@@ -668,15 +685,16 @@ class ClassicUI:
                 self.c['ns']['_pending_reactions'].pop(room['battle_id'], None)
                 if meta.get('id'):
                     self.store.delete('classic_match', meta['id'])
-            elif room_code and current.get('series'):
-                series_obj = next((s for s in t.get('series', []) if s['id'] == current['series']), None)
-                if series_obj:
-                    mid = self.tournament_match_id(t, series_obj)
-                    doc = self.store.get('classic_match', mid)
-                    if doc and (doc.get('started') or doc.get('started_once') or doc.get('participated') or doc.get('result')):
-                        raise Conflict('比赛已经开始，无法取消开战准备')
-                    if doc:
-                        self.store.delete('classic_match', mid)
+                    if series_obj is not None:
+                        self._bump_match_attempt(t, series_obj['id'], len(series_obj.get('games', [])))
+            elif room_code and series_obj:
+                mid = self.tournament_match_id(t, series_obj)
+                doc = self.store.get('classic_match', mid)
+                if doc and (doc.get('started') or doc.get('started_once') or doc.get('participated') or doc.get('result')):
+                    raise Conflict('比赛已经开始，无法取消开战准备')
+                if doc:
+                    self.store.delete('classic_match', mid)
+                    self._bump_match_attempt(t, series_obj['id'], len(series_obj.get('games', [])))
             t['current'] = None
             if t.get('status') == 'watching':
                 t['status'] = 'paused'

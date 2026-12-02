@@ -11,8 +11,8 @@ from contextlib import nullcontext
 from ai.legacy.ai_battle import AIController, DisplayLevel
 from ai.legacy.ai_tactics import decide_tactical_action, plan_formation
 from combat.arena_presets import ARENA_PRESETS, build_arena_map, is_in_deploy_zone
-from autochess.autochess_ai import generate_ranked_bots, run_commander_prep
-from autochess.autochess_catalog import AUGMENTS, CHAR_DATA_BY_SERIAL, POOL_COUNTS, POOL_COUNTS_8P, HALF_HS_FIVE_COST_SERIALS, HALF_HS_FIVE_COST_SWAP_SERIALS, HALF_HS_REPRICED_SERIALS, PVE_WAVES, UNIT_CATALOG, apply_autochess_modifiers, get_catalog_units, get_level_table, get_unit_cost, normalize_ruleset, apply_opening_shields, compute_active_synergies
+from autochess.autochess_ai import generate_practice_bots, generate_ranked_bots, run_commander_prep
+from autochess.autochess_catalog import AUGMENTS, CHAR_DATA_BY_SERIAL, LOBBY_PLAYER_COUNTS, POOL_COUNTS, POOL_COUNTS_8P, HALF_HS_FIVE_COST_SERIALS, HALF_HS_FIVE_COST_SWAP_SERIALS, HALF_HS_REPRICED_SERIALS, PVE_WAVES, UNIT_CATALOG, apply_autochess_modifiers, get_catalog_units, get_level_table, get_pool_counts, get_unit_cost, normalize_ruleset, apply_opening_shields, compute_active_synergies
 from autochess.autochess_ranked import RANK_TIER_BY_ID
 from combat.battle_engine import FullBattleEngine, action_committed, parse_coord
 from combat.grid_nav import terrain_type
@@ -97,11 +97,31 @@ class AutoChessMatch:
         ranked_tier='bronze',
         ruleset='standard',
         ai_config=None,
+        player_count=None,
     ):
         self.id = match_id or f'ac_{uuid.uuid4().hex[:10]}'
         self.mode = mode if mode in ('lobby4', 'pve12', 'pvp_room', 'ranked') else 'lobby4'
         self.ruleset = normalize_ruleset(ruleset) if self.mode in ('lobby4', 'ranked') else 'standard'
         self.ranked_tier = ranked_tier if ranked_tier in RANK_TIER_BY_ID else 'bronze'
+        if self.mode == 'lobby4':
+            if player_count is None:
+                self.player_count = 4
+            else:
+                if isinstance(player_count, bool):
+                    raise ValueError('演习模式人数仅支持 4、6、8 或 10 人')
+                try:
+                    pc = int(player_count)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError('演习模式人数仅支持 4、6、8 或 10 人') from exc
+                if pc not in LOBBY_PLAYER_COUNTS:
+                    raise ValueError('演习模式人数仅支持 4、6、8 或 10 人')
+                self.player_count = pc
+        elif self.mode == 'ranked':
+            self.player_count = 8
+        elif self.mode == 'pve12':
+            self.player_count = 1
+        else:
+            self.player_count = 4 if fill_bots else max(1, min(4, len(human_players or [])))
         # Ranked difficulty changes only after a separately certified curve.
         # Practice and explicit offline configs can exercise the new planner.
         if ai_config is None and self.mode == 'ranked':
@@ -118,7 +138,11 @@ class AutoChessMatch:
         self.phase = 'prep'  # 'prep' | 'combat' | 'round_result' | 'finished'
         self.winner_id = None
         self.uid_seq = 1
-        self.pool_counts = dict(POOL_COUNTS_8P if self.mode == 'ranked' else POOL_COUNTS)
+        self.pool_counts = (
+            dict(POOL_COUNTS_8P)
+            if self.mode == 'ranked'
+            else (get_pool_counts(self.player_count) if self.mode == 'lobby4' else dict(POOL_COUNTS))
+        )
         self.pool = {
             serial: self.pool_counts[get_unit_cost(serial, self.ruleset)]
             for serial in UNIT_CATALOG
@@ -135,14 +159,24 @@ class AutoChessMatch:
         self._live_bouts = []
 
         self._init_commanders(player_name, human_players=human_players)
+        self.player_count = len(self.commanders)
         for cid in self.commanders:
             self._roll_shop_for(cid, free=True)
         self._deal_starter_units()
-        tier_note = f'（段位={RANK_TIER_BY_ID[self.ranked_tier]["name"]}）' if self.mode == 'ranked' else ''
+        tier_note = (
+            f'（段位={RANK_TIER_BY_ID[self.ranked_tier]["name"]}）'
+            if self.mode == 'ranked'
+            else (f'（{self.player_count}人）' if self.mode == 'lobby4' else '')
+        )
         self.logs.append(f'星序自走棋开启：模式={self.mode}{tier_note}，战场={ARENA_PRESETS[self.arena_preset]["name"]}')
 
     def _init_commanders(self, player_name, human_players=None):
-        init_hp = 45 if self.mode == 'pve12' else (62 if self.mode == 'ranked' else 58)
+        lobby_hp_map = {4: 58, 6: 60, 8: 62, 10: 65}
+        init_hp = (
+            45
+            if self.mode == 'pve12'
+            else (62 if self.mode == 'ranked' else (lobby_hp_map.get(self.player_count, 58) if self.mode == 'lobby4' else 58))
+        )
         if self.mode == 'pvp_room' and human_players:
             for idx, hp_info in enumerate(human_players[:4], start=1):
                 cid = f'P{idx}'
@@ -193,13 +227,17 @@ class AutoChessMatch:
                     ai_style_label=bot['ai_style_label'],
                 )
         elif self.mode == 'lobby4':
-            bots = [
-                ('P2', '苍星·守序者 (运营AI)', 'econ'),
-                ('P3', '绯月·跃迁者 (速升AI)', 'fast_lv'),
-                ('P4', '炽羽·强袭者 (追三AI)', 'reroll'),
-            ]
-            for bid, bname, pers in bots:
-                self.commanders[bid] = self._new_commander(bid, bname, is_human=False, hp=init_hp, personality=pers)
+            bots = generate_practice_bots(count=max(1, self.player_count - 1), rng=self._rng)
+            for idx, bot in enumerate(bots, start=2):
+                bid = f'P{idx}'
+                self.commanders[bid] = self._new_commander(
+                    bid,
+                    bot['name'],
+                    is_human=False,
+                    hp=init_hp,
+                    personality=bot['personality'],
+                    ai_style_label=bot.get('ai_style_label', ''),
+                )
 
     def _new_commander(
         self,
@@ -1394,6 +1432,11 @@ class AutoChessMatch:
                 eff.get('value', 0) for eff in eng._get_effects()
                 if eff.get('type') == 'shield' and eng._resolve_uid(eff.get('targetUserId', '')) == base
             )
+            is_summon = bool(e.get('isSummon', False))
+            group = eng._get_summon_group(base) or {} if is_summon else {}
+            rep = group.get('representative_uid', base) if group else base
+            group_count = len(eng._get_alive_summon_group_members(base)) if group else 1
+            unit_size = eng._unit_size(base) if hasattr(eng, '_unit_size') else 1
             units.append({
                 'uid': base,
                 'name': e.get('displayName', e.get('name', base)),
@@ -1408,7 +1451,10 @@ class AutoChessMatch:
                 'shield': shield,
                 'flying': bool(eng._is_flying(base)),
                 'dying': bool(eng._is_dying(base)),
-                'is_summon': bool(e.get('isSummon', False)),
+                'is_summon': is_summon,
+                'representative': rep,
+                'group_count': group_count,
+                'size': unit_size,
                 'coord_history': list(e.get('coord_history', [])),
             })
         snapshot = {
@@ -2213,6 +2259,7 @@ class AutoChessMatch:
             'motion_protocol': 1,
             'shop_drag_protocol': 1,
             'mode': self.mode,
+            'player_count': int(getattr(self, 'player_count', len(self.commanders)) or len(self.commanders) or 4),
             'ruleset': self.ruleset,
             'ranked_tier': getattr(self, 'ranked_tier', None) if self.mode == 'ranked' else None,
             'ranked_settlement': getattr(self, 'ranked_settlement', None),
@@ -2278,6 +2325,7 @@ class AutoChessMatch:
             'rng_state': encode_rng(self._rng),
             'id': self.id,
             'mode': self.mode,
+            'player_count': int(getattr(self, 'player_count', len(self.commanders)) or len(self.commanders) or 4),
             'ruleset': self.ruleset,
             'ranked_tier': getattr(self, 'ranked_tier', 'bronze'),
             'ranked_settlement': copy.deepcopy(getattr(self, 'ranked_settlement', None)),
@@ -2313,11 +2361,20 @@ class AutoChessMatch:
                                             {'combat_policy': 'legacy', 'commander_policy': 'legacy'})
         obj.id = data['id']
         obj.mode = data.get('mode', 'lobby4')
+        raw_commanders = data.get('commanders', {})
+        inferred_pc = len(raw_commanders) if isinstance(raw_commanders, dict) and raw_commanders else (
+            8 if obj.mode == 'ranked' else (1 if obj.mode == 'pve12' else 4)
+        )
+        obj.player_count = int(data.get('player_count') or inferred_pc)
         obj.ruleset = normalize_ruleset(data.get('ruleset')) if obj.mode in ('lobby4', 'ranked') else 'standard'
         obj.ranked_tier = data.get('ranked_tier', 'bronze')
         obj.ranked_settlement = copy.deepcopy(data.get('ranked_settlement'))
         raw_pc = data.get('pool_counts')
-        default_pc = POOL_COUNTS_8P if obj.mode == 'ranked' else POOL_COUNTS
+        default_pc = (
+            POOL_COUNTS_8P
+            if obj.mode == 'ranked'
+            else (get_pool_counts(obj.player_count) if obj.mode == 'lobby4' else POOL_COUNTS)
+        )
         merged_pc = dict(default_pc)
         if isinstance(raw_pc, dict) and raw_pc:
             merged_pc.update({int(k): int(v) for k, v in raw_pc.items()})

@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     Conflict: Any = None
     Forbidden: Any = None
     active: Any = None
+    app: Any = None
     body: Any = None
     cake_unavailable_reason: Any = None
     cell_skill_options: Any = None
@@ -68,7 +69,7 @@ def action_payload(room, eng, data):
                    allow_failed_reaction=int(room['settings']['ALLOW_FAILED_REACTION']))
     for key in ('skill_name', 'skill_value', 'damage_dice', 'penetration', 'lethality',
                 'count', 'bp_suffix', 'restim_mode', 'allow_failed_reaction'):
-        if key in data and not room.get('classic'):
+        if key in data and not (room.get('classic') or room.get('classic_melee')):
             payload[key] = data[key]
     if 'cake_item' in data or 'cake_source' in data:
         item, source = data.get('cake_item'), data.get('cake_source')
@@ -92,7 +93,7 @@ def action_payload(room, eng, data):
             info = spell_info(eng, uid, spell)
             if not info['available']:
                 raise BadRequest(info['reason'])
-            params = data.get('params') if room.get('classic') else None
+            params = data.get('params') if (room.get('classic') or room.get('classic_melee')) else None
             if params is not None:
                 choices = info.get('inputs', {})
                 if not isinstance(params, dict) or set(params) - set(choices):
@@ -139,7 +140,7 @@ def execute(room, eng, data, bid):
         reason = cake_unavailable_reason(eng, slot_uid)
         if reason:
             raise BadRequest(reason)
-    before = dict(eng._get_my_actions(slot_uid)) if room.get('classic') else None
+    before = dict(eng._get_my_actions(slot_uid)) if (room.get('classic') or room.get('classic_melee')) else None
     eng._manual_attack_bp = payload.get('bp_suffix', '')
     try:
         result = invoke('submit_action', bid, payload)
@@ -265,7 +266,7 @@ def submit_ui_action(code):
         eng = engine_for(room)
         with room_random(room):
             if data.get('choice'):
-                if room.get('classic'):
+                if room.get('classic') or room.get('classic_melee'):
                     raise BadRequest('经典战斗的防御反应由设置的策略处理')
                 p = pending_for(room)
                 if not p:
@@ -283,6 +284,8 @@ def submit_ui_action(code):
                 if room.get('classic') and result.get('classic_committed') and data.get('command') != '.i end' and not room['classic']['participated']:
                     room['classic']['participated'] = True
                     room['_classic_first_action'] = True
+                if room.get('classic_melee') and result.get('classic_committed') and data.get('command') != '.i end':
+                    app.extensions['combat_ui']['classic_melee'].mark_participated(room, session_id())
             eng._check_and_mark_end(eng._get_state())
         emit(room, kind, result.get('output', ''))
         response = public(room)

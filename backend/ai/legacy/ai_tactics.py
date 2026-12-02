@@ -536,6 +536,18 @@ def score_tile(engine, uid, coord, role='bruiser', stance='balanced', weights=No
                 else:
                     score -= (fd - opt_high) * 3.5
 
+    # Multi-team melee crossfire penalty (strictly disabled for 2-team battles)
+    if enemies and getattr(engine, '_is_melee_battle', False):
+        threat_range = 6 if role in ('ranged', 'support', 'summoner') else 4
+        threatening_teams = {
+            e.get('team')
+            for e in enemies
+            if e.get('coord') and grid_dist(coord, e.get('coord', '')) <= threat_range
+        }
+        if len(threatening_teams) >= 2:
+            per_extra = 18.0 if role in ('ranged', 'support', 'summoner') else 10.0
+            score -= per_extra * (len(threatening_teams) - 1)
+
     allies = _team_allies(engine, uid)
     other_allies = [e for _, e, is_self in allies if not is_self and e.get('coord')]
     if other_allies:
@@ -711,6 +723,27 @@ def _enemy_target_score(engine, atk_uid, enemy_entry, expected_dmg, hit_prob, we
     elif e_role in ('ranged', 'support'):
         # Slightly prioritize squishy or dangerous casters/healers if similarly wounded
         score += 7.0
+    if getattr(engine, '_is_melee_battle', False) and not enemy_entry.get('isSummon'):
+        my_team = engine._battle_team_of(atk_uid)
+        e_team = enemy_entry.get('team')
+        hp_by_team = {}
+        cnt_by_team = {}
+        for ent in engine._battle_unit_entries():
+            if ent.get('isSummon'):
+                continue
+            t = ent.get('team')
+            if t == my_team:
+                continue
+            ehp = engine._get_combat_hp(ent['userId']) or 0
+            if ehp > 0:
+                hp_by_team[t] = hp_by_team.get(t, 0) + ehp
+                cnt_by_team[t] = cnt_by_team.get(t, 0) + 1
+        if hp_by_team:
+            leader_hp = max(hp_by_team.values())
+            if hp_by_team.get(e_team, 0) >= leader_hp and len(hp_by_team) >= 2:
+                score *= 1.12
+            if cnt_by_team.get(e_team, 0) == 1 and effective >= hp * 0.95:
+                score += 15.0 * hit_prob
     return score
 
 

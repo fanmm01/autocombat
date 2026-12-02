@@ -89,17 +89,21 @@ class Tournaments:
         self.c, self.management, self.store = context, management, store
         self.queue = context.get('simulation_queue') or SimulationQueue()
         self.lock, self.threads, self.workers = threading.RLock(), set(), {}
-        for t in store.list('tournament'):
-            if 'fast' in t:
-                t.pop('fast')
-                self.save(t)
-            if 'settings' not in t:
-                t['settings'] = settings_snapshot()
-                self.save(t)
-            if t['status'] in ('queued', 'running', 'watching'):
-                current = t.get('current') if t.get('classic') and (t.get('current') or {}).get('room') else None
-                t.update(status='paused', current=current, message='服务重启，已完成赛果已保留；未完成场次将从场初重新开始')
-                self.save(t)
+        for row in store.list('tournament', include_updated_at=True):
+            orig_ts = row.pop('updated_at', None)
+            changed = False
+            if 'fast' in row:
+                row.pop('fast')
+                changed = True
+            if 'settings' not in row:
+                row['settings'] = settings_snapshot()
+                changed = True
+            if row['status'] in ('queued', 'running', 'watching'):
+                current = row.get('current') if row.get('classic') and (row.get('current') or {}).get('room') else None
+                row.update(status='paused', current=current, message='服务重启，已完成赛果已保留；未完成场次将从场初重新开始')
+                changed = True
+            if changed:
+                self.save(row, updated_at=orig_ts if orig_ts and orig_ts > 0 else None)
         for path, name, method in [('/tournaments', 'create', 'POST'), ('/tournaments', 'list', 'GET'),
                                    ('/tournaments/playoff-preview', 'preview', 'POST'),
                                    ('/tournaments/<tid>', 'get', 'GET'), ('/tournaments/<tid>/advance', 'advance', 'POST'),
@@ -108,14 +112,14 @@ class Tournaments:
                                    ('/tournaments/<tid>/replays/<replay_id>', 'replay', 'GET')]:
             bp.add_url_rule('/api/ui' + path, 'tournaments_' + name, getattr(self, name), methods=[method])
 
-    def save(self, t):
+    def save(self, t, updated_at=None):
         if 'owner' not in t:
             existing = self.store.get('tournament', t['id'])
             if not existing or not existing.get('owner'):
                 raise ValueError('赛事缺少所有者')
             t['owner'] = existing['owner']
         t['revision'] = t.get('revision', 0) + 1
-        self.store.put('tournament', t)
+        self.store.put('tournament', t, updated_at=updated_at)
 
     def lookup(self, tid, write=False):
         t = self.store.get('tournament', tid)
@@ -155,11 +159,15 @@ class Tournaments:
         return jsonify(**graph, formats={k: dict(label=v[0], teams=v[1]) for k, v in playoffs.FORMATS.items()})
 
     def list(self):
-        if not self.c['session_id']():
-            raise NotFound('赛事不存在')
+        sid = self.c['session_id']()
         acc = self.c['app'].extensions['combat_ui']['autochess']._current_account()
-        return jsonify(tournaments=[self.public(t) for t in self.store.list('tournament', include_updated_at=True)
-                                    if not t.get('classic') or (acc and t['classic']['account_id'] == acc['id'])])
+        if not sid and not acc:
+            raise NotFound('赛事不存在')
+        return jsonify(tournaments=[
+            self.public(t)
+            for t in self.store.list('tournament', include_updated_at=True)
+            if (not t.get('classic') and sid) or (t.get('classic') and acc and t['classic']['account_id'] == acc['id'])
+        ])
 
     def get(self, tid):
         return jsonify(self.public(self.lookup(tid)))
@@ -192,7 +200,8 @@ class Tournaments:
         classic_meta = None
         if data.get('experience') == 'classic_play':
             classic_meta = self.c['app'].extensions['combat_ui']['classic'].prepare_tournament(data)
-        if not self.c['session_id']():
+        owner_id = self.c['session_id']() or (f"acc:{classic_meta['account_id']}" if classic_meta else '')
+        if not owner_id:
             raise BadRequest('请先建立会话')
         from ai.legacy import ai_battle as ab
         TEAM_TABLES_2V2, TEAM_TABLES_3V3 = setting('TEAM_TABLES_2V2'), setting('TEAM_TABLES_3V3')
@@ -250,7 +259,7 @@ class Tournaments:
                 pass
             tid = secrets.token_hex(8)
             self.management.snapshot_task(tid)
-            t = dict(id=tid, owner=self.c['session_id'](), format=fmt, seed=seed, char_season=statuses,
+            t = dict(id=tid, owner=owner_id, format=fmt, seed=seed, char_season=statuses,
                      teams=teams, schedule=schedule, completed=0, series=[], phase='regular', status='paused',
                      current=None, revision=0, requests=[], logs=[], results=[], speed=cfg['ROOM_DEFAULT_SPEED'], settings=cfg,
                      standings=[dict(id=i, team=team, points=0, wins=0, battles=0) for i, team in enumerate(teams)])

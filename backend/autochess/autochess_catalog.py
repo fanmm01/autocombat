@@ -26,8 +26,34 @@ CHAR_DATA_BY_SERIAL = {
     if isinstance(c, dict) and c.get('serial') and c.get('serial') != 'Y60'
 }
 
+LOBBY_PLAYER_COUNTS = (4, 6, 8, 10)
 POOL_COUNTS = {1: 18, 2: 15, 3: 12, 4: 9, 5: 9, 6: 9}
+POOL_COUNTS_6P = {1: 24, 2: 19, 3: 15, 4: 12, 5: 10, 6: 9}
 POOL_COUNTS_8P = {1: 29, 2: 22, 3: 18, 4: 14, 5: 11, 6: 9}
+POOL_COUNTS_10P = {1: 35, 2: 26, 3: 21, 4: 17, 5: 13, 6: 11}
+POOL_COUNTS_BY_PLAYERS = {
+    4: POOL_COUNTS,
+    6: POOL_COUNTS_6P,
+    8: POOL_COUNTS_8P,
+    10: POOL_COUNTS_10P,
+}
+
+
+def get_pool_counts(player_count=4):
+    """Return a mutable copy of the unit pool counts scaled for the lobby size."""
+    try:
+        n = int(player_count)
+    except (TypeError, ValueError):
+        n = 4
+    if n in POOL_COUNTS_BY_PLAYERS:
+        return dict(POOL_COUNTS_BY_PLAYERS[n])
+    if n >= 10:
+        return dict(POOL_COUNTS_10P)
+    if n >= 8:
+        return dict(POOL_COUNTS_8P)
+    if n >= 6:
+        return dict(POOL_COUNTS_6P)
+    return dict(POOL_COUNTS)
 
 LEVEL_TABLE = {
     1: {'max_pop': 2, 'xp_to_next': 2, 'odds': {1: 75, 2: 25, 3: 0, 4: 0, 5: 0, 6: 0}},
@@ -1280,6 +1306,8 @@ def catalog_summary(ruleset=DEFAULT_RULESET):
         'level_table': levels,
         'pool_counts': POOL_COUNTS,
         'pool_counts_8p': dict(POOL_COUNTS_8P),
+        'lobby_player_counts': list(LOBBY_PLAYER_COUNTS),
+        'pool_counts_by_players': {str(k): dict(v) for k, v in POOL_COUNTS_BY_PLAYERS.items()},
         'ranked_rules': ranked_rules_summary(),
         'pve_waves': PVE_WAVES,
         'star_scaling': STAR_SCALING,

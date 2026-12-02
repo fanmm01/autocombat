@@ -3,9 +3,25 @@ import { drawMotif } from '@shared/autochess/playback/SignatureVfx';
 import type { SkillVfx } from '@shared/classic/skillVfx';
 import type { MenuCue } from '@shared/shared/bgm';
 import { readStorage, writeStorage } from '../platform/wechat/storage';
+import {
+  DEFAULT_LOBBY_SETTINGS,
+  LOBBY_DENSITY_LABELS,
+  LOBBY_DENSITY_ORDER,
+  LOBBY_LAYOUT_LABELS,
+  LOBBY_LAYOUT_ORDER,
+  LOBBY_SETTINGS_STORAGE_KEY,
+  LOBBY_SWIPE_LABELS,
+  LOBBY_SWIPE_ORDER,
+  normalizeLobbySettings,
+  type LobbyLayoutMode,
+  type LobbySettings,
+  type LobbyStripDensity,
+  type LobbySwipeMode,
+} from '../components/lobbyConfig';
 import { WxBgmPlayer } from './bgm';
 import { WxFeedback } from './feedback';
 import { drawEmblemIcon } from './emblems';
+import { drawCustomSummonMark, traceHexagonPath } from './summonDisplay';
 import { SpringValue, drawShimmerSweep } from './motionPrimitives';
 
 export type ClassicWheelLayout = 'dual_arc' | 'arc4' | 'arc5';
@@ -22,15 +38,15 @@ const CLASSIC_WHEEL_STORAGE_KEY = 'classic-wheel-layout-v1';
 export type TextSizePreset = 'small' | 'medium' | 'large';
 
 export const TEXT_SIZE_LABELS: Record<TextSizePreset, string> = {
-  small: '小（紧凑）',
-  medium: '中（推荐）',
+  small: '小（默认）',
+  medium: '中（放大）',
   large: '大（超大）',
 };
 
 const TEXT_SIZE_ORDER: TextSizePreset[] = ['small', 'medium', 'large'];
 const TEXT_SIZE_STORAGE_KEY = 'text-size-preset-v1';
 
-let activeTextSize: TextSizePreset = 'medium';
+let activeTextSize: TextSizePreset = 'small';
 
 export function getTextSizePreset(): TextSizePreset {
   return activeTextSize;
@@ -115,6 +131,7 @@ export interface ScrollZone extends Rect {
   contentWidth?: number;
   contentHeight: number;
   onScroll: (nextOffset: number) => void;
+  onScrollEnd?: (velocityPxPerSec: number) => void;
   getOffset: () => number;
 }
 
@@ -706,6 +723,49 @@ export function drawEmblemBadge(
   isSummon = false,
 ): void {
   ctx.save();
+  if (isSummon) {
+    // Distinctive pointy-top hexagonal rune token for summons
+    const outerR = radius * 1.06;
+    traceHexagonPath(ctx, cx, cy, outerR);
+    ctx.fillStyle = '#13182e';
+    ctx.fill();
+    ctx.lineWidth = teamBorder ? 2.1 : 1.6;
+    ctx.strokeStyle = teamBorder || accent;
+    ctx.stroke();
+
+    const innerR = Math.max(3.5, radius * 0.82);
+    traceHexagonPath(ctx, cx, cy, innerR);
+    ctx.fillStyle = `${accent}44`;
+    ctx.fill();
+    ctx.lineWidth = 1.0;
+    ctx.strokeStyle = `${accent}d8`;
+    ctx.stroke();
+
+    // Top & bottom crystal apex glint dots to accentuate the summon token silhouette
+    const dotR = Math.max(1.1, Math.min(1.8, radius * 0.12));
+    ctx.fillStyle = '#fff0bc';
+    ctx.beginPath();
+    ctx.arc(cx, cy - outerR + 0.6, dotR, 0, Math.PI * 2);
+    ctx.arc(cx, cy + outerR - 0.6, dotR, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (customImage) {
+      ctx.save();
+      traceHexagonPath(ctx, cx, cy, Math.max(3, radius * 0.78));
+      ctx.clip();
+      ctx.drawImage(customImage, cx - radius * 0.85, cy - radius * 0.85, radius * 1.7, radius * 1.7);
+      ctx.restore();
+    } else {
+      const iconName = emblemName || 'star';
+      const iconSize = radius * 1.24;
+      if (!drawCustomSummonMark(ctx, iconName, cx, cy, iconSize, '#fff4cf')) {
+        drawEmblemIcon(ctx, iconName, cx, cy, iconSize, '#fff4cf', 2.0);
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.fillStyle = '#181e36';
@@ -737,48 +797,81 @@ export function drawEmblemBadge(
     ctx.restore();
   } else {
     const iconName = emblemName || 'star';
-    const iconColor = isSummon ? '#ffe48c' : '#f4f6ff';
-    drawEmblemIcon(ctx, iconName, cx, cy, radius * 1.38, iconColor, 2.2);
+    drawEmblemIcon(ctx, iconName, cx, cy, radius * 1.38, '#f4f6ff', 2.2);
   }
   ctx.restore();
+}
+
+export type DialogTone = 'default' | 'warning' | 'danger';
+
+export interface ConfirmDialogOptions {
+  confirmText?: string;
+  cancelText?: string;
+  tone?: DialogTone;
+}
+
+export interface PromptDialogOptions {
+  confirmText?: string;
+  cancelText?: string;
+  maxLength?: number;
+  password?: boolean;
+  tone?: DialogTone;
+}
+
+type StageDialogState =
+  | {
+      kind: 'confirm';
+      token: number;
+      title: string;
+      content: string;
+      confirmText: string;
+      cancelText: string;
+      tone: DialogTone;
+      resolve: (ok: boolean) => void;
+    }
+  | {
+      kind: 'prompt';
+      token: number;
+      title: string;
+      placeholder: string;
+      value: string;
+      confirmText: string;
+      cancelText: string;
+      maxLength: number;
+      password: boolean;
+      revealPassword: boolean;
+      tone: DialogTone;
+      keyboardVisible: boolean;
+      resolve: (value: string | null) => void;
+    };
+
+const ACTIVE_STAGE_KEY = '__AUTOCOMBAT_ACTIVE_STAGE__';
+
+function getRegisteredStage(): Stage | null {
+  return Stage.activeInstance ?? ((globalThis as Record<string, unknown>)[ACTIVE_STAGE_KEY] as Stage | undefined) ?? null;
 }
 
 export function promptInput(
   title: string,
   placeholder: string,
   initialValue = '',
+  opts?: PromptDialogOptions,
+  stage?: Stage,
 ): Promise<string | null> {
-  return new Promise(resolve => {
-    wx.showModal({
-      title,
-      content: initialValue || '',
-      editable: true,
-      placeholderText: placeholder,
-      confirmText: '确认',
-      cancelText: '取消',
-      success: res => {
-        if (res.confirm) {
-          resolve((res.content ?? '').trim());
-        } else {
-          resolve(null);
-        }
-      },
-      fail: () => resolve(null),
-    });
-  });
+  const target = stage ?? getRegisteredStage();
+  if (!target) return Promise.resolve(null);
+  return target.prompt(title, placeholder, initialValue, opts);
 }
 
-export function confirmAction(title: string, content: string): Promise<boolean> {
-  return new Promise(resolve => {
-    wx.showModal({
-      title,
-      content,
-      confirmText: '确认',
-      cancelText: '取消',
-      success: res => resolve(Boolean(res.confirm)),
-      fail: () => resolve(false),
-    });
-  });
+export function confirmAction(
+  title: string,
+  content: string,
+  opts?: ConfirmDialogOptions,
+  stage?: Stage,
+): Promise<boolean> {
+  const target = stage ?? getRegisteredStage();
+  if (!target) return Promise.resolve(false);
+  return target.confirm(title, content, opts);
 }
 
 export function drawInteractiveCard(
@@ -894,6 +987,7 @@ interface TapRipple {
 }
 
 export class Stage {
+  static activeInstance: Stage | null = null;
   menuFeedback = false;
   menuBgmExpanded = false;
   private holdTimer: number | null = null;
@@ -904,11 +998,19 @@ export class Stage {
   readonly bgm = new WxBgmPlayer();
   readonly gesture = new DragGesture<HitRegion>();
   classicWheelLayout: ClassicWheelLayout = 'dual_arc';
-  textSize: TextSizePreset = 'medium';
+  textSize: TextSizePreset = 'small';
+  lobbySettings: LobbySettings = { ...DEFAULT_LOBBY_SETTINGS };
   private captured: HitRegion | null = null;
   private settingsOpen = false;
+  private settingsScroll = 0;
   private modalSpring = new SpringValue(0);
   private readonly modalSprings = new Map<string, SpringValue>();
+  private activeDialog: StageDialogState | null = null;
+  private lastDialogSnapshot: StageDialogState | null = null;
+  private dialogToken = 0;
+  private keyboardTimer: number | null = null;
+  private kbListenersBound = false;
+  private lastKeyboardHideAt = 0;
   private readonly tapRipples: TapRipple[] = Array.from({ length: 6 }, () => ({
     x: 0,
     y: 0,
@@ -1079,6 +1181,7 @@ export class Stage {
   setSettingsOpen(open: boolean): void {
     if (this.settingsOpen === open) return;
     this.settingsOpen = open;
+    if (open) this.settingsScroll = 0;
     if (this.feedback.settings.quality === 'minimal') {
       this.modalSpring.snap(open ? 1 : 0);
     } else {
@@ -1106,6 +1209,25 @@ export class Stage {
   cycleTextSize(): void {
     const idx = TEXT_SIZE_ORDER.indexOf(this.textSize);
     this.setTextSize(TEXT_SIZE_ORDER[(idx + 1) % TEXT_SIZE_ORDER.length]);
+  }
+  setLobbySettings(patch: Partial<LobbySettings>): void {
+    this.lobbySettings = normalizeLobbySettings({ ...this.lobbySettings, ...patch });
+    writeStorage(LOBBY_SETTINGS_STORAGE_KEY, this.lobbySettings);
+  }
+  cycleLobbyLayout(): void {
+    const idx = LOBBY_LAYOUT_ORDER.indexOf(this.lobbySettings.layout);
+    const next: LobbyLayoutMode = LOBBY_LAYOUT_ORDER[(idx + 1) % LOBBY_LAYOUT_ORDER.length];
+    this.setLobbySettings({ layout: next });
+  }
+  cycleLobbyDensity(): void {
+    const idx = LOBBY_DENSITY_ORDER.indexOf(this.lobbySettings.density);
+    const next: LobbyStripDensity = LOBBY_DENSITY_ORDER[(idx + 1) % LOBBY_DENSITY_ORDER.length];
+    this.setLobbySettings({ density: next });
+  }
+  cycleLobbySwipeMode(): void {
+    const idx = LOBBY_SWIPE_ORDER.indexOf(this.lobbySettings.swipeMode);
+    const next: LobbySwipeMode = LOBBY_SWIPE_ORDER[(idx + 1) % LOBBY_SWIPE_ORDER.length];
+    this.setLobbySettings({ swipeMode: next });
   }
   cancelTouch(): void {
     this.clearHold(); this.held = false;
@@ -1141,6 +1263,8 @@ export class Stage {
   private lastX = 0;
   private dragging = false;
   private activeScroll: ScrollZone | null = null;
+  private scrollVelocity = 0;
+  private lastScrollMoveAt = 0;
 
   constructor() {
     this.canvas = wx.createCanvas();
@@ -1157,7 +1281,10 @@ export class Stage {
     if (typeof storedTextSize === 'string' && TEXT_SIZE_ORDER.includes(storedTextSize as TextSizePreset)) {
       this.textSize = storedTextSize as TextSizePreset;
     }
+    this.lobbySettings = normalizeLobbySettings(readStorage<unknown>(LOBBY_SETTINGS_STORAGE_KEY));
     setTextSizePreset(this.textSize);
+    Stage.activeInstance = this;
+    (globalThis as Record<string, unknown>)[ACTIVE_STAGE_KEY] = this;
     this.resize();
     this.loadLogo();
     this.bindTouch();
@@ -1284,8 +1411,9 @@ export class Stage {
   endFrame(): void {
     this.renderTapRipples();
     this.renderBgmDock();
-    this.renderToast();
     this.renderSettings();
+    this.renderDialog();
+    this.renderToast();
     this.ctx.restore();
   }
 
@@ -1324,7 +1452,7 @@ export class Stage {
       drawButton(
         this,
         ctx,
-        { x: 48, y: 678, w: 36, h: 34 },
+        { x: 68, y: 666, w: 48, h: 48 },
         enabled ? '♪' : '✕',
         () => {
           if (awaiting || this.bgm.wasJustUnlocked()) {
@@ -1334,7 +1462,8 @@ export class Stage {
           }
         },
         {
-          fontSize: 18,
+          fontSize: 22,
+          radius: 12,
           bg: playing ? '#241f44' : PALETTE.bgPanel,
           border: playing ? PALETTE.goldSoft : PALETTE.border,
           color: playing ? PALETTE.gold : PALETTE.textMuted,
@@ -1345,7 +1474,7 @@ export class Stage {
       return;
     }
 
-    const dockRect: Rect = { x: 48, y: 678, w: 228, h: 34 };
+    const dockRect: Rect = { x: 68, y: 666, w: 236, h: 48 };
     const pressed = this.isPressed(dockRect);
     const scale = this.getPressScale('bgm-dock', pressed);
     ctx.save();
@@ -1361,7 +1490,7 @@ export class Stage {
         dockRect.y,
         dockRect.w,
         dockRect.h,
-        17,
+        24,
         playing ? 'rgba(30, 26, 58, 0.92)' : 'rgba(20, 25, 46, 0.90)',
       );
       strokeRoundRect(
@@ -1370,21 +1499,21 @@ export class Stage {
         dockRect.y,
         dockRect.w,
         dockRect.h,
-        17,
+        24,
         playing ? PALETTE.violet : awaiting ? PALETTE.goldSoft : PALETTE.border,
         1.2,
       );
 
       // 3-bar equalizer (30fps ambient) or pulsing note
-      const eqX = dockRect.x + 12;
-      const eqBaseY = dockRect.y + 23;
+      const eqX = dockRect.x + 15;
+      const eqBaseY = dockRect.y + 31;
       if (playing) {
         const now = Date.now();
         for (let i = 0; i < 3; i += 1) {
           const wave = minimal ? 0.7 : 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now * 0.008 + i * 1.9));
-          const bh = Math.max(4, Math.round(13 * wave));
+          const bh = Math.max(5, Math.round(16 * wave));
           ctx.fillStyle = PALETTE.gold;
-          ctx.fillRect(eqX + i * 4.5, eqBaseY - bh, 2.8, bh);
+          ctx.fillRect(eqX + i * 5, eqBaseY - bh, 3, bh);
         }
       } else {
         const pulse = awaiting && !minimal ? 0.65 + 0.35 * Math.sin(Date.now() * 0.005) : 0.85;
@@ -1394,11 +1523,11 @@ export class Stage {
           drawClippedText(
             ctx,
             enabled ? '♪' : '✕',
-            eqX + 7,
-            dockRect.y + 17.5,
-            18,
+            eqX + 8,
+            dockRect.y + 24,
+            20,
             enabled ? PALETTE.gold : PALETTE.textMuted,
-            '700 16px sans-serif',
+            '700 18px sans-serif',
             'center',
             'middle',
           );
@@ -1415,11 +1544,11 @@ export class Stage {
       drawClippedText(
         ctx,
         label,
-        dockRect.x + 34,
-        dockRect.y + 17.5,
-        dockRect.w - 44,
+        dockRect.x + 38,
+        dockRect.y + 24,
+        dockRect.w - 48,
         playing ? PALETTE.textMain : awaiting ? PALETTE.gold : PALETTE.textMuted,
-        '600 15px "PingFang SC", sans-serif',
+        '600 16px "PingFang SC", sans-serif',
         'left',
         'middle',
       );
@@ -1443,14 +1572,14 @@ export class Stage {
     drawButton(
       this,
       ctx,
-      { x: 282, y: 678, w: 36, h: 34 },
+      { x: 310, y: 666, w: 48, h: 48 },
       '⏭',
       () => {
         this.bgm.cycleTrack();
       },
       {
-        fontSize: 16,
-        radius: 17,
+        fontSize: 19,
+        radius: 24,
         bg: 'rgba(24, 29, 54, 0.92)',
         border: PALETTE.borderBright,
         color: PALETTE.textSub,
@@ -1514,13 +1643,19 @@ export class Stage {
     drawButton(
       this,
       ctx,
-      { x: 8, y: 678, w: 36, h: 34 },
+      { x: 8, y: 666, w: 52, h: 48 },
       '⚙',
       () => {
         this.cancelTouch();
         this.setSettingsOpen(!this.settingsOpen);
       },
-      { fontSize: 20, menuFeedback: true, menuCue: this.settingsOpen ? 'menu_close' : 'menu_open' },
+      {
+        fontSize: 28,
+        radius: 12,
+        border: PALETTE.borderBright,
+        menuFeedback: true,
+        menuCue: this.settingsOpen ? 'menu_close' : 'menu_open',
+      },
     );
     const modalT = this.feedback.settings.quality === 'minimal'
       ? (this.settingsOpen ? 1 : 0)
@@ -1554,10 +1689,14 @@ export class Stage {
       if (this.settingsOpen) {
         this.addHitRegion({ x: panel.x, y: panel.y, w: panel.w, h: panel.h, onTap: () => {} });
       }
-      drawClippedText(ctx, '显示、动效与操作设置', 368, 54, 520, PALETTE.gold, '700 24px "PingFang SC", sans-serif');
+      drawClippedText(ctx, '显示、动效与主页设置', 368, 52, 420, PALETTE.gold, '700 24px "PingFang SC", sans-serif');
+      drawClippedText(ctx, '↕ 可上下滑动', 912, 52, 140, PALETTE.textMuted, '15px "PingFang SC", sans-serif', 'right', 'middle');
       const settings = this.feedback.settings;
-      const rows: [string, string, () => void][] = [
-        ['文字字号', TEXT_SIZE_LABELS[this.textSize], () => { this.cycleTextSize(); }],
+      const rows: [string, string, () => void, string?][] = [
+        ['文字字号', TEXT_SIZE_LABELS[this.textSize], () => { this.cycleTextSize(); }, PALETTE.gold],
+        ['主页样式', LOBBY_LAYOUT_LABELS[this.lobbySettings.layout], () => { this.cycleLobbyLayout(); }, PALETTE.cyan],
+        ['竖条宽度', LOBBY_DENSITY_LABELS[this.lobbySettings.density], () => { this.cycleLobbyDensity(); }, PALETTE.violet],
+        ['滑动手感', LOBBY_SWIPE_LABELS[this.lobbySettings.swipeMode], () => { this.cycleLobbySwipeMode(); }, PALETTE.violet],
         ['动效品质', { standard: '标准', smooth: '流畅', minimal: '极简' }[settings.quality], () => {
           settings.quality = settings.quality === 'standard' ? 'smooth' : settings.quality === 'smooth' ? 'minimal' : 'standard';
           this.feedback.save();
@@ -1572,18 +1711,54 @@ export class Stage {
         ['高光闪光', settings.flash ? '开启' : '关闭', () => { settings.flash = !settings.flash; this.feedback.save(); }],
         ['经典招式盘', CLASSIC_WHEEL_LABELS[this.classicWheelLayout], () => { this.cycleClassicWheelLayout(); }],
       ];
-      rows.forEach(([label, value, change], i) => {
-        const ry = 98 + i * 47;
-        drawClippedText(ctx, label, 368, ry, 280, PALETTE.textMain, '19px "PingFang SC", sans-serif');
-        drawButton(this, ctx, { x: 676, y: ry - 19, w: 236, h: 38 }, value, change, {
-          fontSize: 17,
-          border: i === 0 ? PALETTE.goldSoft : undefined,
-          color: i === 0 ? PALETTE.gold : undefined,
-          menuFeedback: true,
-          menuCue: 'menu_tab',
-          disabled: !this.settingsOpen,
+      const listRect = { x: 356, y: 78, w: 572, h: 528 };
+      const rowPitch = 44;
+      const contentHeight = rows.length * rowPitch;
+      const maxScroll = Math.max(0, contentHeight - listRect.h);
+      this.settingsScroll = Math.max(0, Math.min(maxScroll, this.settingsScroll));
+      if (this.settingsOpen && maxScroll > 0) {
+        this.addScrollZone({
+          ...listRect,
+          key: 'settings-rows',
+          axis: 'y',
+          contentHeight,
+          getOffset: () => this.settingsScroll,
+          onScroll: next => { this.settingsScroll = next; },
         });
-      });
+      }
+      ctx.save();
+      try {
+        ctx.beginPath();
+        ctx.rect(listRect.x, listRect.y, listRect.w, listRect.h);
+        ctx.clip();
+        rows.forEach(([label, value, change, accent], i) => {
+          const ry = listRect.y + 24 + i * rowPitch - this.settingsScroll;
+          const btnY = ry - 18;
+          const btnH = 36;
+          if (btnY + btnH < listRect.y || btnY > listRect.y + listRect.h) return;
+          const fullyInteractive = this.settingsOpen && btnY >= listRect.y - 4 && btnY + btnH <= listRect.y + listRect.h + 4;
+          drawClippedText(ctx, label, 368, ry, 280, PALETTE.textMain, '19px "PingFang SC", sans-serif');
+          drawButton(this, ctx, { x: 672, y: btnY, w: 236, h: btnH }, value, change, {
+            fontSize: 17,
+            border: accent ?? undefined,
+            color: accent ?? undefined,
+            menuFeedback: true,
+            menuCue: 'menu_tab',
+            disabled: !fullyInteractive,
+          });
+        });
+      } finally {
+        ctx.restore();
+      }
+      if (maxScroll > 0) {
+        const trackX = 924;
+        const trackY = listRect.y + 4;
+        const trackH = listRect.h - 8;
+        const thumbH = Math.max(40, Math.round((listRect.h / contentHeight) * trackH));
+        const thumbY = trackY + Math.round((this.settingsScroll / maxScroll) * (trackH - thumbH));
+        fillRoundRect(ctx, trackX, trackY, 4, trackH, 2, 'rgba(88, 103, 157, 0.28)');
+        fillRoundRect(ctx, trackX, thumbY, 4, thumbH, 2, PALETTE.violet);
+      }
       drawButton(
         this,
         ctx,
@@ -1597,6 +1772,662 @@ export class Stage {
     }
   }
 
+  get hasOpenDialog(): boolean {
+    return this.activeDialog !== null;
+  }
+
+  confirm(
+    title: string,
+    content: string,
+    opts: ConfirmDialogOptions = {},
+  ): Promise<boolean> {
+    this.dismissDialog();
+    this.cancelTouch();
+    this.feedback.playMenu('menu_open');
+    this.pulseMenuMotion(260);
+    const token = ++this.dialogToken;
+    return new Promise<boolean>(resolve => {
+      this.activeDialog = {
+        kind: 'confirm',
+        token,
+        title,
+        content,
+        confirmText: opts.confirmText ?? '确认',
+        cancelText: opts.cancelText ?? '取消',
+        tone: opts.tone ?? 'default',
+        resolve,
+      };
+    });
+  }
+
+  prompt(
+    title: string,
+    placeholder: string,
+    initialValue = '',
+    opts: PromptDialogOptions = {},
+  ): Promise<string | null> {
+    this.dismissDialog();
+    this.cancelTouch();
+    this.feedback.playMenu('menu_open');
+    this.pulseMenuMotion(260);
+    const token = ++this.dialogToken;
+    const maxLength = Math.max(1, opts.maxLength ?? 64);
+    const initVal = String(initialValue ?? '').slice(0, maxLength);
+    return new Promise<string | null>(resolve => {
+      this.activeDialog = {
+        kind: 'prompt',
+        token,
+        title,
+        placeholder,
+        value: initVal,
+        confirmText: opts.confirmText ?? '确认',
+        cancelText: opts.cancelText ?? '取消',
+        maxLength,
+        password: Boolean(opts.password),
+        revealPassword: false,
+        tone: opts.tone ?? 'default',
+        keyboardVisible: false,
+        resolve,
+      };
+      this.bindKeyboardListeners();
+      this.scheduleShowKeyboard(token);
+    });
+  }
+
+  setDialogInput(value: string): void {
+    if (this.activeDialog?.kind !== 'prompt') return;
+    const next = String(value ?? '').slice(0, this.activeDialog.maxLength);
+    this.activeDialog.value = next;
+    if (this.activeDialog.keyboardVisible) {
+      try {
+        wx.updateKeyboard?.({ value: next });
+      } catch {
+        // Ignore if native keyboard is already closed.
+      }
+    }
+  }
+
+  dismissDialog(): void {
+    this.finishDialog(false, true);
+  }
+
+  private clearKeyboardTimer(): void {
+    if (this.keyboardTimer !== null) {
+      clearTimeout(this.keyboardTimer);
+      this.keyboardTimer = null;
+    }
+  }
+
+  private readonly onKbInput = (res: { value: string }): void => {
+    if (this.activeDialog?.kind !== 'prompt') return;
+    this.activeDialog.value = String(res?.value ?? '').slice(0, this.activeDialog.maxLength);
+  };
+
+  private readonly onKbConfirm = (res: { value: string }): void => {
+    if (this.activeDialog?.kind !== 'prompt') return;
+    if (typeof res?.value === 'string') {
+      this.activeDialog.value = res.value.slice(0, this.activeDialog.maxLength);
+    }
+    this.finishDialog(true, false);
+  };
+
+  private readonly onKbComplete = (res: { value: string }): void => {
+    if (this.activeDialog?.kind !== 'prompt') return;
+    if (typeof res?.value === 'string') {
+      this.activeDialog.value = res.value.slice(0, this.activeDialog.maxLength);
+    }
+    this.activeDialog.keyboardVisible = false;
+    this.lastKeyboardHideAt = Date.now();
+  };
+
+  private bindKeyboardListeners(): void {
+    if (this.kbListenersBound) return;
+    this.kbListenersBound = true;
+    wx.onKeyboardInput?.(this.onKbInput);
+    wx.onKeyboardConfirm?.(this.onKbConfirm);
+    wx.onKeyboardComplete?.(this.onKbComplete);
+  }
+
+  private unbindKeyboardListeners(): void {
+    if (!this.kbListenersBound) return;
+    this.kbListenersBound = false;
+    wx.offKeyboardInput?.(this.onKbInput);
+    wx.offKeyboardConfirm?.(this.onKbConfirm);
+    wx.offKeyboardComplete?.(this.onKbComplete);
+  }
+
+  private openKeyboardNow(token: number): void {
+    const dialog = this.activeDialog;
+    if (!dialog || dialog.kind !== 'prompt' || dialog.token !== token) return;
+    if (typeof wx.showKeyboard !== 'function') return;
+    dialog.keyboardVisible = true;
+    try {
+      wx.showKeyboard({
+        defaultValue: dialog.value,
+        maxLength: dialog.maxLength,
+        multiple: false,
+        confirmHold: false,
+        confirmType: 'done',
+        fail: () => {
+          if (this.activeDialog === dialog) {
+            dialog.keyboardVisible = false;
+          }
+        },
+      });
+    } catch {
+      dialog.keyboardVisible = false;
+    }
+  }
+
+  private scheduleShowKeyboard(token: number): void {
+    this.clearKeyboardTimer();
+    const elapsedSinceHide = Date.now() - this.lastKeyboardHideAt;
+    if (elapsedSinceHide < 120) {
+      this.keyboardTimer = setTimeout(() => {
+        this.keyboardTimer = null;
+        this.openKeyboardNow(token);
+      }, 50) as unknown as number;
+    } else {
+      this.openKeyboardNow(token);
+    }
+  }
+
+  private finishDialog(confirmed: boolean, silent = false): void {
+    const current = this.activeDialog;
+    if (!current) return;
+    this.activeDialog = null;
+    this.lastDialogSnapshot = current;
+    this.clearKeyboardTimer();
+    this.unbindKeyboardListeners();
+    if (current.kind === 'prompt' && current.keyboardVisible) {
+      current.keyboardVisible = false;
+      this.lastKeyboardHideAt = Date.now();
+      try {
+        wx.hideKeyboard?.();
+      } catch {
+        // Ignore hideKeyboard failures on unsupported platforms.
+      }
+    }
+    if (!silent) {
+      this.pulseMenuMotion(220);
+    }
+    if (current.kind === 'confirm') {
+      current.resolve(confirmed);
+    } else {
+      current.resolve(confirmed ? current.value.trim() : null);
+    }
+  }
+
+  private measureWrappedLineCount(
+    ctx: WxCanvasRenderingContext2D,
+    text: string,
+    maxWidth: number,
+    font: string,
+    maxLines: number,
+  ): number {
+    ctx.font = resolveFontString(font);
+    const paragraphs = String(text || '').split('\n');
+    let lines = 0;
+    for (const para of paragraphs) {
+      let line = '';
+      for (let i = 0; i < para.length; i += 1) {
+        const ch = para[i];
+        const test = line + ch;
+        if (ctx.measureText(test).width > maxWidth && line.length > 0) {
+          lines += 1;
+          if (lines >= maxLines) return maxLines;
+          line = ch;
+        } else {
+          line = test;
+        }
+      }
+      if (line.length > 0 || para.length === 0) {
+        lines += 1;
+        if (lines >= maxLines) return maxLines;
+      }
+    }
+    return Math.max(1, lines);
+  }
+
+  private renderDialog(): void {
+    const modalT = this.stepModalSpring('stage-dialog', Boolean(this.activeDialog));
+    if (!this.activeDialog && modalT <= 0.02) {
+      this.lastDialogSnapshot = null;
+      return;
+    }
+    const dialog = this.activeDialog ?? this.lastDialogSnapshot;
+    if (!dialog) return;
+
+    const ctx = this.ctx;
+    const interactive = Boolean(this.activeDialog);
+    const minimal = this.feedback.settings.quality === 'minimal';
+    if (interactive) this.clearHits();
+
+    const toneStyle =
+      dialog.tone === 'danger'
+        ? {
+            accent: PALETTE.rose,
+            confirmBg: '#7b2240',
+            confirmBorder: PALETTE.rose,
+            icon: '!',
+            iconBg: 'rgba(241, 108, 141, 0.16)',
+          }
+        : dialog.tone === 'warning'
+          ? {
+              accent: PALETTE.gold,
+              confirmBg: '#6c4b14',
+              confirmBorder: PALETTE.gold,
+              icon: '!',
+              iconBg: 'rgba(244, 200, 106, 0.16)',
+            }
+          : {
+              accent: PALETTE.violet,
+              confirmBg: PALETTE.violetDark,
+              confirmBorder: PALETTE.gold,
+              icon: dialog.kind === 'prompt' ? '✎' : '✦',
+              iconBg: 'rgba(156, 134, 236, 0.18)',
+            };
+
+    ctx.save();
+    try {
+      ctx.globalAlpha *= modalT;
+      fillRoundRect(ctx, 0, 0, VIRTUAL_W, VIRTUAL_H, 0, 'rgba(6, 8, 16, 0.80)');
+      if (interactive) {
+        this.addHitRegion({
+          x: 0,
+          y: 0,
+          w: VIRTUAL_W,
+          h: VIRTUAL_H,
+          menuFeedback: true,
+          menuCue: 'menu_close',
+          onTap: () => {
+            this.finishDialog(false, false);
+          },
+        });
+      }
+
+      const bodyFont = '19px "PingFang SC", "Microsoft YaHei", sans-serif';
+      const lineH = Math.max(22, Math.round(28 + getTextSizeDelta() * 1.25));
+      let panel: Rect;
+      if (dialog.kind === 'confirm') {
+        const w = 568;
+        const lines = this.measureWrappedLineCount(ctx, dialog.content, w - 60, bodyFont, 6);
+        const h = Math.max(242, Math.min(390, 174 + lines * lineH));
+        panel = { x: (VIRTUAL_W - w) / 2, y: (VIRTUAL_H - h) / 2, w, h };
+      } else {
+        const w = 620;
+        const h = 264;
+        // Keep input dialog in the upper half so mobile soft keyboards never cover it.
+        panel = { x: (VIRTUAL_W - w) / 2, y: 96, w, h };
+      }
+
+      const scale = minimal ? 1 : 0.95 + 0.05 * modalT;
+      const slideY = minimal ? 0 : (1 - modalT) * 10;
+      if (scale !== 1 || slideY !== 0) {
+        ctx.translate(panel.x + panel.w / 2, panel.y + panel.h / 2 + slideY);
+        ctx.scale(scale, scale);
+        ctx.translate(-(panel.x + panel.w / 2), -(panel.y + panel.h / 2));
+      }
+
+      drawGlassPanel(ctx, panel, {
+        radius: 18,
+        fill: 'rgba(18, 23, 44, 0.98)',
+        border: hexToRgba(toneStyle.accent, 0.72),
+        topGlow: hexToRgba(toneStyle.accent, 0.28),
+      });
+
+      // Subtle top radial accent glow inside the card
+      ctx.save();
+      try {
+        roundRectPath(ctx, panel.x + 1, panel.y + 1, panel.w - 2, panel.h - 2, 17);
+        ctx.clip();
+        const wash = ctx.createLinearGradient(panel.x, panel.y, panel.x, panel.y + 72);
+        wash.addColorStop(0, hexToRgba(toneStyle.accent, 0.14));
+        wash.addColorStop(1, 'rgba(18, 23, 44, 0)');
+        ctx.fillStyle = wash;
+        ctx.fillRect(panel.x, panel.y, panel.w, 72);
+      } finally {
+        ctx.restore();
+      }
+
+      if (interactive) {
+        this.addHitRegion({ x: panel.x, y: panel.y, w: panel.w, h: panel.h, onTap: () => {} });
+      }
+
+      // Header icon badge + title + close button
+      const badgeCx = panel.x + 44;
+      const badgeCy = panel.y + 42;
+      ctx.beginPath();
+      ctx.arc(badgeCx, badgeCy, 17, 0, Math.PI * 2);
+      ctx.fillStyle = toneStyle.iconBg;
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = hexToRgba(toneStyle.accent, 0.78);
+      ctx.stroke();
+      drawClippedText(
+        ctx,
+        toneStyle.icon,
+        badgeCx,
+        badgeCy + 0.5,
+        24,
+        toneStyle.accent,
+        '700 18px "PingFang SC", sans-serif',
+        'center',
+        'middle',
+      );
+
+      drawClippedText(
+        ctx,
+        dialog.title,
+        panel.x + 72,
+        panel.y + 42,
+        panel.w - 134,
+        PALETTE.textMain,
+        '700 22px "PingFang SC", "Microsoft YaHei", sans-serif',
+        'left',
+        'middle',
+      );
+
+      drawButton(
+        this,
+        ctx,
+        { x: panel.x + panel.w - 54, y: panel.y + 22, w: 36, h: 36 },
+        '✕',
+        () => {
+          this.finishDialog(false, false);
+        },
+        {
+          radius: 10,
+          fontSize: 17,
+          bg: 'rgba(30, 37, 64, 0.72)',
+          border: PALETTE.border,
+          color: PALETTE.textSub,
+          disabled: !interactive,
+          menuFeedback: true,
+          menuCue: 'menu_close',
+        },
+      );
+
+      // Divider
+      ctx.fillStyle = 'rgba(156, 134, 236, 0.16)';
+      ctx.fillRect(panel.x + 26, panel.y + 72, panel.w - 52, 1);
+
+      if (dialog.kind === 'confirm') {
+        drawWrappedText(
+          ctx,
+          dialog.content,
+          panel.x + 30,
+          panel.y + 92,
+          panel.w - 60,
+          28,
+          PALETTE.textSub,
+          bodyFont,
+          6,
+        );
+
+        const btnY = panel.y + panel.h - 68;
+        const confirmW = 152;
+        const cancelW = 132;
+        const confirmX = panel.x + panel.w - 30 - confirmW;
+        const cancelX = confirmX - 14 - cancelW;
+
+        drawButton(
+          this,
+          ctx,
+          { x: cancelX, y: btnY, w: cancelW, h: 46 },
+          dialog.cancelText,
+          () => {
+            this.finishDialog(false, false);
+          },
+          {
+            radius: 12,
+            fontSize: 18,
+            bg: PALETTE.bgCard,
+            border: PALETTE.borderBright,
+            color: PALETTE.textSub,
+            disabled: !interactive,
+            menuFeedback: true,
+            menuCue: 'menu_close',
+          },
+        );
+
+        drawButton(
+          this,
+          ctx,
+          { x: confirmX, y: btnY, w: confirmW, h: 46 },
+          dialog.confirmText,
+          () => {
+            this.finishDialog(true, false);
+          },
+          {
+            radius: 12,
+            fontSize: 18,
+            bg: toneStyle.confirmBg,
+            border: toneStyle.confirmBorder,
+            color: '#ffffff',
+            disabled: !interactive,
+            menuFeedback: true,
+            menuCue: 'menu_tab',
+          },
+        );
+      } else {
+        // Helper subtitle so the format hint remains visible while typing
+        drawClippedText(
+          ctx,
+          dialog.placeholder || '请输入内容',
+          panel.x + 30,
+          panel.y + 92,
+          panel.w - 60,
+          PALETTE.textMuted,
+          '15px "PingFang SC", "Microsoft YaHei", sans-serif',
+          'left',
+          'middle',
+        );
+
+        const inputRect: Rect = { x: panel.x + 30, y: panel.y + 112, w: panel.w - 60, h: 56 };
+        if (dialog.keyboardVisible) {
+          strokeRoundRect(
+            ctx,
+            inputRect.x - 2,
+            inputRect.y - 2,
+            inputRect.w + 4,
+            inputRect.h + 4,
+            14,
+            hexToRgba(PALETTE.gold, 0.26),
+            3,
+          );
+        }
+        fillRoundRect(ctx, inputRect.x, inputRect.y, inputRect.w, inputRect.h, 12, PALETTE.bgInput);
+        strokeRoundRect(
+          ctx,
+          inputRect.x,
+          inputRect.y,
+          inputRect.w,
+          inputRect.h,
+          12,
+          dialog.keyboardVisible ? PALETTE.gold : PALETTE.borderBright,
+          dialog.keyboardVisible ? 1.8 : 1.4,
+        );
+
+        if (interactive) {
+          this.addHitRegion({
+            ...inputRect,
+            menuFeedback: true,
+            menuCue: 'menu_tab',
+            onTap: () => {
+              this.openKeyboardNow(dialog.token);
+            },
+          });
+        }
+
+        let rightReserve = 18;
+        if (dialog.value.length > 0) {
+          const clearRect: Rect = {
+            x: inputRect.x + inputRect.w - 44,
+            y: inputRect.y + 11,
+            w: 34,
+            h: 34,
+          };
+          rightReserve += 42;
+          drawButton(
+            this,
+            ctx,
+            clearRect,
+            '✕',
+            () => {
+              this.setDialogInput('');
+              this.openKeyboardNow(dialog.token);
+            },
+            {
+              radius: 17,
+              fontSize: 14,
+              bg: 'rgba(38, 47, 82, 0.86)',
+              border: PALETTE.border,
+              color: PALETTE.textSub,
+              disabled: !interactive,
+              menuFeedback: true,
+              menuCue: 'menu_tab',
+            },
+          );
+        }
+
+        if (dialog.password) {
+          const eyeW = 54;
+          const eyeRect: Rect = {
+            x: inputRect.x + inputRect.w - rightReserve - eyeW + 4,
+            y: inputRect.y + 11,
+            w: eyeW,
+            h: 34,
+          };
+          rightReserve += eyeW + 8;
+          drawButton(
+            this,
+            ctx,
+            eyeRect,
+            dialog.revealPassword ? '隐藏' : '显示',
+            () => {
+              dialog.revealPassword = !dialog.revealPassword;
+            },
+            {
+              radius: 9,
+              fontSize: 14,
+              bg: 'rgba(30, 37, 64, 0.9)',
+              border: dialog.revealPassword ? PALETTE.goldSoft : PALETTE.border,
+              color: dialog.revealPassword ? PALETTE.gold : PALETTE.textSub,
+              disabled: !interactive,
+              menuFeedback: true,
+              menuCue: 'menu_tab',
+            },
+          );
+        }
+
+        const textFont = '600 20px "PingFang SC", "Microsoft YaHei", sans-serif';
+        const textX = inputRect.x + 16;
+        const textCy = inputRect.y + inputRect.h / 2;
+        const textMaxW = Math.max(80, inputRect.w - 24 - rightReserve);
+
+        ctx.font = resolveFontString(textFont);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        if (dialog.value.length === 0) {
+          drawClippedText(
+            ctx,
+            dialog.placeholder || '轻触输入…',
+            textX,
+            textCy,
+            textMaxW,
+            PALETTE.textMuted,
+            '19px "PingFang SC", "Microsoft YaHei", sans-serif',
+            'left',
+            'middle',
+          );
+          if (interactive && dialog.keyboardVisible && Math.floor(Date.now() / 530) % 2 === 0) {
+            ctx.fillStyle = PALETTE.gold;
+            ctx.fillRect(textX, inputRect.y + 15, 2, 26);
+          }
+        } else {
+          const rawDisplay =
+            dialog.password && !dialog.revealPassword
+              ? '●'.repeat(dialog.value.length)
+              : dialog.value;
+          // Show tail characters if the text overflows the input width
+          let visibleText = rawDisplay;
+          while (visibleText.length > 1 && ctx.measureText(visibleText).width > textMaxW - 8) {
+            visibleText = visibleText.slice(1);
+          }
+          ctx.fillStyle = PALETTE.textMain;
+          ctx.fillText(visibleText, textX, textCy);
+          if (interactive && Math.floor(Date.now() / 530) % 2 === 0) {
+            const caretX = Math.min(textX + textMaxW - 4, textX + ctx.measureText(visibleText).width + 3);
+            ctx.fillStyle = PALETTE.gold;
+            ctx.fillRect(caretX, inputRect.y + 15, 2, 26);
+          }
+        }
+
+        // Bottom hint + Cancel / Confirm buttons
+        const btnY = panel.y + panel.h - 68;
+        drawClippedText(
+          ctx,
+          dialog.keyboardVisible ? '输入中 · 点击键盘完成或下方确认' : '轻触输入框可唤起键盘',
+          panel.x + 30,
+          btnY + 23,
+          290,
+          PALETTE.textMuted,
+          '14px "PingFang SC", "Microsoft YaHei", sans-serif',
+          'left',
+          'middle',
+        );
+
+        const confirmW = 138;
+        const cancelW = 116;
+        const confirmX = panel.x + panel.w - 30 - confirmW;
+        const cancelX = confirmX - 12 - cancelW;
+
+        drawButton(
+          this,
+          ctx,
+          { x: cancelX, y: btnY, w: cancelW, h: 46 },
+          dialog.cancelText,
+          () => {
+            this.finishDialog(false, false);
+          },
+          {
+            radius: 12,
+            fontSize: 18,
+            bg: PALETTE.bgCard,
+            border: PALETTE.borderBright,
+            color: PALETTE.textSub,
+            disabled: !interactive,
+            menuFeedback: true,
+            menuCue: 'menu_close',
+          },
+        );
+
+        drawButton(
+          this,
+          ctx,
+          { x: confirmX, y: btnY, w: confirmW, h: 46 },
+          dialog.confirmText,
+          () => {
+            this.finishDialog(true, false);
+          },
+          {
+            radius: 12,
+            fontSize: 18,
+            bg: toneStyle.confirmBg,
+            border: toneStyle.confirmBorder,
+            color: '#ffffff',
+            disabled: !interactive,
+            menuFeedback: true,
+            menuCue: 'menu_tab',
+          },
+        );
+      }
+    } finally {
+      ctx.restore();
+    }
+  }
+
   private bindTouch(): void {
     wx.onTouchStart(e => {
       if (this.activeTouchId !== null) return;
@@ -1605,7 +2436,7 @@ export class Stage {
       this.bgm.unlock();
       const pt = this.toVirtual(t.clientX, t.clientY);
       this.activeTouchId = t.identifier; this.downX = pt.x; this.downY = pt.y; this.lastY = pt.y; this.lastX = pt.x;
-      this.dragging = false; this.activeScroll = null;
+      this.dragging = false; this.activeScroll = null; this.scrollVelocity = 0; this.lastScrollMoveAt = 0;
       this.captured = null;
       for (let i = this.hitRegions.length - 1; i >= 0; i--) {
         if (pointInHitRegion(pt.x, pt.y, this.hitRegions[i])) { this.captured = this.hitRegions[i]; break; }
@@ -1639,6 +2470,11 @@ export class Stage {
         const horizontal = this.activeScroll.axis === 'x';
         const max = Math.max(0, horizontal ? (this.activeScroll.contentWidth ?? 0) - this.activeScroll.w : this.activeScroll.contentHeight - this.activeScroll.h);
         const delta = horizontal ? pt.x - this.lastX : pt.y - this.lastY;
+        const now = Date.now();
+        const dt = this.lastScrollMoveAt > 0 ? Math.max(8, Math.min(80, now - this.lastScrollMoveAt)) : 16;
+        const instV = (delta / dt) * 1000;
+        this.scrollVelocity = this.lastScrollMoveAt > 0 ? this.scrollVelocity * 0.45 + instV * 0.55 : instV;
+        this.lastScrollMoveAt = now;
         this.activeScroll.onScroll(Math.max(0, Math.min(max, this.activeScroll.getOffset() - delta)));
       }
       this.lastY = pt.y; this.lastX = pt.x;
@@ -1646,12 +2482,18 @@ export class Stage {
     const finish = (e: WxTouchEvent, cancelled: boolean) => {
       const t = e.changedTouches.find(c => c.identifier === this.activeTouchId); if (!t) return;
       const captured = this.captured, dragged = this.dragging || this.held;
+      const activeScroll = this.activeScroll;
+      const scrollVelocity = this.lastScrollMoveAt > 0 && Date.now() - this.lastScrollMoveAt <= 110 ? this.scrollVelocity : 0;
       this.clearHold(); this.held = false;
       const pt = this.toVirtual(t.clientX, t.clientY);
       this.gesture.end(t.identifier); this.captured = null; this.activeTouchId = null;
       this.dragging = false; this.activeScroll = null; this.pressedRect = null;
+      this.scrollVelocity = 0; this.lastScrollMoveAt = 0;
       if (cancelled) captured?.onDragCancel?.();
-      else if (dragged) captured?.onDrop?.(pt.x, pt.y);
+      else if (dragged) {
+        if (captured?.onDragStart) captured.onDrop?.(pt.x, pt.y);
+        else activeScroll?.onScrollEnd?.(scrollVelocity);
+      }
       else if (captured && pointInHitRegion(pt.x, pt.y, captured)) {
         if (captured.menuFeedback) {
           this.feedback.playMenu(captured.menuCue ?? 'menu_tab');

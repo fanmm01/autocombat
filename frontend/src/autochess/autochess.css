@@ -4717,8 +4717,348 @@
 .ac-lb-modal,
 .ac-auth-modal,
 .ac-token-modal,
+.ac-practice-modal,
 .ac-ranked-modal {
   animation: ac-modal-pop .24s cubic-bezier(.22,1,.36,1) both;
+}
+
+/* ── Custom Practice Lobby Player-Count Modal ─────────────────────────────── */
+
+.ac-practice-backdrop {
+  background: radial-gradient(circle at 50% 30%, rgba(44, 31, 92, 0.52), rgba(12, 13, 28, 0.68));
+  backdrop-filter: blur(6px);
+}
+
+.ac-practice-modal {
+  width: min(640px, 100%);
+  padding: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid rgba(167, 139, 250, 0.42);
+  background: linear-gradient(180deg, #ffffff 0%, #faf8ff 100%);
+  box-shadow: 0 28px 72px rgba(24, 17, 64, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.7) inset;
+  gap: 0;
+}
+
+.ac-practice-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 20px 22px 16px;
+  background: linear-gradient(135deg, #271b5a 0%, #3d2a85 52%, #5034a8 100%);
+  color: #f8f7ff;
+  border-bottom: 1px solid rgba(196, 181, 253, 0.25);
+}
+
+.ac-practice-hero-main {
+  min-width: 0;
+}
+
+.ac-practice-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.ac-practice-ruleset-pill,
+.ac-practice-arena-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.ac-practice-ruleset-pill {
+  background: rgba(196, 181, 253, 0.22);
+  border: 1px solid rgba(221, 214, 254, 0.45);
+  color: #ede9fe;
+}
+
+.ac-practice-ruleset-pill.half-hs {
+  background: rgba(251, 191, 36, 0.22);
+  border-color: rgba(253, 224, 71, 0.55);
+  color: #fef3c7;
+}
+
+.ac-practice-arena-pill {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #e2e8f0;
+}
+
+.ac-practice-hero h3 {
+  margin: 0 0 4px;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ac-practice-hero p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: rgba(237, 233, 254, 0.85);
+  line-height: 1.45;
+}
+
+.ac-practice-close {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f5f3ff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background .16s ease, transform .16s ease;
+}
+
+.ac-practice-close:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.22);
+  transform: scale(1.06);
+}
+
+.ac-practice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 18px 22px 12px;
+}
+
+.ac-practice-card {
+  position: relative;
+  text-align: left;
+  padding: 14px 15px 13px;
+  border-radius: 14px;
+  border: 1.5px solid #e4def7;
+  background: #ffffff;
+  color: #1e1b2e;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  transition: transform .18s cubic-bezier(.22,1,.36,1), border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+
+.ac-practice-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(45, 31, 102, 0.12);
+}
+
+.ac-practice-card-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-right: 22px;
+}
+
+.ac-practice-num-wrap {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+}
+
+.ac-practice-num {
+  font-size: 1.65rem;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+.ac-practice-unit {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #5b5773;
+}
+
+.ac-practice-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.ac-practice-desc {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #55506d;
+}
+
+.ac-practice-meta {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed #ebe7f7;
+  font-size: 0.73rem;
+  font-weight: 600;
+  color: #6b6485;
+}
+
+.ac-practice-check {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1.5px solid #d7d0ee;
+  background: #faf9fe;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: all .16s ease;
+}
+
+.ac-practice-accent-violet .ac-practice-num { color: #5b3fd9; }
+.ac-practice-accent-violet .ac-practice-tag { background: #ede9fe; color: #5b21b6; }
+.ac-practice-accent-violet.active {
+  border-color: #6d4aff;
+  background: linear-gradient(160deg, #f6f3ff 0%, #ffffff 72%);
+  box-shadow: 0 12px 28px rgba(109, 74, 255, 0.2), 0 0 0 2px rgba(109, 74, 255, 0.16);
+}
+.ac-practice-accent-violet.active .ac-practice-check { border-color: #6d4aff; background: #6d4aff; }
+
+.ac-practice-accent-emerald .ac-practice-num { color: #059669; }
+.ac-practice-accent-emerald .ac-practice-tag { background: #d1fae5; color: #065f46; }
+.ac-practice-accent-emerald.active {
+  border-color: #10b981;
+  background: linear-gradient(160deg, #ecfdf5 0%, #ffffff 72%);
+  box-shadow: 0 12px 28px rgba(16, 185, 129, 0.18), 0 0 0 2px rgba(16, 185, 129, 0.16);
+}
+.ac-practice-accent-emerald.active .ac-practice-check { border-color: #10b981; background: #10b981; }
+
+.ac-practice-accent-amber .ac-practice-num { color: #d97706; }
+.ac-practice-accent-amber .ac-practice-tag { background: #fef3c7; color: #92400e; }
+.ac-practice-accent-amber.active {
+  border-color: #f59e0b;
+  background: linear-gradient(160deg, #fffbeb 0%, #ffffff 72%);
+  box-shadow: 0 12px 28px rgba(245, 158, 11, 0.2), 0 0 0 2px rgba(245, 158, 11, 0.16);
+}
+.ac-practice-accent-amber.active .ac-practice-check { border-color: #f59e0b; background: #f59e0b; }
+
+.ac-practice-accent-rose .ac-practice-num { color: #be185d; }
+.ac-practice-accent-rose .ac-practice-tag { background: #fce7f3; color: #9d174d; }
+.ac-practice-accent-rose.active {
+  border-color: #ec4899;
+  background: linear-gradient(160deg, #fdf2f8 0%, #ffffff 72%);
+  box-shadow: 0 12px 28px rgba(236, 72, 153, 0.2), 0 0 0 2px rgba(236, 72, 153, 0.16);
+}
+.ac-practice-accent-rose.active .ac-practice-check { border-color: #ec4899; background: #ec4899; }
+
+.ac-practice-strength {
+  margin: 4px 22px 14px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: #f5f2fd;
+  border: 1px solid #e4dcf8;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ac-practice-strength-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #31275a;
+}
+
+.ac-practice-strength input[type='range'] {
+  width: 100%;
+  accent-color: #6d4aff;
+}
+
+.ac-practice-strength small {
+  font-size: 0.73rem;
+  color: #655e82;
+}
+
+.ac-practice-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 13px 22px 16px;
+  background: #f7f5fc;
+  border-top: 1px solid #e8e2f6;
+}
+
+.ac-practice-hint {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #5b537a;
+}
+
+.ac-practice-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ac-practice-confirm-btn {
+  min-width: 146px;
+}
+
+@media (max-width: 560px) {
+  .ac-practice-grid {
+    grid-template-columns: 1fr;
+    padding: 14px 16px 10px;
+  }
+  .ac-practice-hero {
+    padding: 16px;
+  }
+  .ac-practice-strength {
+    margin: 2px 16px 12px;
+  }
+  .ac-practice-footer {
+    padding: 12px 16px 14px;
+  }
+}
+
+.ac-shell[data-ac-mobile-landscape="true"] .ac-practice-modal {
+  max-height: 92dvh;
+  overflow-y: auto;
+}
+
+.ac-shell[data-ac-mobile-landscape="true"] .ac-practice-hero {
+  padding: 12px 16px 10px;
+}
+
+.ac-shell[data-ac-mobile-landscape="true"] .ac-practice-grid {
+  padding: 10px 16px 8px;
+  gap: 8px;
+}
+
+.ac-shell[data-ac-mobile-landscape="true"] .ac-practice-card {
+  padding: 9px 11px;
+  gap: 4px;
+}
+
+.ac-shell[data-ac-mobile-landscape="true"] .ac-practice-strength {
+  margin: 2px 16px 8px;
+  padding: 8px 12px;
+}
+
+.ac-shell[data-ac-mobile-landscape="true"] .ac-practice-footer {
+  padding: 9px 16px 11px;
 }
 @keyframes ac-lobby-enter {
   from { opacity: 0; transform: translateY(10px) scale(0.99); }

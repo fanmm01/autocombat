@@ -39,4 +39,4 @@ RUN python /app/scripts/merge_backend.py && mkdir -p /data/.ui-runtime
 
 EXPOSE 8889
 
-CMD ["sh", "-c", "python /app/backend/autocombat_backend.py --host 0.0.0.0 --port ${PORT:-8889} --tcp-port ${TCP_PORT:-8892}"]
+CMD ["sh", "-c", "exec python /app/backend/autocombat_backend.py --host 0.0.0.0 --port ${PORT:-8889} --tcp-port ${TCP_PORT:-8892}"]

@@ -64,7 +64,7 @@ def create_battle(data):
                 return _command_payload(error=True, message='种子必须是非负整数'), 400
             engine._rng.seed(seed)
         engine.group_id = group_id
-        engine.team_label_mode = 'neutral' if mode == 'multi_pvp' else 'friendly'
+        engine.team_label_mode = 'neutral' if mode in ('multi_pvp', 'classic_melee') else 'friendly'
         engine.use_dying_system = USE_DYING_SYSTEM  # apply backend config toggle
         all_uids = []
 
@@ -289,9 +289,118 @@ def create_battle(data):
             for uid in all_uids:
                 c = engine.get_char(uid)
                 _debug_log(f"  char uid={uid[:30]} name={c.name} serial={c.serial} hp={engine._get_combat_hp(uid)}")
+        # ── Classic multi-team melee mode (3 or 5 teams; isolated from 2-team multi_pvp) ──
+        if mode == 'classic_melee':
+            from catalog.characters_data_pvp import load_character_to_engine
+            from combat.melee_rules import (
+                MELEE_ALLOWED_TEAM_COUNTS,
+                MELEE_DEFAULT_MAP_SIZE,
+                MELEE_MAX_ROUNDS,
+                MELEE_OVERTIME_START_ROUND,
+                compute_melee_spawns,
+                melee_team_meta,
+            )
+
+            raw_teams = data.get('teams') or []
+            if not isinstance(raw_teams, list) or len(raw_teams) not in MELEE_ALLOWED_TEAM_COUNTS:
+                return _command_payload({'error': True, 'message': 'classic_melee模式需要 3 或 5 支队伍'}), 400
+
+            engine.characters.clear()
+            all_uids.clear()
+            engine._player_controllers = {}
+            engine._ai_overrides = {}
+            engine._ai_override_state = {}
+            engine._is_melee_battle = True
+            engine._eliminated_teams = []
+
+            team_uid_pairs = []
+            team_meta_map = {}
+            for t_idx, spec in enumerate(raw_teams):
+                tid = str(spec.get('id', '')).strip().upper()
+                serials = spec.get('serials') or []
+                if not tid or not serials:
+                    return _command_payload({'error': True, 'message': f'第 {t_idx + 1} 支队伍缺少有效阵容'}), 400
+                meta = melee_team_meta(tid, t_idx)
+                if spec.get('name'):
+                    meta['name'] = str(spec['name'])[:24]
+                team_meta_map[tid] = meta
+                team_uids = []
+                for s_idx, serial in enumerate(serials):
+                    ser = str(serial).upper()
+                    cdata = _find_chdata_by_serial(ser)
+                    if not cdata:
+                        return _command_payload({'error': True, 'message': f'未找到角色: {serial}'}), 400
+                    uid = f"{tid.lower()}_{s_idx}_{ser}_{engine._rng.randint(1000, 9999)}"
+                    load_character_to_engine(engine, cdata, uid)
+                    engine.get_char(uid).name = cdata.get('name', ser)
+                    engine.get_char(uid).serial = ser
+                    if not cdata.get('pre_transformed'):
+                        engine.process_command(uid, '.hs')
+                    all_uids.append(uid)
+                    team_uids.append(uid)
+                team_uid_pairs.append((tid, team_uids))
+
+            engine._team_order = [tid for tid, _ in team_uid_pairs]
+            engine._team_meta = team_meta_map
+            engine._team_roster = [(uid, tid) for tid, uids in team_uid_pairs for uid in uids]
+            engine.overtime_start_round = int(
+                data.get('overtime_start_round')
+                or MELEE_OVERTIME_START_ROUND.get(len(team_uid_pairs), 15)
+            )
+            engine.max_rounds = int(
+                data.get('max_rounds')
+                or MELEE_MAX_ROUNDS.get(len(team_uid_pairs), 30)
+            )
+
+            default_ms = MELEE_DEFAULT_MAP_SIZE.get(len(team_uid_pairs), '14x14')
+            map_size_str = data.get('map_size', default_ms)
+            try:
+                w_str, h_str = str(map_size_str).split('x')
+                w, h = int(w_str), int(h_str)
+            except Exception:
+                w, h = map(int, default_ms.split('x'))
+            map_data = {'width': w, 'height': h, 'entryRow': math.ceil(h / 2),
+                        'obstacles': {}, 'occupants': {}}
+            engine._set_map(map_data)
+
+            spawns = compute_melee_spawns(
+                w, h, [(tid, len(uids)) for tid, uids in team_uid_pairs], map_data=map_data,
+            )
+            il = []
+            for tid, uids in team_uid_pairs:
+                coords = spawns.get(tid, [])
+                for i, uid in enumerate(uids):
+                    char = engine.get_char(uid)
+                    coord = coords[i]
+                    dex_val = char.get_attr('敏捷', 50)
+                    init_roll = engine._rng.randint(1, 100)
+                    il.append({
+                        'userId': uid, 'baseUserId': uid,
+                        'name': char.name + ' (行动1)', 'actionIdx': 0, 'team': tid,
+                        'dex': dex_val, 'initRoll': init_roll,
+                        'initRank': success_rank(init_roll, dex_val),
+                        'coord': coord, 'serial': char.serial,
+                    })
+                    map_data['occupants'][coord] = uid
+            il.sort(key=lambda e: (-e['initRank'], -e['dex'], e['initRoll']))
+            engine._set_map(map_data)
+            engine._set_initiative(il)
+
+            for uid in all_uids:
+                spells = engine.get_char(uid).spells or engine.load_spells(uid)
+                for s in spells:
+                    if has_timing(s.get('时机', '2'), '1'):
+                        try:
+                            target = engine._smart_target(uid, s)
+                            engine._execute_spell(uid, target, s)
+                        except ReactionNeeded:
+                            pass
+            engine._sync_all_initiative_slots()
+            init_list = il
+
         # ── Setup map & initiative for non-multi_pvp modes ──
-        # (multi_pvp already handles its own map & initiative above)
-        if mode != 'multi_pvp':
+        # (multi_pvp and classic_melee already handle their own map & initiative above)
+        if mode not in ('multi_pvp', 'classic_melee'):
             map_data = data.get('map')
             if not map_data:
                 w, h = map(int, _battle_setting('DEFAULT_MAP_SIZE').split('x'))

@@ -79,6 +79,8 @@ def combat_value(engine, team):
             target = engine._resolve_uid(effect.get('targetUserId', ''))
             shields_by_uid[target] = shields_by_uid.get(target, 0) + effect.get('value', 0)
     entries = list(engine._battle_unit_entries())
+    is_melee = bool(getattr(engine, '_is_melee_battle', False))
+    team_totals = {} if is_melee else None
     value = 0.0
     for entry in entries:
         uid = entry['userId']
@@ -118,7 +120,20 @@ def combat_value(engine, team):
             magnitude = base_magnitude + max(-limit, min(limit, magnitude - base_magnitude))
         if entry.get('isSummon'):
             magnitude *= 0.55
-        value += magnitude if entry.get('team') == team else -magnitude
+        if is_melee:
+            et = entry.get('team', 'Y')
+            team_totals[et] = team_totals.get(et, 0.0) + magnitude
+        else:
+            value += magnitude if entry.get('team') == team else -magnitude
+    if is_melee:
+        own = team_totals.get(team, 0.0)
+        opps = [v for t, v in team_totals.items() if t != team and v > 0.0]
+        if not opps:
+            return own + 500.0
+        max_opp = max(opps)
+        avg_opp = sum(opps) / len(opps)
+        alive_teams = len(opps) + (1 if own > 0.0 else 0)
+        return own - 0.65 * max_opp - 0.35 * avg_opp - 12.0 * max(0, alive_teams - 2)
     return value
 
 
@@ -261,6 +276,9 @@ def choose_combat_action(engine, uid, config=None):
     config = config or getattr(engine, '_ai_config', {})
     started = time.perf_counter()
     policy = config.get('combat_policy', 'heuristic-v2')
+    if getattr(engine, '_is_melee_battle', False) and policy == 'network-v2':
+        # 2-team network weights are not trained for 3/5-team FFA; use Max^n search instead.
+        policy = 'search-v2'
     rows = legal_actions(engine, uid)
     if not rows:
         return Decision(BattleAction('.i end'), reason='无可执行动作', policy=policy)
@@ -375,6 +393,8 @@ def choose_combat_action(engine, uid, config=None):
                         else None
                     )
                     if active and active.get('team') != team and not active.get('isSummon'):
+                        active_team = active.get('team')
+                        is_melee = bool(getattr(best_node, '_is_melee_battle', False))
                         responses = []
                         for _, response, _ in legal_actions(best_node, active['userId'], limit=2):
                             if time.perf_counter() >= root_deadline or expanded_nodes >= root_nodes:
@@ -383,9 +403,16 @@ def choose_combat_action(engine, uid, config=None):
                             expanded_nodes += 1
                             outcome = step(child, active['userId'], response)
                             if outcome is None or getattr(outcome, 'committed', True):
-                                responses.append(combat_value(child, team))
+                                if is_melee:
+                                    responses.append((combat_value(child, active_team), combat_value(child, team)))
+                                else:
+                                    responses.append(combat_value(child, team))
                         if responses:
-                            value = min(responses)
+                            if is_melee:
+                                # Max^n rational reply: opponent picks best move for itself, we read our value.
+                                value = max(responses, key=lambda pair: pair[0])[1]
+                            else:
+                                value = min(responses)
                 totals[idx] += value
                 simulations += 1
             else:

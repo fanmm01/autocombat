@@ -12,9 +12,10 @@ import { ensureCloudInitialized } from '../platform/wechat/transport';
 import { LobbyScene } from '../scenes/LobbyScene';
 import { MatchScene } from '../scenes/MatchScene';
 import { RoomScene } from '../scenes/RoomScene';
-import { ClassicScene } from '../scenes/ClassicScene';
+import { ClassicScene, type ClassicSetupMode } from '../scenes/ClassicScene';
+import { ClassicMeleeScene } from '../scenes/ClassicMeleeScene';
 
-type ActiveSceneName = 'lobby' | 'rooms' | 'match' | 'classic';
+type ActiveSceneName = 'lobby' | 'rooms' | 'match' | 'classic' | 'classic_melee';
 
 class MiniGameApp {
   readonly stage: Stage;
@@ -23,12 +24,14 @@ class MiniGameApp {
   private activeName: ActiveSceneName = 'lobby';
   private foreground = true;
   private shareRoomCode: string | null = null;
+  private shareMeleeRoomCode: string | null = null;
   private transitionAt = -Infinity;
 
   private readonly lobby: LobbyScene;
   private readonly rooms: RoomScene;
   private readonly match: MatchScene;
   private readonly classic: ClassicScene;
+  private readonly classicMelee: ClassicMeleeScene;
 
   constructor() {
     ensureCloudInitialized();
@@ -46,13 +49,13 @@ class MiniGameApp {
       },
       openMatch: match => this.switchToMatch(match),
       openRooms: () => this.switchToRooms(),
-      openClassic: () => {
+      openClassic: (initialMode?: ClassicSetupMode) => {
         this.stage.cancelTouch(); this.stage.feedback.mixer.stop();
         this.leaveCurrent();
         this.activeName = 'classic';
         this.transitionAt = Date.now();
         this.stage.bgm.setSceneContext('setup');
-        this.classic.onEnter();
+        this.classic.onEnter(initialMode);
       },
     });
 
@@ -79,14 +82,29 @@ class MiniGameApp {
       getCatalog: (ruleset = 'standard') => this.catalogs.get(ruleset) ?? null,
       backToLobby: () => this.switchToLobby(),
     });
-    this.classic = new ClassicScene(this.stage, () => this.switchToLobby(), () => this.account?.id ?? null);
+    this.classic = new ClassicScene(
+      this.stage,
+      () => this.switchToLobby(),
+      () => this.account?.id ?? null,
+      () => this.switchToClassicMelee(),
+    );
+    this.classicMelee = new ClassicMeleeScene({
+      stage: this.stage,
+      backToClassic: () => this.switchToClassic(),
+      getAccountId: () => this.account?.id ?? null,
+      setShareMeleeRoomCode: code => {
+        this.shareMeleeRoomCode = code;
+      },
+    });
 
     this.setupLifecycle();
     this.setupShare();
     this.lobby.onEnter();
 
     const launch = wx.getLaunchOptionsSync();
-    if (launch.query?.room) {
+    if (launch.query?.melee_room) {
+      void this.tryJoinInviteMeleeRoom(launch.query.melee_room);
+    } else if (launch.query?.room) {
       void this.tryJoinInviteRoom(launch.query.room);
     }
 
@@ -130,11 +148,44 @@ class MiniGameApp {
     }
   }
 
+  private switchToClassic(): void {
+    this.stage.cancelTouch(); this.stage.feedback.mixer.stop();
+    this.leaveCurrent();
+    this.activeName = 'classic';
+    this.transitionAt = Date.now();
+    this.stage.bgm.setSceneContext('setup');
+    this.classic.onEnter();
+  }
+
+  private switchToClassicMelee(initialLobbyCode?: string): void {
+    this.stage.cancelTouch(); this.stage.feedback.mixer.stop();
+    this.leaveCurrent();
+    this.activeName = 'classic_melee';
+    this.transitionAt = Date.now();
+    this.stage.bgm.setSceneContext('setup');
+    this.classicMelee.onEnter(initialLobbyCode);
+  }
+
   private leaveCurrent(): void {
+    this.stage.dismissDialog();
     if (this.activeName === 'lobby') this.lobby.onLeave();
     else if (this.activeName === 'rooms') this.rooms.onLeave();
     else if (this.activeName === 'match') this.match.onLeave();
     else if (this.activeName === 'classic') this.classic.onLeave();
+    else if (this.activeName === 'classic_melee') this.classicMelee.onLeave();
+  }
+
+  private async tryJoinInviteMeleeRoom(code: string): Promise<void> {
+    try {
+      await this.lobby.refreshAll();
+      if (!this.account) {
+        this.stage.showToast(`收到混战房间邀请 ${code}，请先登录账号`);
+        return;
+      }
+      this.switchToClassicMelee(code);
+    } catch (err) {
+      this.stage.showToast(err instanceof Error ? err.message : `加入混战房间 ${code} 失败`);
+    }
   }
 
   private async tryJoinInviteRoom(code: string): Promise<void> {
@@ -163,7 +214,10 @@ class MiniGameApp {
       if (this.activeName === 'rooms') this.rooms.setForeground(true);
       if (this.activeName === 'match') this.match.setForeground(true);
       if (this.activeName === 'classic') this.classic.setForeground(true);
-      if (res?.query?.room) {
+      if (this.activeName === 'classic_melee') this.classicMelee.setForeground(true);
+      if (res?.query?.melee_room) {
+        void this.tryJoinInviteMeleeRoom(res.query.melee_room);
+      } else if (res?.query?.room) {
         void this.tryJoinInviteRoom(res.query.room);
       }
     });
@@ -172,6 +226,7 @@ class MiniGameApp {
       if (this.activeName === 'rooms') this.rooms.setForeground(false);
       if (this.activeName === 'match') this.match.setForeground(false);
       if (this.activeName === 'classic') this.classic.setForeground(false);
+      if (this.activeName === 'classic_melee') this.classicMelee.setForeground(false);
     });
   }
 
@@ -181,6 +236,12 @@ class MiniGameApp {
       menus: ['shareAppMessage', 'shareTimeline'],
     });
     wx.onShareAppMessage?.(() => {
+      if (this.shareMeleeRoomCode) {
+        return {
+          title: `来经典 3/5 队混战开黑！房间码 ${this.shareMeleeRoomCode}`,
+          query: `melee_room=${this.shareMeleeRoomCode}`,
+        };
+      }
       if (this.shareRoomCode) {
         return {
           title: `来星序自走棋开黑！房间码 ${this.shareRoomCode}`,
@@ -204,7 +265,8 @@ class MiniGameApp {
         transitioning ||
         this.stage.needs60 ||
         (this.activeName === 'match' && this.match.animating) ||
-        (this.activeName === 'classic' && this.classic.animating);
+        (this.activeName === 'classic' && this.classic.animating) ||
+        (this.activeName === 'classic_melee' && this.classicMelee.animating);
       const interval = needs60 ? 0 : 1000 / 30;
       if (!this.foreground || time - lastFrame < interval) { requestAnimationFrame(tick); return; }
       lastFrame = time;
@@ -213,6 +275,7 @@ class MiniGameApp {
       else if (this.activeName === 'rooms') this.rooms.render();
       else if (this.activeName === 'match') this.match.render();
       else if (this.activeName === 'classic') this.classic.render();
+      else if (this.activeName === 'classic_melee') this.classicMelee.render();
       // Astral curtain transition on scene switches (200ms, zero allocations)
       const transElapsed = Date.now() - this.transitionAt;
       if (transElapsed >= 0 && transElapsed < 200 && this.stage.feedback.settings.quality !== 'minimal') {

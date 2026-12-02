@@ -15,8 +15,9 @@ class Reactions:
 
     def state(self, room, eng, uid):
         key = self.key(eng, uid)
-        if room.get('classic'):
-            return dict(enabled=True, choice=room['classic']['policies'].get(key, 'auto'), remaining=None, revision=0)
+        classic_meta = room.get('classic') or room.get('classic_melee')
+        if classic_meta:
+            return dict(enabled=True, choice=classic_meta['policies'].get(key, 'auto'), remaining=None, revision=0)
         p = room.get('auto_reactions', {}).get(key, {})
         return dict(enabled=p.get('remaining', 0) > 0, choice=p.get('choice', 'dodge'),
                     remaining=p.get('remaining', 0), revision=room.get('auto_versions', {}).get(key, 0))
@@ -39,7 +40,7 @@ class Reactions:
         data = c['body']()
         with c['guard'], c['ns']['_lock']:
             room = c['room_for'](code)
-            if room.get('classic'):
+            if room.get('classic') or room.get('classic_melee'):
                 raise BadRequest('请使用经典模式的反应策略按钮')
             eng = c['engine_for'](room)
             uid = data.get('uid')
@@ -90,10 +91,11 @@ class Reactions:
         if not p or eng._get_state().get('phase') != 'active':
             return False
         uid = eng._resolve_uid(p.get('def_uid', ''))
-        if room.get('classic'):
+        classic_meta = room.get('classic') or room.get('classic_melee')
+        if classic_meta:
             from ai.v2.ai_reactions import reaction_values
             key = self.key(eng, uid)
-            choice = room['classic']['policies'].get(key, 'auto')
+            choice = classic_meta['policies'].get(key, 'auto')
             if choice == 'auto' or not p.get('can_' + choice, choice != 'block'):
                 scores = reaction_values(eng, p.get('atk_uid') or p.get('caster_id'), uid,
                                          p.get('can_dodge', True), p.get('can_counter', True),

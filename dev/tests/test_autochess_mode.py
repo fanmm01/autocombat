@@ -947,6 +947,88 @@ class AutoChessModeTests(unittest.TestCase):
         self.assertEqual(restored.pool['Y6'], 5)
         self.assertEqual(AutoChessMatch.from_dict(restored.to_dict()).pool, restored.pool)
 
+    def test_practice_lobby_variable_player_counts(self):
+        expected_hp = {4: 58, 6: 60, 8: 62, 10: 65}
+        for count in (4, 6, 8, 10):
+            with self.subTest(player_count=count):
+                match = AutoChessMatch(mode='lobby4', player_count=count, seed=100 + count)
+                self.assertEqual(match.player_count, count)
+                self.assertEqual(len(match.commanders), count)
+                self.assertEqual(match.commanders['P1']['max_hp'], expected_hp[count])
+                self.assertEqual(match.pool_counts, ac_cat.get_pool_counts(count))
+                names = [cmd['name'] for cmd in match.commanders.values()]
+                self.assertEqual(len(names), len(set(names)))
+                pairs = match._pair_lobby_opponents()
+                self.assertEqual(len(pairs), count // 2)
+                pub = match.to_public_dict()
+                self.assertEqual(pub['player_count'], count)
+                self.assertEqual(len(pub['commanders']), count)
+
+                saved = match.to_dict()
+                self.assertEqual(saved['player_count'], count)
+                restored = AutoChessMatch.from_dict(saved)
+                self.assertEqual(restored.player_count, count)
+                self.assertEqual(restored.pool_counts, ac_cat.get_pool_counts(count))
+
+                # Legacy save without explicit player_count infers from commanders
+                legacy = copy.deepcopy(saved)
+                legacy.pop('player_count', None)
+                legacy_restored = AutoChessMatch.from_dict(legacy)
+                self.assertEqual(legacy_restored.player_count, count)
+
+        for bad in (2, 5, 7, 12, True, 'abc'):
+            with self.subTest(bad_player_count=bad):
+                with self.assertRaises(ValueError):
+                    AutoChessMatch(mode='lobby4', player_count=bad, seed=7)
+
+    def test_practice_top_half_account_stats_and_http_validation(self):
+        import secrets
+
+        client = backend.app.test_client()
+        ac_ui = backend.app.extensions['combat_ui']['autochess']
+        store = backend.app.extensions['combat_ui']['store']
+        uname = f'prac_{secrets.token_hex(3)}'
+        reg = client.post('/api/ui/autochess/auth/register', json={'username': uname, 'password': 'pw_practice_123'})
+        self.assertEqual(reg.status_code, 200)
+        acc_id = reg.get_json()['account']['id']
+        created_mid = None
+        try:
+            # 6-player lobby: top half is <= 3
+            acc = ac_ui.auth.record_match_result(acc_id, placement=3, mode='lobby4', player_count=6)
+            self.assertEqual(acc['stats']['top2'], 1)
+            acc = ac_ui.auth.record_match_result(acc_id, placement=4, mode='lobby4', player_count=6)
+            self.assertEqual(acc['stats']['top2'], 1)
+
+            # 10-player lobby: top half is <= 5
+            acc = ac_ui.auth.record_match_result(acc_id, placement=5, mode='lobby4', player_count=10)
+            self.assertEqual(acc['stats']['top2'], 2)
+            acc = ac_ui.auth.record_match_result(acc_id, placement=6, mode='lobby4', player_count=10)
+            self.assertEqual(acc['stats']['top2'], 2)
+
+            bad = client.post('/api/ui/autochess/matches', json={'mode': 'lobby4', 'player_count': 5})
+            self.assertEqual(bad.status_code, 400)
+
+            ok = client.post(
+                '/api/ui/autochess/matches',
+                json={'mode': 'lobby4', 'player_count': 10, 'ruleset': 'half_hs', 'seed': 33},
+            )
+            self.assertEqual(ok.status_code, 200, ok.get_data(as_text=True))
+            match_data = ok.get_json()['match']
+            created_mid = match_data['id']
+            self.assertEqual(match_data['player_count'], 10)
+            self.assertEqual(len(match_data['commanders']), 10)
+
+            listing = client.get('/api/ui/autochess/matches').get_json()['matches']
+            row = next((r for r in listing if r['id'] == created_mid), None)
+            self.assertIsNotNone(row)
+            self.assertEqual(row['player_count'], 10)
+        finally:
+            if created_mid:
+                ac_ui.matches.pop(created_mid, None)
+                ac_ui.versions.pop(created_mid, None)
+                store.delete('autochess_match', created_mid)
+            store.delete('autochess_account', acc_id)
+
 
 if __name__ == '__main__':
     unittest.main()

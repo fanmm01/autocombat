@@ -34,7 +34,6 @@ import { ApiError } from '../platform/wechat/transport';
 import {
   PALETTE,
   Stage,
-  confirmAction,
   costColor,
   drawButton,
   drawClippedText,
@@ -71,6 +70,15 @@ import {
 import { PrepMotionController } from '../rendering/prepMotion';
 import { AutoChessCombatVfx, framePaceMultiplier } from '../rendering/autochessCombatVfx';
 import { EndgameChoreographer } from '../rendering/endgameMotion';
+import {
+  autoChessBarWidth,
+  autoChessUnitRadius,
+  collapseAutoChessSummonPoses,
+  drawSummonStackBadge,
+  drawSummonStackRings,
+  resolveSummonTokenVisual,
+  traceHexagonPath,
+} from '../rendering/summonDisplay';
 
 export interface MatchHost {
   stage: Stage;
@@ -170,6 +178,7 @@ export class MatchScene {
   private readonly benchRects = new Map<number, { x: number; y: number; w: number; h: number }>();
   private readonly shopPoints = new Map<number, Point>();
   private readonly commanderPoints = new Map<string, Point>();
+  private standingsScroll = 0;
   private goldHudPoint: Point = { x: 520, y: 29 };
   private hpHudPoint: Point = { x: 400, y: 29 };
 
@@ -239,6 +248,7 @@ export class MatchScene {
     this.combatSpeed = DEFAULT_COMBAT_SPEED;
     this.roomVersion = -1;
     this.selectedUnitId = null;
+    this.standingsScroll = 0;
     this.hideRoundResult = false;
 
     const frames = match.combat_frames || [];
@@ -1653,6 +1663,7 @@ export class MatchScene {
       { fontSize: 17, menuFeedback: true, menuCue: 'menu_tab' },
     );
 
+    const lobbyCount = m.player_count || m.commanders?.length || 4;
     const modeLabel =
       m.mode === 'pve12'
         ? 'PvE 12关'
@@ -1661,8 +1672,8 @@ export class MatchScene {
           : m.mode === 'pvp_room'
             ? `联机 ${this.room?.code || ''}`
             : m.ruleset === 'half_hs'
-              ? '4人演习'
-              : '4人标准';
+              ? `${lobbyCount}人演习`
+              : `${lobbyCount}人常态`;
     const leftSec = this.getPrepRemainingSec(m);
     const resultLeftSec = this.getRoundResultRemainingSec(m);
     const urgentPrep = m.phase === 'prep' && leftSec !== null && leftSec <= 5;
@@ -1681,12 +1692,12 @@ export class MatchScene {
               : '回合结算'
             : '已结束';
 
-    const rulesetPrefix = m.ruleset === 'half_hs' ? '半变身·' : '';
+    const rulesetPrefix = m.ruleset === 'half_hs' ? '觉醒·' : '';
     drawPill(
       ctx,
       padX + 98,
       15,
-      152,
+      166,
       32,
       'rgba(156,134,236,0.16)',
       PALETTE.violet,
@@ -1696,7 +1707,7 @@ export class MatchScene {
     );
 
     // Phase pill with urgent breathing pulse
-    const phasePillX = padX + 256;
+    const phasePillX = padX + 270;
     const phasePillW = 106;
     const pulse = this.quality === 'minimal' ? 0.5 : 0.5 + 0.5 * Math.sin(now / 180);
     if (urgentPhase && this.quality !== 'minimal') {
@@ -1730,7 +1741,7 @@ export class MatchScene {
         '投降',
         () => {
           void (async () => {
-            if (await confirmAction('确认投降', '确定放弃当前对局并直接结算排名吗？')) {
+            if (await this.host.stage.confirm('确认投降', '确定放弃当前对局并直接结算排名吗？', { tone: 'danger', confirmText: '确认投降' })) {
               await this.dispatchAction('surrender');
             }
           })();
@@ -2141,9 +2152,26 @@ export class MatchScene {
     const ctx = stage.ctx;
 
     drawGlassPanel(ctx, { x, y, w, h }, { radius: 13 });
+    const list = m.commanders || [];
+    const visibleRows = Math.min(8, list.length);
+    const listTop = y + 38;
+    const listViewportH = Math.max(40, h - 44);
+    const rowH = Math.min(47, Math.floor(listViewportH / Math.max(1, visibleRows)) - 3);
+    const pitch = rowH + 3;
+    const totalH = list.length * pitch;
+    const scrollable = list.length > 8 && totalH > listViewportH;
+    const maxScroll = scrollable ? Math.max(0, totalH - listViewportH) : 0;
+    if (!scrollable) {
+      this.standingsScroll = 0;
+    } else if (this.standingsScroll > maxScroll) {
+      this.standingsScroll = maxScroll;
+    } else if (this.standingsScroll < 0) {
+      this.standingsScroll = 0;
+    }
+
     drawClippedText(
       ctx,
-      this.room ? '玩家排行 (点击观战)' : '指挥官排行 (点击观战)',
+      this.room ? '玩家排行 (点击观战)' : scrollable ? `指挥官排行 (${list.length}人·可滑)` : '指挥官排行 (点击观战)',
       x + 14,
       y + 22,
       w - 28,
@@ -2151,29 +2179,54 @@ export class MatchScene {
       '700 18px "PingFang SC", sans-serif',
     );
 
-    const list = m.commanders || [];
-    const maxRows = Math.min(8, list.length);
-    const rowH = Math.min(47, Math.floor((h - 44) / Math.max(1, maxRows)) - 3);
-    const pitch = rowH + 3;
-    this.endgame.syncCommanders(list.slice(0, maxRows), y + 38, pitch, now, this.quality);
-    this.commanderPoints.clear();
+    if (scrollable) {
+      stage.addScrollZone({
+        x: x + 8,
+        y: listTop,
+        w: w - 16,
+        h: listViewportH,
+        key: 'match-standings',
+        contentHeight: totalH,
+        getOffset: () => this.standingsScroll,
+        onScroll: next => {
+          this.standingsScroll = Math.max(0, Math.min(maxScroll, next));
+        },
+      });
+    }
 
-    for (let i = 0; i < maxRows; i += 1) {
+    this.endgame.syncCommanders(list, listTop, pitch, now, this.quality);
+    this.commanderPoints.clear();
+    const scroll = this.standingsScroll;
+    const cardW = scrollable ? w - 26 : w - 20;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x + 6, listTop, w - 12, listViewportH);
+    ctx.clip();
+
+    for (let i = 0; i < list.length; i += 1) {
       const c = list[i];
-      const fallbackY = y + 38 + i * pitch;
+      const fallbackY = listTop + i * pitch;
       const anim = this.endgame.getCommanderAnim(c.id, fallbackY, now, this.quality);
-      const ry = anim.y;
+      const ry = anim.y - scroll;
+      const hitTop = fallbackY - scroll;
+      const clampedPointY = Math.max(listTop + 12, Math.min(listTop + listViewportH - 12, ry + rowH * 0.5));
+      this.commanderPoints.set(c.id, { x: x + w * 0.5, y: clampedPointY });
+
+      if (ry + rowH < listTop - 4 || ry > listTop + listViewportH + 4) {
+        continue;
+      }
+
       const rx = x + 10 + anim.hitShake;
       const isMe = c.id === m.player.id;
       const isSpectating = m.watching_cid === c.id;
-      this.commanderPoints.set(c.id, { x: x + w * 0.5, y: ry + rowH * 0.5 });
 
       ctx.save();
       fillRoundRect(
         ctx,
         rx,
         ry,
-        w - 20,
+        cardW,
         rowH,
         8,
         anim.hitFlash > 0
@@ -2188,7 +2241,7 @@ export class MatchScene {
         ctx,
         rx,
         ry,
-        w - 20,
+        cardW,
         rowH,
         8,
         anim.hitFlash > 0
@@ -2209,27 +2262,27 @@ export class MatchScene {
         `${c.name}${c.is_human && !isMe ? ' [人]' : ''}`,
         rx + 8,
         ry + rowH * 0.36,
-        w - 94,
+        cardW - 74,
         labelColor,
         '700 16px "PingFang SC", sans-serif',
       );
 
       if (c.eliminated) {
         ctx.save();
-        const sx = rx + w - 42;
+        const sx = rx + cardW - 22;
         const sy = ry + rowH * 0.36;
         if (anim.elimStampScale !== 1) {
           ctx.translate(sx, sy);
           ctx.scale(anim.elimStampScale, anim.elimStampScale);
           ctx.translate(-sx, -sy);
         }
-        drawClippedText(ctx, `#${c.placement || '-'}`, rx + w - 26, sy, 64, PALETTE.rose, '700 16px sans-serif', 'right', 'middle');
+        drawClippedText(ctx, `#${c.placement || '-'}`, rx + cardW - 6, sy, 64, PALETTE.rose, '700 16px sans-serif', 'right', 'middle');
         ctx.restore();
       } else {
         drawClippedText(
           ctx,
           `${c.hp}HP`,
-          rx + w - 26,
+          rx + cardW - 6,
           ry + rowH * 0.36,
           72,
           c.hp <= 25 ? PALETTE.rose : PALETTE.emerald,
@@ -2240,7 +2293,7 @@ export class MatchScene {
       }
 
       // Smooth HP bar with amber ghost trail
-      const barW = w - 36;
+      const barW = cardW - 16;
       const maxHp = Math.max(1, c.max_hp);
       drawProgressBar(ctx, rx + 8, ry + rowH - 9.5, barW, 4.5, anim.lagHp / maxHp, '#101528', '#f4dca1', 2);
       drawProgressBar(
@@ -2256,18 +2309,31 @@ export class MatchScene {
       );
 
       // Floating hit damage popup
-      this.endgame.renderCommanderHitPopup(ctx, rx + w - 26, ry + 8, anim.hitDmg, anim.dmgPopupAlpha, anim.dmgPopupLift);
+      this.endgame.renderCommanderHitPopup(ctx, rx + cardW - 6, ry + 8, anim.hitDmg, anim.dmgPopupAlpha, anim.dmgPopupLift);
       ctx.restore();
 
-      if (m.phase !== 'finished' && (!c.eliminated || isMe)) {
+      const visTop = Math.max(listTop, hitTop);
+      const visBottom = Math.min(listTop + listViewportH, hitTop + rowH);
+      if (visBottom - visTop >= 12 && m.phase !== 'finished' && (!c.eliminated || isMe)) {
         stage.addHitRegion({
           x: x + 10,
-          y: fallbackY,
-          w: w - 20,
-          h: rowH,
+          y: visTop,
+          w: cardW,
+          h: visBottom - visTop,
           onTap: () => this.selectSpectate(c.id),
         });
       }
+    }
+    ctx.restore();
+
+    if (scrollable && maxScroll > 0) {
+      const trackX = x + w - 10;
+      const trackY = listTop + 2;
+      const trackH = Math.max(24, listViewportH - 4);
+      const thumbH = Math.max(28, Math.round((listViewportH / totalH) * trackH));
+      const thumbY = trackY + Math.round((scroll / maxScroll) * (trackH - thumbH));
+      fillRoundRect(ctx, trackX, trackY, 4, trackH, 2, 'rgba(130, 145, 200, 0.22)');
+      fillRoundRect(ctx, trackX, thumbY, 4, thumbH, 2, 'rgba(176, 152, 255, 0.78)');
     }
 
     if (m.pve_wave && m.phase !== 'finished') {
@@ -2275,7 +2341,7 @@ export class MatchScene {
       drawButton(
         stage,
         ctx,
-        { x: x + 10, y: y + 40 + maxRows * pitch, w: w - 20, h: 42 },
+        { x: x + 10, y: listTop + 2 + visibleRows * pitch, w: w - 20, h: 42 },
         wave.name,
         () => this.selectSpectate(wave.id),
         {
@@ -2739,7 +2805,6 @@ export class MatchScene {
     m: AutoChessMatchState,
     bounds: { x: number; y: number; w: number; h: number },
   ): void {
-    const radius = Math.max(13, Math.floor(cellSize * 0.31));
     const g = this.boardGeometry;
     if (!g) return;
     const now = this.motion.time;
@@ -2759,11 +2824,20 @@ export class MatchScene {
       this.playback.progress,
       minimal,
     );
-    const labels: { pose: (typeof poses)[number]; center: Point; entranceAlpha: number }[] = [];
+    const renderPoses = collapseAutoChessSummonPoses(poses);
+    const labels: {
+      pose: (typeof poses)[number];
+      stackCount: number;
+      memberUids: string[];
+      unitRadius: number;
+      center: Point;
+      entranceAlpha: number;
+    }[] = [];
     let enemyIndex = 0;
 
     // L3: Draw combat unit entities with opening warp-in, breathing, directional hit recoil & block shield arcs
-    for (const pose of poses) {
+    for (const item of renderPoses) {
+      const { pose, stackCount, memberUids } = item;
       const u = pose.unit;
       if (pose.alpha <= 0) continue;
 
@@ -2773,14 +2847,16 @@ export class MatchScene {
           : { alpha: 1, scale: 1, dropY: 0, beamAlpha: 0 };
       if (entrance.alpha <= 0.01) continue;
 
+      const unitRadius = autoChessUnitRadius(cellSize, u.is_summon, u.size ?? 1);
       const center = {
         x: g.gx + (pose.x + 0.5) * cellSize,
         y: g.gy + (pose.y + 0.5) * cellSize + entrance.dropY,
       };
-      labels.push({ pose, center, entranceAlpha: entrance.alpha });
+      labels.push({ pose, stackCount, memberUids, unitRadius, center, entranceAlpha: entrance.alpha });
 
       const teamColor = u.team === 'Y' ? PALETTE.cyan : PALETTE.rose;
-      const accent = this.unitAccent(u.serial);
+      const summonVisual = u.is_summon ? resolveSummonTokenVisual(u.name, this.unitAccent(u.serial)) : null;
+      const accent = summonVisual ? summonVisual.accent : this.unitAccent(u.serial);
       const rig = this.combatVfx.unitTransform(u.uid, u.flying, now, this.quality);
       const altitude = pose.height * cellSize + (rig.dy < 0 && u.flying ? -rig.dy : 0);
 
@@ -2789,15 +2865,20 @@ export class MatchScene {
 
       // Ground shadow (shrinks & softens with flying altitude)
       const shadowScale = Math.max(0.42, 0.74 - altitude / Math.max(40, cellSize * 1.8));
-      ctx.fillStyle = `rgba(4, 6, 16, ${Math.max(0.14, 0.34 - altitude * 0.004)})`;
-      fillShadowOval(ctx, center.x, center.y + pose.height * cellSize + radius * 0.72, radius * shadowScale, radius * shadowScale * 0.45);
+      ctx.fillStyle = `rgba(4, 6, 16, ${Math.max(0.14, (u.is_summon ? 0.28 : 0.34) - altitude * 0.004)})`;
+      fillShadowOval(
+        ctx,
+        center.x,
+        center.y + pose.height * cellSize + unitRadius * 0.72,
+        unitRadius * shadowScale,
+        unitRadius * shadowScale * 0.45,
+      );
 
-      // Summon faint hexagram base ring
+      // Summon faint hexagram base contour
       if (u.is_summon && !minimal) {
-        ctx.strokeStyle = 'rgba(204, 162, 255, 0.48)';
-        ctx.lineWidth = 1.3;
-        ctx.beginPath();
-        ctx.arc(center.x, center.y + radius * 0.35, radius * 0.9, 0, Math.PI * 2);
+        ctx.strokeStyle = `${accent}78`;
+        ctx.lineWidth = 1.1;
+        traceHexagonPath(ctx, center.x, center.y + unitRadius * 0.16, unitRadius * 1.24);
         ctx.stroke();
       }
 
@@ -2809,16 +2890,20 @@ export class MatchScene {
       ctx.scale(sx, sy);
       ctx.translate(-center.x, -center.y);
 
+      if (u.is_summon && stackCount > 1) {
+        drawSummonStackRings(ctx, center.x, center.y - 3, unitRadius, stackCount, teamColor, minimal);
+      }
+
       const star = u.star ?? (u.team === 'Y' && !u.is_summon ? ownStarFallback.get(u.serial) ?? 1 : 1);
       badgeSpriteCache.draw(
         ctx,
         center.x,
         center.y - 3,
-        radius,
-        this.unitEmblem(u.serial, u.is_summon),
+        unitRadius,
+        summonVisual ? summonVisual.emblem : this.unitEmblem(u.serial, false),
         accent,
         star >= 3 && !u.is_summon ? '#ffe081' : teamColor,
-        this.unitCustomImage(u.serial, u.team, true, m),
+        u.is_summon ? null : this.unitCustomImage(u.serial, u.team, true, m),
         u.is_summon,
       );
 
@@ -2827,8 +2912,12 @@ export class MatchScene {
       if (flashAlpha > 0.02) {
         ctx.fillStyle = rig.flashColor || '#ffffff';
         ctx.globalAlpha = flashAlpha * pose.alpha * entrance.alpha;
-        ctx.beginPath();
-        ctx.arc(center.x, center.y - 3, radius, 0, Math.PI * 2);
+        if (u.is_summon) {
+          traceHexagonPath(ctx, center.x, center.y - 3, unitRadius * 1.06);
+        } else {
+          ctx.beginPath();
+          ctx.arc(center.x, center.y - 3, unitRadius, 0, Math.PI * 2);
+        }
         ctx.fill();
       }
       ctx.restore();
@@ -2839,9 +2928,9 @@ export class MatchScene {
         ctx.save();
         ctx.globalAlpha = rig.blockArc.alpha;
         ctx.strokeStyle = '#8beeff';
-        ctx.lineWidth = 3.2;
+        ctx.lineWidth = u.is_summon ? 2.4 : 3.2;
         ctx.beginPath();
-        ctx.arc(center.x, center.y - 3, radius + 6, ang - 0.85, ang + 0.85);
+        ctx.arc(center.x, center.y - 3, unitRadius + (u.is_summon ? 4 : 6), ang - 0.85, ang + 0.85);
         ctx.stroke();
         ctx.restore();
       }
@@ -2850,13 +2939,16 @@ export class MatchScene {
     // L4: Dual-glow skill shapes, projectiles, rings, and pooled physics sparks (below tactical labels)
     this.combatVfx.renderSkillLayer(ctx, cellCenter, cellSize, now, this.quality);
 
-    // L5: Tactical unit bars (HP + lag ghost + Shield + MP + Star + Name) always above VFX
+    // L5: Tactical unit bars (HP + lag ghost + Shield + MP + Star + Name + Stack count) always above VFX
     const activeActorUid = this.playback.frame?.actor_uid;
-    for (const { pose, center, entranceAlpha } of labels) {
+    for (const { pose, stackCount, memberUids, unitRadius, center, entranceAlpha } of labels) {
       const u = pose.unit;
-      const barW = Math.max(28, cellSize * 0.78);
+      const barW = autoChessBarWidth(cellSize, u.is_summon, u.size ?? 1);
+      const hpH = u.is_summon ? 4 : 5;
+      const subH = u.is_summon ? 2 : 2.5;
+      const subStep = subH + 1;
       const barX = center.x - barW / 2;
-      const barY = center.y + radius + 1;
+      const barY = center.y + unitRadius + 1;
       const maxHp = Math.max(1, u.max_hp);
       const maxMp = Math.max(1, u.max_mp || Math.max(10, u.mp));
       const star = u.star ?? (u.team === 'Y' && !u.is_summon ? ownStarFallback.get(u.serial) ?? 1 : 1);
@@ -2867,41 +2959,47 @@ export class MatchScene {
       // Dark backing plate for crisp legibility over bright VFX
       const hasShield = pose.shield > 0;
       const hasMp = u.mp > 0 || (u.max_mp ?? 0) > 0;
-      const plateH = 7 + (hasMp ? 3.5 : 0) + (hasShield ? 3.5 : 0);
+      const plateH = hpH + 2 + (hasMp ? subStep : 0) + (hasShield ? subStep : 0);
       fillRoundRect(ctx, barX - 1, barY - 1, barW + 2, plateH, 2.5, 'rgba(8, 11, 24, 0.86)');
 
       // HP ghost bar + live HP bar
-      drawProgressBar(ctx, barX, barY, barW, 5, pose.lagHp / maxHp, '#14192e', '#f4dca1', 2);
-      drawProgressBar(ctx, barX, barY, barW, 5, pose.hp / maxHp, 'rgba(0,0,0,0)', u.team === 'Y' ? PALETTE.emerald : PALETTE.rose, 2);
+      drawProgressBar(ctx, barX, barY, barW, hpH, pose.lagHp / maxHp, '#14192e', '#f4dca1', 2);
+      drawProgressBar(ctx, barX, barY, barW, hpH, pose.hp / maxHp, 'rgba(0,0,0,0)', u.team === 'Y' ? PALETTE.emerald : PALETTE.rose, 2);
 
-      let nextBarY = barY + 6;
+      let nextBarY = barY + hpH + 1;
       if (hasMp) {
-        drawProgressBar(ctx, barX, nextBarY, barW, 2.5, Math.min(1, u.mp / maxMp), '#101426', '#98a8ff', 1.2);
-        nextBarY += 3.5;
+        drawProgressBar(ctx, barX, nextBarY, barW, subH, Math.min(1, u.mp / maxMp), '#101426', '#98a8ff', 1.2);
+        nextBarY += subStep;
       }
       if (hasShield) {
-        drawProgressBar(ctx, barX, nextBarY, barW, 2.5, Math.min(1, pose.shield / maxHp), '#101426', '#7ce8ff', 1.2);
+        drawProgressBar(ctx, barX, nextBarY, barW, subH, Math.min(1, pose.shield / maxHp), '#101426', '#7ce8ff', 1.2);
       }
 
       // Star badge (for 2-star / 3-star champions) + lightweight pill-backed name (zero strokeText / measureText)
-      const nameFs = resolveFontSize(14, { min: 11, max: 17 });
-      const nameY = center.y - radius - 9;
-      const isActor = u.uid === activeActorUid;
+      const nameFs = u.is_summon
+        ? resolveFontSize(11, { min: 10, max: 13 })
+        : resolveFontSize(14, { min: 11, max: 17 });
+      const nameY = center.y - unitRadius - (u.is_summon ? 10 : 9);
+      const isActor = Boolean(activeActorUid && (u.uid === activeActorUid || memberUids.includes(activeActorUid)));
       const starPrefix = !u.is_summon && star >= 2 ? `${'★'.repeat(star)} ` : '';
       const displayLabel = `${starPrefix}${u.name}`;
-      const maxLabelW = cellSize + 20;
+      const maxLabelW = u.is_summon ? cellSize * 1.24 : cellSize + 20;
       let estW = 0;
       for (let ci = 0; ci < displayLabel.length; ci += 1) {
         estW += displayLabel.charCodeAt(ci) > 0x7f ? nameFs : nameFs * 0.6;
       }
-      const pillW = Math.min(maxLabelW + 8, Math.max(28, estW + 10));
-      const pillH = nameFs + 5;
+      const pillW = Math.min(maxLabelW + 6, Math.max(u.is_summon ? 24 : 28, estW + (u.is_summon ? 7 : 10)));
+      const pillH = nameFs + (u.is_summon ? 3.5 : 5);
       fillRoundRect(ctx, center.x - pillW / 2, nameY - pillH / 2, pillW, pillH, 4, 'rgba(8, 11, 24, 0.78)');
       ctx.font = `700 ${nameFs}px "PingFang SC", sans-serif`;
       ctx.fillStyle = isActor ? PALETTE.gold : PALETTE.textMain;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(displayLabel, center.x, nameY + 0.5, maxLabelW);
+
+      if (u.is_summon && stackCount > 1) {
+        drawSummonStackBadge(ctx, center.x, center.y - 3, unitRadius, stackCount, '#ffd875', true);
+      }
       ctx.restore();
     }
 
@@ -3511,7 +3609,7 @@ export class MatchScene {
     const mh = 452;
     const mx = (1280 - mw) / 2;
     const my = (720 - mh) / 2;
-    const place = m.player.placement || (m.winner_id === m.player.id ? 1 : 4);
+    const place = m.player.placement || (m.winner_id === m.player.id ? 1 : (m.player_count || m.commanders?.length || 4));
     const won = place === 1;
 
     const popT = minimal ? 1 : clamp01((now - this.phaseAt) / 260);

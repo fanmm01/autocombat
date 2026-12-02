@@ -233,7 +233,7 @@ export function AutoChessAuthModal({
               </label>
 
               <div className="ac-auth-foot-note">
-                未登录也可直接体验「12波次PvE闯关」与「4人AI练习大厅」；登录后开放多人联机开房间与跨端数据互通。
+                未登录也可直接体验「12波次PvE闯关」与「多人AI演习大厅（4/6/8/10人）」；登录后开放多人联机开房间与跨端数据互通。
               </div>
 
               <div className="ac-modal-actions">
@@ -273,9 +273,9 @@ export function AutoChessAuthModal({
                 </div>
               </div>
               <div className="ac-stat-card">
-                <div className="ac-stat-label">前二 / 试炼通关</div>
+                <div className="ac-stat-label">前半段 / 试炼通关</div>
                 <div className="ac-stat-val">
-                  {account.stats.top2} 前二 · {account.stats.pve_clears} 通关
+                  {account.stats.top2} 前半 · {account.stats.pve_clears} 通关
                 </div>
               </div>
               <div className="ac-stat-card">

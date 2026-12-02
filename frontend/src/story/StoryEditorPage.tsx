@@ -7,9 +7,11 @@ import {SourceEditor} from './SourceEditor';
 import {FlowEditor} from './FlowEditor';
 import {projectGraph,graphWithFiles} from './graph';
 import {referenceForAsset} from './assets';
+import {useConfirm} from '../shared/ConfirmDialog';
 import './editor.css';
 
 export function StoryEditorPage({defaultPath,onBack,onPreview,onDirty}:{defaultPath:string;onBack:()=>void;onPreview:(run:StoryRun)=>void;onDirty:(dirty:boolean)=>void}) {
+  const confirmDialog=useConfirm();
   const [path,setPath]=useState(defaultPath),[workspace,setWorkspace]=useState<Workspace|null>(null),[tree,setTree]=useState<{path:string;text:boolean;size:number}[]>([]),[selected,setSelected]=useState('');
   const [files,setFiles]=useState<Record<string,SourceFile>>({}),[drafts,setDrafts]=useState<Record<string,string>>({}),[graphs,setGraphs]=useState<Record<string,Graph>>({}),[diagnostics,setDiagnostics]=useState<any[]>([]),[error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false),[mode,setMode]=useState(()=>window.matchMedia('(max-width: 900px)').matches?'source':'split'),[line,setLine]=useState(1),[newName,setNewName]=useState('');
   const [filesOpen,setFilesOpen]=useState(()=>!window.matchMedia('(max-width: 900px)').matches),[graphFile,setGraphFile]=useState('');
@@ -36,16 +38,16 @@ export function StoryEditorPage({defaultPath,onBack,onPreview,onDirty}:{defaultP
     try{const layout=await storyApi<SourceFile>('/workspaces/'+w.id+'/files?path=.story-editor.json');setPositions(JSON.parse(layout.content));setFiles(old=>({...old,['.story-editor.json']:layout}));}catch{setPositions({});}
     await refreshWorkspaces();
   };
-  const canSwitch=()=>!dirty||confirm('当前故事有未保存草稿，切换将丢弃这些修改。继续？');
-  const open=(target=path)=>{if(!canSwitch())return;void work(async()=>{await loadWorkspace(await storyApi<Workspace>('/workspaces/open',{path:target}));});};
-  const createWorkspace=()=>{if(!storyName.trim()||!canSwitch())return;void work(async()=>{const w=await storyApi<Workspace>('/workspaces/create',{name:storyName.trim()});await loadWorkspace(w);setStoryName('');setCreating(false);setMessage('新故事已创建');});};
+  const ensureCanSwitch=async()=>!dirty||confirmDialog({title:'丢弃未保存的草稿？',message:'当前故事有未保存草稿，切换工作区将丢弃这些修改。确定继续吗？',confirmLabel:'丢弃并切换',cancelLabel:'取消',tone:'warning'});
+  const open=async(target=path)=>{if(!(await ensureCanSwitch()))return;await work(async()=>{await loadWorkspace(await storyApi<Workspace>('/workspaces/open',{path:target}));});};
+  const createWorkspace=async()=>{if(!storyName.trim()||!(await ensureCanSwitch()))return;await work(async()=>{const w=await storyApi<Workspace>('/workspaces/create',{name:storyName.trim()});await loadWorkspace(w);setStoryName('');setCreating(false);setMessage('新故事已创建');});};
   useEffect(()=>{if(!workspace)return;const timer=setTimeout(()=>void compile(workspace,drafts),450);return()=>clearTimeout(timer);},[workspace,drafts]);
   const update=(name:string,value:string)=>setDrafts(old=>{const result={...old};if(value===files[name]?.content)delete result[name];else result[name]=value;return result;});
   const saveAll=()=>work(async()=>{const state=active.current;if(!state.workspace)return;const changes=Object.entries(state.drafts).map(([name,content])=>({path:name,content,baseHash:state.files[name]?.hash??null}));if(!changes.length)return;const result=await storyApi<{files:SourceFile[]}>('/workspaces/'+state.workspace.id+'/files',{changes});setFiles(old=>({...old,...Object.fromEntries(result.files.map(f=>[f.path,f]))}));setDrafts({});await reloadTree(state.workspace);setMessage('已保存到工作目录');});
   const content=drafts[selected]??files[selected]?.content??'';
   const create=()=>{if(!newName.trim()||!workspace)return;const name=newName.trim();setInsertion(undefined);setFiles(old=>({...old,[name]:{path:name,content:'',hash:null}}));setDrafts(old=>({...old,[name]:name.endsWith('.flow')?'@START:\n->END\n':''}));setTree(old=>[...old,{path:name,text:true,size:0}]);setSelected(name);setNewName('');};
   const rename=()=>work(async()=>{if(!workspace||!selected||!newName.trim())return;if(dirty)throw new Error('请先保存草稿，再重命名文件');const file=files[selected];await storyApi('/workspaces/'+workspace.id+'/files',{changes:[{op:'rename',path:selected,to:newName.trim(),baseHash:file.hash}]});setFiles({});await reloadTree(workspace);setSelected('');setNewName('');await compile(workspace,{});setMessage('文件与引用已更新');});
-  const remove=()=>work(async()=>{if(!workspace||!selected)return;if(!confirm('删除 '+selected+'？'))return;await storyApi('/workspaces/'+workspace.id+'/files',{changes:[{op:'delete',path:selected,baseHash:files[selected].hash}]});setSelected('');await reloadTree(workspace);});
+  const remove=async()=>{if(!workspace||!selected)return;const ok=await confirmDialog({title:'删除剧情文件',message:`确定删除「${selected}」吗？删除后将从当前工作区移除。`,confirmLabel:'确认删除',cancelLabel:'取消',tone:'danger'});if(!ok)return;await work(async()=>{await storyApi('/workspaces/'+workspace.id+'/files',{changes:[{op:'delete',path:selected,baseHash:files[selected].hash}]});setSelected('');await reloadTree(workspace);});};
   const publish=()=>work(async()=>{if(!workspace)return;if(dirty)throw new Error('请先保存所有草稿');await storyApi('/workspaces/'+workspace.id+'/publish',{});setMessage('已发布新的不可变版本；旧运行继续使用原版本');});
   const preview=()=>work(async()=>{if(!workspace)return;const run=await storyApi<StoryRun>('/workspaces/'+workspace.id+'/preview',{drafts,flow:selected.endsWith('.flow')?selected:undefined});onPreview(run);});
   const positionChange=(p:Record<string,{x:number;y:number}>)=>{const next={...positions,[selected==='__overview'?'__overview':graphFile]:p};setPositions(next);update('.story-editor.json',JSON.stringify(next,null,2));};
