@@ -80,23 +80,20 @@ async function createCanvasPage(browser, bundleCode, portraits) {
       },
       createImage() {
         const img = new Image();
-        let origSrc = '';
-        return new Proxy(img, {
-          set(target, prop, value) {
-            if (prop === 'src') {
-              origSrc = String(value || '');
-              const clean = origSrc.replace(/^\/+/, '');
-              target.src = window.__portraits[clean] || origSrc;
-              return true;
-            }
-            target[prop] = value;
-            return true;
-          },
-          get(target, prop) {
-            const val = target[prop];
-            return typeof val === 'function' ? val.bind(target) : val;
-          },
-        });
+        const protoDesc = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+        if (protoDesc && protoDesc.set && protoDesc.get) {
+          Object.defineProperty(img, 'src', {
+            configurable: true,
+            get() {
+              return protoDesc.get.call(this);
+            },
+            set(value) {
+              const clean = String(value || '').replace(/^\/+/, '');
+              protoDesc.set.call(this, window.__portraits[clean] || value);
+            },
+          });
+        }
+        return img;
       },
       loadSubpackage(opts) {
         opts?.success?.({});
@@ -130,12 +127,17 @@ async function createCanvasPage(browser, bundleCode, portraits) {
 }
 
 async function runRealtimeLoop(page, ms) {
-  await page.evaluate(durationMs => new Promise(resolve => {
+  await page.evaluate(durationMs => new Promise((resolve, reject) => {
     const start = performance.now();
     const tick = now => {
-      stage.beginFrame();
-      window.__renderScene();
-      stage.endFrame();
+      try {
+        stage.beginFrame();
+        window.__renderScene();
+        stage.endFrame();
+      } catch (err) {
+        reject(err);
+        return;
+      }
       if (now - start >= durationMs) {
         resolve();
         return;
@@ -395,6 +397,7 @@ async function recordMelee(browser, bundleCode, portraits) {
       });
       scene.active = true;
       scene.view = 'battle';
+      scene.loadChoices = async () => {};
       scene.catalog = [
         { serial: 'Y14', name: '余烬', emblem: 'meteor', color: '#d87ef0' },
         { serial: 'Y6', name: '雪人', emblem: 'snowflake', color: '#79d0f2' },
@@ -430,7 +433,7 @@ async function recordMelee(browser, bundleCode, portraits) {
           initiative: [], turn: { uid: 'm1', controller: 'p', skills: [] }, effects: [], graveyard: [], reaction: null, result: null,
         },
       };
-      scene.applyBattleRoom(structuredClone(__melee), [], true);
+      scene.applyBattleUpdate(structuredClone(__melee), []);
 
       window.__pushMelee = steps => {
         const next = structuredClone(__melee.snapshot);
@@ -444,7 +447,7 @@ async function recordMelee(browser, bundleCode, portraits) {
         const ev = { id: __melee.revision, kind: 'ai', output: '5 队混战跨阵营技能', time: Date.now(), snapshot: structuredClone(next), presentation: steps };
         __melee.history = [ev];
         __melee.latest_event = ev;
-        scene.applyBattleRoom(structuredClone(__melee), [ev]);
+        scene.applyBattleUpdate(structuredClone(__melee), [ev]);
       };
     });
 
