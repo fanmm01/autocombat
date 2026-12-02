@@ -71,6 +71,7 @@ export class LobbyScene {
   }
 
   onEnter(): void {
+    this.host.stage.bgm.setSceneContext('lobby');
     void this.refreshAll();
   }
 
@@ -240,6 +241,7 @@ export class LobbyScene {
 
     // Top bar
     fillRoundRect(ctx, 0, 0, 1280, 68, 0, 'rgba(19, 24, 46, 0.94)');
+    stage.drawTopbarSheen(ctx, 68);
     ctx.fillStyle = PALETTE.border;
     ctx.fillRect(0, 67, 1280, 1);
 
@@ -267,18 +269,18 @@ export class LobbyScene {
     drawButton(stage, ctx, { x: rx, y: 15, w: 88, h: 38 }, '百科图鉴', () => {
       this.modal = 'none';
       this.wikiModal.open('units');
-    }, { fontSize: 13 });
+    }, { fontSize: 13, menuFeedback: true, menuCue: 'menu_open' });
 
     rx -= 96;
     drawButton(stage, ctx, { x: rx, y: 15, w: 88, h: 38 }, '故事阅读', () => {
       this.modal = 'none';
       this.wikiModal.open('stories');
-    }, { fontSize: 13, border: PALETTE.cyan, color: PALETTE.cyan });
+    }, { fontSize: 13, border: PALETTE.cyan, color: PALETTE.cyan, menuFeedback: true, menuCue: 'menu_open' });
 
     rx -= 86;
     drawButton(stage, ctx, { x: rx, y: 15, w: 78, h: 38 }, '排行榜', () => {
       void this.loadLeaderboard('all');
-    }, { fontSize: 13, border: PALETTE.goldSoft, color: PALETTE.gold, disabled: !this.connected || this.busy });
+    }, { fontSize: 13, border: PALETTE.goldSoft, color: PALETTE.gold, disabled: !this.connected || this.busy, menuFeedback: true, menuCue: 'menu_open' });
 
     rx -= 148;
     const accLabel = acc ? `${acc.display_name}${acc.wx_bound ? ' [微信]' : ''}` : '登录 / 绑定';
@@ -289,6 +291,8 @@ export class LobbyScene {
       bg: acc ? '#20294c' : PALETTE.violetDark,
       border: acc ? PALETTE.violet : '#a995ff',
       disabled: !this.connected || this.busy,
+      menuFeedback: true,
+      menuCue: 'menu_open',
     });
 
     if (ranked) {
@@ -302,6 +306,8 @@ export class LobbyScene {
           bg: '#1c223b',
           border: tierColor(rk.tier_id),
           color: tierColor(rk.tier_id),
+          menuFeedback: true,
+          menuCue: 'menu_open',
         });
       }
     }
@@ -316,15 +322,19 @@ export class LobbyScene {
     strokeRoundRect(ctx, padX, colY, leftW, 56, 12, PALETTE.border, 1.2);
     drawClippedText(ctx, `战场棋盘：${arena ? arena.name : this.selectedArena}`, padX + 18, colY + 20, 340, PALETTE.textMain, '700 16px "PingFang SC", sans-serif');
     drawClippedText(ctx, arena?.description || this.statusText, padX + 18, colY + 41, 340, PALETTE.textSub, '12px "PingFang SC", sans-serif');
+    const tabX = stage.stepTabIndicator('lobby-ruleset', halfHs ? padX + leftW - 244 : padX + leftW - 348);
+    fillRoundRect(ctx, tabX, colY + 10, 94, 36, 10, 'rgba(107, 83, 196, 0.32)');
     drawButton(stage, ctx, { x: padX + leftW - 348, y: colY + 10, w: 94, h: 36 }, '标准', () => this.selectRuleset('standard'), {
-      fontSize: 13, bg: halfHs ? PALETTE.bgPanel : PALETTE.violetDark, disabled: this.busy || this.loading,
+      fontSize: 13, bg: halfHs ? PALETTE.bgPanel : PALETTE.violetDark, disabled: this.busy || this.loading, menuFeedback: true, menuCue: 'menu_tab', active: !halfHs,
     });
     drawButton(stage, ctx, { x: padX + leftW - 244, y: colY + 10, w: 94, h: 36 }, '半变身', () => this.selectRuleset('half_hs'), {
-      fontSize: 13, bg: halfHs ? PALETTE.violetDark : PALETTE.bgPanel, disabled: this.busy || this.loading,
+      fontSize: 13, bg: halfHs ? PALETTE.violetDark : PALETTE.bgPanel, disabled: this.busy || this.loading, menuFeedback: true, menuCue: 'menu_tab', active: halfHs,
     });
     drawButton(stage, ctx, { x: padX + leftW - 140, y: colY + 10, w: 126, h: 36 }, '切换棋盘', () => this.cycleArena(), {
       fontSize: 14,
       disabled: (this.host.getCatalog(this.ruleset)?.arenas.length || 0) <= 1,
+      menuFeedback: true,
+      menuCue: 'menu_tab',
     });
 
     // 2x2 Mode Grid
@@ -538,7 +548,7 @@ export class LobbyScene {
     stage.addHitRegion({ x: mx, y: my, w: mw, h: mh, onTap: () => {} });
 
     drawClippedText(ctx, '星序账号与微信登录', mx + 26, my + 34, 420, PALETTE.textMain, '700 20px "PingFang SC", sans-serif');
-    drawButton(stage, ctx, { x: mx + mw - 58, y: my + 16, w: 40, h: 34 }, '✕', () => { this.modal = 'none'; }, { fontSize: 16 });
+    drawButton(stage, ctx, { x: mx + mw - 58, y: my + 16, w: 40, h: 34 }, '✕', () => { this.modal = 'none'; }, { fontSize: 16, menuFeedback: true, menuCue: 'menu_close' });
 
     if (acc) {
       drawClippedText(ctx, `当前已登录：${acc.display_name} (@${acc.username})`, mx + 26, my + 82, mw - 52, PALETTE.emerald, '700 16px "PingFang SC", sans-serif');
@@ -607,7 +617,7 @@ export class LobbyScene {
     stage.addHitRegion({ x: mx, y: my, w: mw, h: mh, onTap: () => {} });
 
     drawClippedText(ctx, this.ruleset === 'half_hs' ? '半变身排位排行榜' : '标准排位排行榜', mx + 24, my + 32, 420, PALETTE.gold, '700 20px "PingFang SC", sans-serif');
-    drawButton(stage, ctx, { x: mx + mw - 56, y: my + 14, w: 40, h: 34 }, '✕', () => { this.modal = 'none'; }, { fontSize: 16 });
+    drawButton(stage, ctx, { x: mx + mw - 56, y: my + 14, w: 40, h: 34 }, '✕', () => { this.modal = 'none'; }, { fontSize: 16, menuFeedback: true, menuCue: 'menu_close' });
 
     const tiers = [
       ['all', '全部'],

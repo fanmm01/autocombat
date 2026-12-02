@@ -1007,6 +1007,10 @@ class AutoChessMatch:
         merged_shields.update(y_shields)
         merged_shields.update(x_shields)
         apply_opening_shields(eng, merged_shields)
+        eng._autochess_unit_stars = {
+            c['uid']: int(c.get('star', 1) or 1)
+            for c in (*y_configs, *x_configs)
+        }
         eng._autochess_team_tactics = {
             'Y': dict(SHARED_TACTICS) if self.ai_config['commander_policy'] != 'legacy' else left_cfg.get('tactics_profile'),
             'X': dict(SHARED_TACTICS) if self.ai_config['commander_policy'] != 'legacy' else right_cfg.get('tactics_profile'),
@@ -1073,6 +1077,15 @@ class AutoChessMatch:
         if 'sunset_anchors' in snap:
             res['sunset_anchors'] = [dict(anchor, coord=self._mirror_coord(anchor['coord'], w))
                                      for anchor in snap['sunset_anchors']]
+        if 'zones' in snap:
+            res['zones'] = [
+                dict(
+                    z,
+                    center=self._mirror_coord(z['center'], w),
+                    team=('X' if z.get('team') == 'Y' else 'Y' if z.get('team') == 'X' else z.get('team', '')),
+                )
+                for z in snap['zones']
+            ]
         return res
 
     def _mirror_frame_for_right(self, frame):
@@ -1375,6 +1388,8 @@ class AutoChessMatch:
             char = eng.get_char(base)
             max_hp = (char.get_attr('体力上限', hp) if char else hp) or max(hp, 1)
             mp = (char.get_attr('魔力', 0) if char else 0) or 0
+            max_mp = (char.get_attr('魔力上限', mp) if char else mp) or max(mp, 1)
+            star = int(getattr(eng, '_autochess_unit_stars', {}).get(base, 1)) if not e.get('isSummon', False) else 1
             shield = sum(
                 eff.get('value', 0) for eff in eng._get_effects()
                 if eff.get('type') == 'shield' and eng._resolve_uid(eff.get('targetUserId', '')) == base
@@ -1388,6 +1403,8 @@ class AutoChessMatch:
                 'hp': hp,
                 'max_hp': max_hp,
                 'mp': mp,
+                'max_mp': max_mp,
+                'star': star,
                 'shield': shield,
                 'flying': bool(eng._is_flying(base)),
                 'dying': bool(eng._is_dying(base)),
@@ -1406,6 +1423,17 @@ class AutoChessMatch:
         anchors = sunset_anchors(eng)
         if anchors:
             snapshot['sunset_anchors'] = anchors
+        zones = []
+        for eff in eng._get_effects():
+            if eff.get('type') == 'zone' and eff.get('center'):
+                zones.append({
+                    'center': eff.get('center', ''),
+                    'radius': int(eff.get('radius', 0) or 0),
+                    'name': str(eff.get('spellName', '') or eff.get('auxType', '') or ''),
+                    'team': str(eff.get('team', '') or ''),
+                })
+        if zones:
+            snapshot['zones'] = zones
         return snapshot
 
     def _extract_bout_outcome(self, eng):

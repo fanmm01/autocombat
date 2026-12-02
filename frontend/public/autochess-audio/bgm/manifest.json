@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "origin": "Original MusicXML 4.0 orchestration rendered via MuseScore 4 (MS Basic.sf3) and mastered via pure-NumPy float32 OLA",
+  "tracks": [
+    {
+      "id": "overture",
+      "title": "序曲（Inst.）",
+      "albumTrack": "0. 序曲（Inst.）",
+      "style": "梦幻逐步升维（浪漫主义乐曲）",
+      "file": "00_overture.mp3",
+      "url": "/ui/autochess-audio/bgm/00_overture.mp3",
+      "defaultContexts": [
+        "lobby",
+        "home"
+      ],
+      "duration_s": 109.42,
+      "bitrate_kbps": 128,
+      "sample_rate": 44100,
+      "bytes": 1751710,
+      "rms_dbfs": -17.13,
+      "peak_dbfs": -0.9,
+      "initial_silence_ms": 14.47
+    },
+    {
+      "id": "paradise_dance",
+      "title": "天堂漫游舞",
+      "albumTrack": "6. 天堂漫游舞",
+      "style": "迷幻流行",
+      "file": "06_paradise_dance.mp3",
+      "url": "/ui/autochess-audio/bgm/06_paradise_dance.mp3",
+      "defaultContexts": [
+        "prep",
+        "shop",
+        "rooms"
+      ],
+      "duration_s": 117.325,
+      "bitrate_kbps": 128,
+      "sample_rate": 44100,
+      "bytes": 1878351,
+      "rms_dbfs": -15.98,
+      "peak_dbfs": -0.78,
+      "initial_silence_ms": 9.98
+    },
+    {
+      "id": "birds_fish_scherzo",
+      "title": "花鸟鱼谐谑曲（Inst.）",
+      "albumTrack": "10. 花鸟鱼谐谑曲（Inst.）",
+      "style": "欢快旋律",
+      "file": "10_birds_fish_scherzo.mp3",
+      "url": "/ui/autochess-audio/bgm/10_birds_fish_scherzo.mp3",
+      "defaultContexts": [
+        "victory",
+        "casual",
+        "library"
+      ],
+      "duration_s": 109.088,
+      "bitrate_kbps": 128,
+      "sample_rate": 44100,
+      "bytes": 1746694,
+      "rms_dbfs": -16.26,
+      "peak_dbfs": -1.28,
+      "initial_silence_ms": 14.81
+    },
+    {
+      "id": "life_development",
+      "title": "生命展开部（Inst.）",
+      "albumTrack": "11. 生命展开部（Inst.）",
+      "style": "小调抒情",
+      "file": "11_life_development.mp3",
+      "url": "/ui/autochess-audio/bgm/11_life_development.mp3",
+      "defaultContexts": [
+        "story",
+        "setup",
+        "midgame"
+      ],
+      "duration_s": 118.615,
+      "bitrate_kbps": 128,
+      "sample_rate": 44100,
+      "bytes": 1898831,
+      "rms_dbfs": -17.12,
+      "peak_dbfs": -0.67,
+      "initial_silence_ms": 14.42
+    },
+    {
+      "id": "doomed_earth",
+      "title": "在濒临毁灭的大地上（Inst.）",
+      "albumTrack": "16. 在濒临毁灭的大地上（Inst.）",
+      "style": "迷幻/黑色摇滚",
+      "file": "16_doomed_earth.mp3",
+      "url": "/ui/autochess-audio/bgm/16_doomed_earth.mp3",
+      "defaultContexts": [
+        "combat",
+        "battle",
+        "boss"
+      ],
+      "duration_s": 131.067,
+      "bitrate_kbps": 128,
+      "sample_rate": 44100,
+      "bytes": 2098198,
+      "rms_dbfs": -16.23,
+      "peak_dbfs": -1.13,
+      "initial_silence_ms": 14.9
+    }
+  ]
+}

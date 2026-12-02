@@ -128,11 +128,20 @@ export interface AutoChessCombatUnit {
   hp: number;
   max_hp: number;
   mp: number;
+  max_mp?: number;
+  star?: number;
   shield: number;
   flying: boolean;
   dying: boolean;
   is_summon: boolean;
   coord_history: string[];
+}
+
+export interface AutoChessCombatZone {
+  center: string;
+  radius: number;
+  name?: string;
+  team?: 'Y' | 'X' | string;
 }
 
 export interface AutoChessCombatSnapshot {
@@ -144,6 +153,7 @@ export interface AutoChessCombatSnapshot {
   deploy_cols: Record<string, number[]>;
   units: AutoChessCombatUnit[];
   sunset_anchors?: { uid: string; coord: string; skill_id: 'Y19-S004' }[];
+  zones?: AutoChessCombatZone[];
 }
 
 export type AutoChessVfxKind = 'fire' | 'frost' | 'star' | 'blood' | 'heal' | 'summon' | 'slash' | 'lightning' | 'shadow' | 'arcane' | 'shield';

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ClassicApp } from '../classic/ClassicApp';
 import { AutoChessApp } from '../autochess/AutoChessApp';
+import { AudioProvider, browserAudio } from '../shared/browserAudio';
 import { isAutoChessPage, pageFromPath, pageUrl } from './navigation';
 
 export function RootApp() {
@@ -27,19 +28,25 @@ export function RootApp() {
   }, []);
 
   const switchToAutoChess = () => {
+    browserAudio.playMenuCue('menu_tab');
     window.history.pushState({ scroll: 0 }, '', pageUrl('autochess'));
     setRealm('autochess');
     window.scrollTo(0, 0);
   };
 
   const switchToClassic = () => {
+    browserAudio.playMenuCue('menu_tab');
     window.history.pushState({ scroll: 0 }, '', pageUrl('home'));
     setRealm('classic');
     window.scrollTo(0, 0);
   };
 
-  return realm === 'autochess'
-    ? <AutoChessApp onSwitchToClassic={switchToClassic} />
-    : <ClassicApp onSwitchToAutoChess={switchToAutoChess} canLeaveRef={canLeaveClassicRef} />;
+  return (
+    <AudioProvider>
+      {realm === 'autochess'
+        ? <AutoChessApp onSwitchToClassic={switchToClassic} />
+        : <ClassicApp onSwitchToAutoChess={switchToAutoChess} canLeaveRef={canLeaveClassicRef} />}
+    </AudioProvider>
+  );
 }
 

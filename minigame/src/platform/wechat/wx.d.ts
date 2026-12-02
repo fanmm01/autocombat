@@ -113,14 +113,24 @@ interface WxInnerAudioContext {
   autoplay: boolean;
   loop: boolean;
   obeyMuteSwitch: boolean;
+  paused?: boolean;
   onCanplay(cb: () => void): void;
   onError(cb: () => void): void;
+  onEnded?(cb: () => void): void;
   play(): void;
+  pause?(): void;
   stop(): void;
+  seek?(position: number): void;
   destroy(): void;
 }
 interface WxApi {
   createInnerAudioContext?(): WxInnerAudioContext;
+  loadSubpackage?(options: {
+    name: string;
+    success?: (res?: unknown) => void;
+    fail?: (err?: { errMsg?: string }) => void;
+    complete?: () => void;
+  }): unknown;
   vibrateShort?(options: { type: 'light' | 'medium' | 'heavy'; fail?: () => void }): void;
   onAudioInterruptionBegin?(cb: () => void): void;
   onAudioInterruptionEnd?(cb: () => void): void;

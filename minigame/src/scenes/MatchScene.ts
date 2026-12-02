@@ -1,13 +1,19 @@
 import { CombatPlayback, clamp01, easeOut } from '@shared/autochess/playback/CombatPlayback';
-import { CombatMotion } from '../rendering/combatMotion';
+import { CombatMotion, type Quality } from '../rendering/combatMotion';
 import { DEFAULT_COMBAT_SPEED } from '@shared/shared/playbackSettings';
 import { unitPoses, type Point } from '@shared/autochess/playback/visuals';
 import type { AutoChessUiEvent, AutoChessUiSource } from '@shared/autochess/types';
 import type { Sound } from '@shared/autochess/playback/feedback';
-import { UiMotion } from '../rendering/uiMotion';
-import { preparationEvents, synergyUpgraded } from '@shared/autochess/playback/prepFeedback';
-import { ownedDragSource, prepDrop, shopDragSource, validDragSource,
-  type PrepDragSource, type PrepDropTarget } from '@shared/autochess/playback/prepDrag';
+import { preparationEvents } from '@shared/autochess/playback/prepFeedback';
+import {
+  ownedDragSource,
+  prepDrop,
+  shopDragSource,
+  validDragSource,
+  type PrepDragSource,
+  type PrepDropTarget,
+} from '@shared/autochess/playback/prepDrag';
+import { drawMotif } from '@shared/autochess/playback/SignatureVfx';
 import {
   AUTOCHESS_ROLE_LABELS,
   getAutoChessMatch,
@@ -32,17 +38,36 @@ import {
   costColor,
   drawButton,
   drawClippedText,
-  drawEmblemBadge,
+  drawGlassPanel,
   drawPill,
   drawProgressBar,
   drawWrappedText,
   fillRoundRect,
   pointInRect,
+  roundRectPath,
   strokeRoundRect,
   tierColor,
 } from '../rendering/ui';
 import { VfxEngine } from '../rendering/vfx';
 import { WikiModal } from '../components/wikiModal';
+import { badgeSpriteCache } from '../rendering/spriteCache';
+import {
+  AUGMENT_THEMES,
+  HysteresisQuality,
+  RollingNumber,
+  SYNERGY_THEMES,
+  SpringValue,
+  drawShimmerSweep,
+  drawStarburst,
+  easeOutBack,
+  easeOutCubic,
+  hexToRgba,
+  lerp,
+  liftHex,
+} from '../rendering/motionPrimitives';
+import { PrepMotionController } from '../rendering/prepMotion';
+import { AutoChessCombatVfx, framePaceMultiplier } from '../rendering/autochessCombatVfx';
+import { EndgameChoreographer } from '../rendering/endgameMotion';
 
 export interface MatchHost {
   stage: Stage;
@@ -61,6 +86,17 @@ function formatCoord(col: number, row: number): string {
   return String.fromCharCode(65 + col) + String(row + 1);
 }
 
+function fillShadowOval(ctx: WxCanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number): void {
+  if (rx <= 0 || ry <= 0) return;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(1, ry / rx);
+  ctx.beginPath();
+  ctx.arc(0, 0, rx, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 const STANCE_LABELS: Record<string, string> = {
   aggressive: '激进',
   balanced: '均衡',
@@ -72,6 +108,20 @@ const STANCE_ORDER: Array<'aggressive' | 'balanced' | 'defensive'> = [
   'balanced',
   'defensive',
 ];
+
+interface BoardCacheMeta {
+  gx: number;
+  gy: number;
+  cols: number;
+  rows: number;
+  cellSize: number;
+  canEditBoard: boolean;
+  terrainSig: string;
+  deploySig: string;
+  padLeft: number;
+  padTop: number;
+  canvas: WxCanvas;
+}
 
 export class MatchScene {
   private readonly host: MatchHost;
@@ -90,36 +140,92 @@ export class MatchScene {
   private busy = false;
   private selectedUnitId: string | null = null;
   private hideRoundResult = false;
+
+  // Kept for full test-harness & protocol compatibility
   private readonly motion = new CombatMotion();
   private readonly playback = new CombatPlayback(() => this.motion.time);
-  private readonly uiMotion = new UiMotion();
+  private readonly uiMotion = new PrepMotionController();
+  private readonly vfx = new VfxEngine();
+  private readonly combatVfx = new AutoChessCombatVfx();
+  private readonly endgame = new EndgameChoreographer();
+  private readonly qualityMonitor = new HysteresisQuality();
+
   private foreground = true;
   private baselineNext = false;
   private retryAfter = 0;
   private phaseAt = 0;
+  private enterAt = 0;
+  private spectateAnimAt = -Infinity;
   private resultSounded = false;
   private lastUpdate = 0;
-  private perfWindowAt = 0;
-  private perfFrames = 0;
-  private autoQuality: 'standard' | 'smooth' | 'minimal' = 'standard';
+  private rawWall = 0;
+  private pacedClock = 0;
+  private currentQuality: Quality = 'standard';
+
   private boardGeometry: { gx: number; gy: number; cell: number; cols: number; rows: number } | null = null;
   private readonly benchRects = new Map<number, { x: number; y: number; w: number; h: number }>();
   private readonly shopPoints = new Map<number, Point>();
-  private drag: { source: PrepDragSource; x: number; y: number; phase: 'dragging' | 'submitting' | 'returning'; started: number; from: Point } | null = null;
-  private boardCache: { key: string; canvas: WxCanvas } | null = null;
+  private readonly commanderPoints = new Map<string, Point>();
+  private goldHudPoint: Point = { x: 520, y: 29 };
+  private hpHudPoint: Point = { x: 400, y: 29 };
+
+  private drag: {
+    source: PrepDragSource;
+    x: number;
+    y: number;
+    lastX: number;
+    phase: 'dragging' | 'submitting' | 'returning';
+    started: number;
+    from: Point;
+  } | null = null;
+  private readonly dragTilt = new SpringValue(0);
+
+  private boardCache: BoardCacheMeta | null = null;
   private economyNotice = '';
   private economyAt = 0;
   private shopAt = 0;
+  private lockAnimAt = -Infinity;
+  private levelUpAt = -Infinity;
   private synergyAt = 0;
+  private upgradedSynergies = new Map<string, number>();
+  private highlightedSynergyId: string | null = null;
+  private highlightedSynergyUntil = 0;
+  private lastUrgentSec = -1;
+  private urgentPulseAt = -Infinity;
+  private augmentModalAt = 0;
+  private lastAugmentSig = '';
+  private playerHpFlashAt = -Infinity;
+  private lastGold = new RollingNumber(0);
+  private lastHp = new RollingNumber(100);
+  private volleyTriggeredRound = -1;
+  private rankedCelebrated = false;
+
   private frameView = '';
-  private readonly vfx = new VfxEngine();
   private readonly wikiModal = new WikiModal();
 
   constructor(host: MatchHost) {
     this.host = host;
   }
 
+  /** Used by MiniGameApp to run 60fps during active motion and save battery at 30fps when idle. */
+  get animating(): boolean {
+    const m = this.authoritativeMatch;
+    if (!m) return false;
+    const now = Date.now();
+    if (m.phase === 'combat' || this.playback.pending > 0 || this.playback.settling) return true;
+    if (this.drag || this.uiMotion.hasActive || this.combatVfx.hasActiveFx || this.endgame.hasActive) return true;
+    if (now - this.enterAt < 400 || now - this.phaseAt < 900 || now - this.shopAt < 500 || now - this.spectateAnimAt < 260) return true;
+    if (m.phase === 'prep') {
+      const left = this.getPrepRemainingSec(m);
+      if (left !== null && left <= 5) return true;
+      if (m.player.pending_augments?.length) return true;
+    }
+    if (m.phase === 'round_result' || m.phase === 'finished') return true;
+    return false;
+  }
+
   onEnter(match: AutoChessMatchState, room?: AutoChessRoomState): void {
+    const now = Date.now();
     this.authoritativeMatch = match;
     this.room = room || null;
     this.spectateCid = null;
@@ -130,17 +236,52 @@ export class MatchScene {
     this.roomVersion = -1;
     this.selectedUnitId = null;
     this.hideRoundResult = false;
+
     const frames = match.combat_frames || [];
-    this.motion.clear();
+    this.motion.clear(now);
+    this.combatVfx.clear(now);
+    this.endgame.clear();
+    this.qualityMonitor.reset();
     this.host.stage.feedback.setCombat(match.phase === 'combat');
-    this.playback.reset(`${match.id}:${match.round_num}:${match.watching_cid ?? match.player.id}`,
-      match.live_snapshot ?? frames[frames.length - 1]?.snapshot ?? null, frames[frames.length - 1]?.seq ?? -1);
+    this.playback.reset(
+      `${match.id}:${match.round_num}:${match.watching_cid ?? match.player.id}`,
+      match.live_snapshot ?? frames[frames.length - 1]?.snapshot ?? null,
+      frames[frames.length - 1]?.seq ?? -1,
+    );
     this.playback.setSpeed(this.combatSpeed);
-    this.foreground = true; this.baselineNext = false; this.lastUpdate = 0;
-    this.phaseAt = Date.now(); this.resultSounded = true; this.autoQuality = 'standard'; this.perfWindowAt = 0; this.perfFrames = 0;
-    this.drag = null; this.uiMotion.clear();
+
+    this.foreground = true;
+    this.baselineNext = false;
+    this.lastUpdate = 0;
+    this.rawWall = 0;
+    this.pacedClock = 0;
+    this.phaseAt = now;
+    this.enterAt = now;
+    this.spectateAnimAt = -Infinity;
+    this.shopAt = now;
+    this.lockAnimAt = -Infinity;
+    this.levelUpAt = -Infinity;
+    this.synergyAt = 0;
+    this.upgradedSynergies.clear();
+    this.highlightedSynergyId = null;
+    this.highlightedSynergyUntil = 0;
+    this.lastUrgentSec = -1;
+    this.urgentPulseAt = -Infinity;
+    this.augmentModalAt = match.player.pending_augments?.length ? now : 0;
+    this.lastAugmentSig = (match.player.pending_augments ?? []).map(a => a.id).join(',');
+    this.playerHpFlashAt = -Infinity;
+    this.lastGold.snap(match.player.gold);
+    this.lastHp.snap(match.player.hp);
+    this.volleyTriggeredRound = match.phase === 'round_result' || match.phase === 'finished' ? match.round_num : -1;
+    this.rankedCelebrated = false;
+    this.resultSounded = true;
+    this.currentQuality = this.host.stage.feedback.settings.quality;
+
+    this.drag = null;
+    this.dragTilt.snap(0);
+    this.uiMotion.clear();
     this.frameView = `${match.id}:${match.round_num}:${match.watching_cid ?? match.player.id}`;
-    this.roundResultFallbackDeadline = match.phase === 'round_result' ? Date.now() / 1000 + 15 : 0;
+    this.roundResultFallbackDeadline = match.phase === 'round_result' ? now / 1000 + 15 : 0;
     this.vfx.clear();
     this.wikiModal.close();
     this.stopTimers();
@@ -150,6 +291,7 @@ export class MatchScene {
     } else if (match.phase === 'prep') {
       this.schedulePrepAutoStart();
     } else if (match.phase === 'combat') {
+      this.combatVfx.onCombatStart(now);
       this.scheduleCombatStep();
     } else if (match.phase === 'round_result') {
       this.scheduleRoundResultAutoNext();
@@ -160,9 +302,19 @@ export class MatchScene {
     this.viewSession += 1;
     this.pendingSpectate = false;
     this.authoritativeMatch = null;
-    this.playback.dispose(); this.uiMotion.clear(); this.drag = null; this.boardCache = null;
-    this.motion.clear(); this.host.stage.feedback.setCombat(false);
-    this.host.stage.cancelTouch(); this.host.stage.feedback.mixer.stop();
+    this.playback.dispose();
+    this.uiMotion.clear();
+    this.drag = null;
+    this.dragTilt.snap(0);
+    this.boardCache = null;
+    this.motion.clear();
+    this.combatVfx.clear();
+    this.endgame.clear();
+    this.qualityMonitor.reset();
+    badgeSpriteCache.clear();
+    this.host.stage.feedback.setCombat(false);
+    this.host.stage.cancelTouch();
+    this.host.stage.feedback.mixer.stop();
     this.room = null;
     this.stopTimers();
     this.vfx.clear();
@@ -170,51 +322,196 @@ export class MatchScene {
   }
 
   setForeground(active: boolean): void {
-    this.foreground = active; this.lastUpdate = 0; this.baselineNext = true;
-    this.vfx.clear(); this.uiMotion.clear(); this.drag = null; this.host.stage.cancelTouch();
+    this.foreground = active;
+    this.lastUpdate = 0;
+    this.rawWall = 0;
+    this.pacedClock = 0;
+    this.baselineNext = true;
+    this.vfx.clear();
+    this.uiMotion.clear();
+    this.drag = null;
+    this.dragTilt.snap(0);
+    this.host.stage.cancelTouch();
     this.motion.clear();
+    this.combatVfx.clear();
+    this.endgame.clear();
+    if (!active) badgeSpriteCache.clear();
     this.playback.skipToLatest(this.authoritativeMatch?.live_snapshot ?? this.playback.snapshot);
     this.roomPoller?.setForeground(active);
-    this.clearPrepTimer(); this.clearRoundResultTimer();
-    if (this.combatTimer !== null) { clearTimeout(this.combatTimer); this.combatTimer = null; }
-    if (!active) { this.viewSession++; this.busy = false; return; }
-    if (this.room) { this.roomVersion = -1; }
-    else if (this.authoritativeMatch) { this.pendingSpectate = true; void this.refreshSpectate(); }
+    this.clearPrepTimer();
+    this.clearRoundResultTimer();
+    if (this.combatTimer !== null) {
+      clearTimeout(this.combatTimer);
+      this.combatTimer = null;
+    }
+    if (!active) {
+      this.viewSession++;
+      this.busy = false;
+      return;
+    }
+    if (this.room) {
+      this.roomVersion = -1;
+    } else if (this.authoritativeMatch) {
+      this.pendingSpectate = true;
+      void this.refreshSpectate();
+    }
   }
 
-  private get quality(): 'standard' | 'smooth' | 'minimal' {
-    const requested = this.host.stage.feedback.settings.quality;
-    const order = ['standard', 'smooth', 'minimal'] as const;
-    return order[Math.max(order.indexOf(requested), order.indexOf(this.autoQuality))];
+  private get quality(): Quality {
+    return this.currentQuality;
+  }
+
+  private cellCenterFor(coord: string): Point | null {
+    const g = this.boardGeometry;
+    if (!g) return null;
+    const [c, r] = parseCoord(coord);
+    if (c < 0 || r < 0 || c >= g.cols || r >= g.rows) return null;
+    return {
+      x: g.gx + c * g.cell + g.cell / 2,
+      y: g.gy + r * g.cell + g.cell / 2,
+    };
   }
 
   private update(now: number): void {
     if (!this.foreground) return;
-    if (this.quality === 'minimal') this.uiMotion.clear();
-    const dt = this.lastUpdate ? now - this.lastUpdate : 16; this.lastUpdate = now;
-    if (!this.perfWindowAt || dt >= 1000) { this.perfWindowAt = now; this.perfFrames = 0; }
-    this.perfFrames++;
-    if (now - this.perfWindowAt >= 3000) {
-      if (this.perfFrames * 1000 / (now - this.perfWindowAt) < 35) this.autoQuality = this.quality === 'standard' ? 'smooth' : 'minimal';
-      this.perfWindowAt = now; this.perfFrames = 0;
+    const requested = this.host.stage.feedback.settings.quality;
+    const activeAnim =
+      this.authoritativeMatch?.phase === 'combat' ||
+      this.playback.pending > 0 ||
+      this.uiMotion.hasActive ||
+      this.combatVfx.hasActiveFx;
+    this.currentQuality = this.qualityMonitor.sample(now, activeAnim, requested);
+
+    const dt = this.lastUpdate ? Math.min(80, Math.max(0, now - this.lastUpdate)) : 16;
+    this.lastUpdate = now;
+
+    if (this.quality === 'minimal') {
+      this.uiMotion.clear();
+      this.dragTilt.snap(0);
+    } else {
+      this.dragTilt.step(dt, 240, 22);
+      if (this.drag?.phase !== 'dragging') this.dragTilt.target = 0;
     }
+
+    this.uiMotion.update(now, this.quality);
+    const m = this.authoritativeMatch;
+    const celebrateChamp =
+      Boolean(m && m.phase === 'finished' && !this.playback.settling) &&
+      (m!.player.placement === 1 || m!.winner_id === m!.player.id);
+    this.endgame.update(now, this.quality, celebrateChamp);
+
+    // Content-adaptive combat visual clock (leaves shared CombatPlayback untouched)
     this.playback.setSpeed(this.combatSpeed);
+    const rawDt = this.rawWall ? Math.min(80, Math.max(0, now - this.rawWall)) : 0;
+    this.rawWall = now;
+    const pace = framePaceMultiplier(this.playback.frame, this.playback.pending, this.combatSpeed, this.quality);
+    this.pacedClock = this.pacedClock ? this.pacedClock + rawDt * pace : now;
+
     const previous = this.playback.frame;
-    const visualNow = this.motion.tick(now, this.quality, this.combatSpeed);
-    for (const frame of this.playback.update(visualNow)) this.vfx.trigger(frame.vfx_events, frame, this.playback.previous);
+    const visualNow = this.motion.tick(this.pacedClock, this.quality, this.combatSpeed);
+    for (const frame of this.playback.update(visualNow)) {
+      this.vfx.trigger(frame.vfx_events, frame, this.playback.previous);
+    }
     const frame = this.playback.frame;
     if (!frame && previous) this.vfx.clear();
+
     this.motion.observe(frame, this.playback.progress, this.playback.slotMs, this.quality, this.combatSpeed);
-    if (this.drag?.phase === 'returning' && now - this.drag.started >= 180) this.drag = null;
-    const m = this.authoritativeMatch;
-    if (m && ['round_result', 'finished'].includes(m.phase) && now - this.phaseAt >= 1000 && this.playback.settling) {
-      this.playback.skipToLatest(m.live_snapshot ?? this.playback.snapshot); this.motion.clear(); this.vfx.clear();
+    const combatSnap = m && m.phase !== 'prep' ? this.playback.snapshot ?? frame?.snapshot ?? null : null;
+    this.combatVfx.update(
+      visualNow,
+      this.quality,
+      combatSnap,
+      frame,
+      this.playback.previous,
+      this.playback.progress,
+      this.playback.slotMs,
+      coord => this.cellCenterFor(coord),
+      this.boardGeometry?.cell ?? 46,
+      this.host.stage.feedback.settings,
+      this.combatSpeed,
+    );
+    // Keep motion.particles accurate for matrix tests (<= 72 / 24 / 0)
+    this.motion.particles = this.combatVfx.sparks.active;
+
+    if (this.drag?.phase === 'returning' && now - this.drag.started >= 180) {
+      this.drag = null;
     }
+
+    if (m && ['round_result', 'finished'].includes(m.phase) && now - this.phaseAt >= 1000 && this.playback.settling) {
+      this.playback.skipToLatest(m.live_snapshot ?? this.playback.snapshot);
+      this.motion.clear(now);
+      this.combatVfx.clear(now);
+      this.vfx.clear();
+    }
+
+    // Trigger post-combat survivor damage volley once combat playback finishes settling
+    if (
+      m &&
+      ['round_result', 'finished'].includes(m.phase) &&
+      !this.playback.settling &&
+      this.volleyTriggeredRound !== m.round_num
+    ) {
+      this.volleyTriggeredRound = m.round_num;
+      const rep = m.last_round_report;
+      if (rep && rep.hp_damage > 0 && this.quality !== 'minimal') {
+        const opp = (m.commanders || []).find(c => c.name === rep.opponent_name && c.id !== m.player.id);
+        const targetPt = rep.won
+          ? (opp ? this.commanderPoints.get(opp.id) : undefined) ?? { x: 1140, y: 180 }
+          : this.commanderPoints.get(m.player.id) ?? this.hpHudPoint;
+        this.endgame.launchCommanderVolley(
+          combatSnap ?? m.live_snapshot,
+          rep.won,
+          rep.hp_damage,
+          coord => this.cellCenterFor(coord),
+          targetPt,
+          now,
+          this.quality,
+          () => {
+            if (!rep.won) this.playerHpFlashAt = Date.now();
+          },
+        );
+      }
+    }
+
+    // Prep countdown 3-2-1 pulse & light haptic
+    if (m?.phase === 'prep' && !m.player.pending_augments?.length) {
+      const leftSec = this.getPrepRemainingSec(m);
+      if (leftSec !== null && leftSec >= 1 && leftSec <= 3 && leftSec !== this.lastUrgentSec) {
+        this.lastUrgentSec = leftSec;
+        this.urgentPulseAt = now;
+        if (this.quality !== 'minimal' && this.host.stage.feedback.settings.vibration) {
+          try {
+            wx.vibrateShort?.({ type: 'light', fail: () => {} });
+          } catch {
+            /* Optional hardware. */
+          }
+        }
+      } else if (leftSec === null || leftSec > 3) {
+        this.lastUrgentSec = -1;
+      }
+    }
+
+    // Ranked promotion / shield burst timed with LP bar fill
+    if (m?.phase === 'finished' && !this.playback.settling && m.ranked_settlement && !this.rankedCelebrated) {
+      if (now - this.phaseAt >= 520) {
+        this.rankedCelebrated = true;
+        const rs = m.ranked_settlement;
+        if (rs.promoted) {
+          this.endgame.triggerPromotionBurst(640, 352, tierColor(rs.new_rank.tier_id), this.quality);
+        } else if (rs.shield_card_used) {
+          this.endgame.triggerShieldShatter(640, 352, this.quality);
+        }
+      }
+    }
+
     this.host.stage.feedback.setCombat(m?.phase === 'combat' || this.playback.settling);
     if (m?.phase === 'combat') this.scheduleCombatStep();
     if (m && ['round_result', 'finished'].includes(m.phase) && !this.playback.settling && !this.resultSounded) {
       this.resultSounded = true;
-      this.host.stage.feedback.play((m.phase === 'finished' ? m.winner_id === m.player.id : m.last_round_report?.won) ? 'win' : 'lose', true);
+      this.host.stage.feedback.play(
+        (m.phase === 'finished' ? m.winner_id === m.player.id : m.last_round_report?.won) ? 'win' : 'lose',
+        true,
+      );
     }
   }
 
@@ -362,46 +659,125 @@ export class MatchScene {
   }
 
   private applyMatchUpdate(next: AutoChessMatchState): void {
-    if (next.phase === 'prep' && !this.room && !this.pendingSpectate &&
-        next.watching_cid === next.player.id && this.spectateCid) {
+    if (
+      next.phase === 'prep' &&
+      !this.room &&
+      !this.pendingSpectate &&
+      next.watching_cid === next.player.id &&
+      this.spectateCid
+    ) {
       this.spectateCid = null;
     }
     const prev = this.authoritativeMatch;
     const prevPhase = prev?.phase;
     this.authoritativeMatch = next;
+
     if (this.drag?.phase === 'dragging' && !validDragSource(next, this.drag.source)) {
       this.drag = null;
       this.host.stage.cancelTouch();
     }
-    const now = Date.now();
-    if (prevPhase !== next.phase) {
-      this.phaseAt = now; this.resultSounded = false; this.drag = null;
-      this.host.stage.cancelTouch(); this.uiMotion.clear();
-      this.host.stage.feedback.setCombat(next.phase === 'combat');
-      if (prevPhase === 'prep' && next.phase === 'combat' && !this.baselineNext) this.host.stage.feedback.play('augment', true);
-    }
-    if (prev && prev.round_num === next.round_num) {
-      const delta = next.player.gold - prev.player.gold;
-      if (delta || next.player.level !== prev.player.level) {
-        this.economyNotice = `${delta ? `${delta > 0 ? '+' : ''}${delta}G` : ''}${next.player.level > prev.player.level ? ' 人口 +1' : ''}`;
-        this.economyAt = now;
-      }
-      if (synergyUpgraded(prev, next)) this.synergyAt = now;
 
+    const now = Date.now();
+    this.lastGold.set(next.player.gold, now, 300);
+    if (next.player.hp < this.lastHp.target) {
+      this.playerHpFlashAt = now;
     }
+    this.lastHp.set(next.player.hp, now, 340);
+
+    // Augment appearance timestamp for staggered card rise
+    const augSig = (next.player.pending_augments ?? []).map(a => a.id).join(',');
+    if (augSig && augSig !== this.lastAugmentSig) {
+      this.augmentModalAt = now;
+    }
+    this.lastAugmentSig = augSig;
+
+    if (prevPhase !== next.phase) {
+      this.phaseAt = now;
+      this.resultSounded = false;
+      this.rankedCelebrated = false;
+      this.drag = null;
+      this.dragTilt.snap(0);
+      this.host.stage.cancelTouch();
+      this.uiMotion.clear();
+      this.host.stage.feedback.setCombat(next.phase === 'combat');
+      this.host.stage.bgm.setSceneContext(
+        next.phase === 'combat'
+          ? 'combat'
+          : next.phase === 'round_result' || next.phase === 'finished'
+            ? 'victory'
+            : 'prep',
+      );
+      if (prevPhase === 'prep' && next.phase === 'combat' && !this.baselineNext) {
+        this.combatVfx.onCombatStart(now);
+        this.host.stage.feedback.play('augment', true);
+      }
+      if (next.phase === 'prep') {
+        this.shopAt = now;
+      }
+    }
+
+    if (prev && prev.round_num === next.round_num) {
+      const leveledUp = next.player.level > prev.player.level;
+      if (leveledUp) {
+        this.economyNotice = '人口 +1';
+        this.economyAt = now;
+        this.levelUpAt = now;
+        const g = this.boardGeometry;
+        if (g && this.quality !== 'minimal') {
+          const deployCols = next.map.deploy_cols?.Y ?? [0, 1, 2];
+          const minC = Math.min(...deployCols);
+          const maxC = Math.max(...deployCols);
+          this.uiMotion.triggerBoardSweep(
+            { x: g.gx + minC * g.cell, y: g.gy, w: (maxC - minC + 1) * g.cell, h: g.rows * g.cell },
+            PALETTE.gold,
+            now,
+          );
+          this.uiMotion.rings.spawn(this.goldHudPoint.x + 115, 29, 10, 56, PALETTE.gold, 420, 2.4, true);
+        }
+      }
+
+      // Detect individual upgraded synergies for targeted row highlight & board constellation beams
+      for (const s of next.player.synergies ?? []) {
+        const oldTier = prev.player.synergies.find(p => p.id === s.id)?.active_tier?.count ?? 0;
+        const newTier = s.active_tier?.count ?? 0;
+        if (newTier > oldTier) {
+          this.synergyAt = now;
+          this.upgradedSynergies.set(s.id, now);
+          const pts = next.player.board
+            .filter(u => u.coord && u.traits.includes(s.id))
+            .map(u => this.cellCenterFor(u.coord!))
+            .filter((pt): pt is Point => !!pt);
+          this.uiMotion.triggerSynergyResonance(s.id, pts, this.quality);
+        }
+      }
+    }
+
     const frames = next.combat_frames || [];
     const latest = frames[frames.length - 1];
     const snapshot = next.live_snapshot ?? latest?.snapshot ?? null;
     const view = `${next.id}:${next.round_num}:${next.watching_cid ?? next.player.id}`;
     if (view !== this.frameView || this.baselineNext || next.phase === 'prep' || next.player.skip_combat) {
-      this.motion.clear(); this.playback.reset(view, snapshot, latest?.seq ?? -1); this.vfx.clear();
+      this.motion.clear(now);
+      this.combatVfx.clear(now);
+      this.rawWall = 0;
+      this.pacedClock = 0;
+      this.playback.reset(view, snapshot, latest?.seq ?? -1);
+      this.vfx.clear();
       this.baselineNext = false;
     } else {
-      if (!this.playback.snapshot && frames[0]) this.playback.reset(view, frames[0].snapshot, frames[0].seq ?? -1);
-      if (!this.playback.enqueue(frames, snapshot, !!this.room)) { this.vfx.clear(); this.motion.clear(); }
+      if (!this.playback.snapshot && frames[0]) {
+        this.playback.reset(view, frames[0].snapshot, frames[0].seq ?? -1);
+      }
+      if (!this.playback.enqueue(frames, snapshot, !!this.room)) {
+        this.vfx.clear();
+        this.motion.clear(now);
+        this.combatVfx.clear(now);
+      }
     }
     this.frameView = view;
-    if (next.phase === 'round_result' || next.phase === 'finished') this.playback.finish();
+    if (next.phase === 'round_result' || next.phase === 'finished') {
+      this.playback.finish();
+    }
 
     if (prevPhase !== 'round_result' && next.phase === 'round_result') {
       this.hideRoundResult = false;
@@ -415,6 +791,7 @@ export class MatchScene {
     }
     if (next.phase !== 'prep') {
       this.selectedUnitId = null;
+      this.highlightedSynergyId = null;
     }
 
     if (!this.room && next.phase === 'prep') {
@@ -432,11 +809,30 @@ export class MatchScene {
   }
 
   private scheduleCombatStep(): void {
-    if (!this.foreground || this.room || !this.authoritativeMatch || this.authoritativeMatch.phase !== 'combat' ||
-      this.busy || this.pendingSpectate || this.combatTimer !== null || this.playback.pending > 2 || Date.now() < this.retryAfter) return;
+    if (
+      !this.foreground ||
+      this.room ||
+      !this.authoritativeMatch ||
+      this.authoritativeMatch.phase !== 'combat' ||
+      this.busy ||
+      this.pendingSpectate ||
+      this.combatTimer !== null ||
+      this.playback.pending > 2 ||
+      Date.now() < this.retryAfter
+    ) {
+      return;
+    }
     this.combatTimer = setTimeout(() => {
       this.combatTimer = null;
-      if (!this.foreground || this.busy || this.room || this.authoritativeMatch?.phase !== 'combat' || this.playback.pending > 2) return;
+      if (
+        !this.foreground ||
+        this.busy ||
+        this.room ||
+        this.authoritativeMatch?.phase !== 'combat' ||
+        this.playback.pending > 2
+      ) {
+        return;
+      }
       void this.dispatchAction('step_combat', { steps: 4 }, true);
     }, 0) as unknown as number;
   }
@@ -446,8 +842,15 @@ export class MatchScene {
     const target = cid === this.authoritativeMatch.player.id ? null : cid;
     if (target === this.spectateCid) return;
     this.spectateCid = target;
-    this.baselineNext = true; this.playback.dispose(); this.vfx.clear(); this.uiMotion.clear();
-    this.drag = null; this.host.stage.cancelTouch();
+    this.spectateAnimAt = Date.now();
+    this.baselineNext = true;
+    this.playback.dispose();
+    this.vfx.clear();
+    this.combatVfx.clear();
+    this.uiMotion.clear();
+    this.drag = null;
+    this.dragTilt.snap(0);
+    this.host.stage.cancelTouch();
     this.selectedUnitId = null;
     if (this.room) {
       this.roomVersion = -1;
@@ -495,16 +898,44 @@ export class MatchScene {
     const session = this.viewSession;
     const target = this.spectateCid;
     const before = this.authoritativeMatch;
-    if (action === 'skip_combat' || action === 'resolve_combat') {
-      this.playback.skipToLatest(this.authoritativeMatch.live_snapshot ?? this.playback.snapshot); this.vfx.clear(); this.baselineNext = true;
+
+    // Capture source screen coordinate before sell/stance mutations remove or alter the unit
+    let actionOriginPt: Point | null = null;
+    if (action === 'sell' && typeof payload.unit_id === 'string') {
+      const soldUnit = this.allOwnedUnits(before).find(u => u.id === payload.unit_id);
+      if (this.drag?.source.kind === 'owned' && this.drag.source.position.id === payload.unit_id) {
+        actionOriginPt = { x: this.drag.x, y: this.drag.y };
+      } else if (soldUnit) {
+        actionOriginPt = this.locate(soldUnit);
+      }
+    } else if (action === 'set_stance' && typeof payload.unit_id === 'string') {
+      const u = this.allOwnedUnits(before).find(x => x.id === payload.unit_id);
+      if (u) actionOriginPt = this.locate(u);
     }
+
+    if (action === 'skip_combat' || action === 'resolve_combat') {
+      this.playback.skipToLatest(this.authoritativeMatch.live_snapshot ?? this.playback.snapshot);
+      this.vfx.clear();
+      this.combatVfx.clear();
+      this.baselineNext = true;
+    }
+
     let shouldBackoff = false;
     try {
       if (this.room) {
         const res = await sendRoomAction(this.room.code, action, payload, target);
         if (session !== this.viewSession) return;
         if (target === this.spectateCid) this.applyRoomUpdate(res.room);
-        if (res.ok && target === this.spectateCid && res.room.match) this.actionFeedback(action, preparationEvents(before, res.room.match, res.ui_events, action));
+        if (res.ok && target === this.spectateCid && res.room.match) {
+          this.actionFeedback(
+            action,
+            preparationEvents(before, res.room.match, res.ui_events, action),
+            before,
+            res.room.match,
+            payload,
+            actionOriginPt,
+          );
+        }
         if (!res.ok) shouldBackoff = true;
         if (!res.ok || !silentSuccess) {
           if (res.message) this.host.stage.showToast(res.message);
@@ -519,7 +950,16 @@ export class MatchScene {
           res.match.ranked_settlement = res.ranked_settlement;
         }
         if (target === this.spectateCid) this.applyMatchUpdate(res.match);
-        if (res.ok && target === this.spectateCid) this.actionFeedback(action, preparationEvents(before, res.match, res.ui_events, action));
+        if (res.ok && target === this.spectateCid) {
+          this.actionFeedback(
+            action,
+            preparationEvents(before, res.match, res.ui_events, action),
+            before,
+            res.match,
+            payload,
+            actionOriginPt,
+          );
+        }
         if (!res.ok) shouldBackoff = true;
         if (!res.ok || !silentSuccess) {
           if (res.message) this.host.stage.showToast(res.message);
@@ -528,13 +968,19 @@ export class MatchScene {
     } catch (err) {
       if (session !== this.viewSession) return;
       shouldBackoff = true;
-      // A timed-out action may have committed. Read state; never resend an economic action.
       if (!this.room && action !== 'step_combat') {
         try {
           const fresh = await getAutoChessMatch(this.authoritativeMatch!.id, undefined, target);
-          if (session === this.viewSession && target === this.spectateCid) { this.baselineNext = true; this.applyMatchUpdate(fresh); }
-        } catch { /* The next user action can retry the read. */ }
-      } else if (this.room) { this.roomVersion = -1; }
+          if (session === this.viewSession && target === this.spectateCid) {
+            this.baselineNext = true;
+            this.applyMatchUpdate(fresh);
+          }
+        } catch {
+          /* The next user action can retry the read. */
+        }
+      } else if (this.room) {
+        this.roomVersion = -1;
+      }
       if (this.room && err instanceof ApiError && err.status === 404) {
         this.stopTimers();
       }
@@ -543,7 +989,10 @@ export class MatchScene {
       if (session === this.viewSession) {
         this.busy = false;
         if (shouldBackoff) this.retryAfter = Date.now() + 1500;
-        if (this.drag?.phase === 'submitting') { this.drag.phase = 'returning'; this.drag.started = Date.now(); }
+        if (this.drag?.phase === 'submitting') {
+          this.drag.phase = 'returning';
+          this.drag.started = Date.now();
+        }
         if (!this.room && this.authoritativeMatch?.phase === 'combat') {
           this.scheduleCombatStep();
         } else if (!this.room && this.authoritativeMatch?.phase === 'prep') {
@@ -558,21 +1007,84 @@ export class MatchScene {
 
   private locate(source: AutoChessUiSource): Point | null {
     if (source.location === 'bench') {
-      const r = this.benchRects.get(source.bench_idx ?? -1); return r ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : null;
+      const r = this.benchRects.get(source.bench_idx ?? -1);
+      return r ? { x: r.x + r.w / 2, y: r.y + r.h / 2 } : null;
     }
-    const g = this.boardGeometry; if (!g || !source.coord) return null;
-    const [c, r] = parseCoord(source.coord); return { x: g.gx + (c + 0.5) * g.cell, y: g.gy + (r + 0.5) * g.cell };
+    const g = this.boardGeometry;
+    if (!g || !source.coord) return null;
+    const [c, r] = parseCoord(source.coord);
+    return { x: g.gx + (c + 0.5) * g.cell, y: g.gy + (r + 0.5) * g.cell };
   }
-  private actionFeedback(action: string, events: AutoChessUiEvent[]): void {
-    const sounds: Record<string, Sound> = { buy: 'purchase', buy_to: 'purchase', reroll: 'reroll', sell: 'sell', deploy: 'drop', swap: 'drop', recall: 'drop', move_bench: 'drop', pick_augment: 'augment' };
+
+  private actionFeedback(
+    action: string,
+    events: AutoChessUiEvent[],
+    before?: AutoChessMatchState,
+    after?: AutoChessMatchState,
+    payload?: Record<string, unknown>,
+    originPt?: Point | null,
+  ): void {
+    const now = Date.now();
+    const sounds: Record<string, Sound> = {
+      buy: 'purchase',
+      buy_to: 'purchase',
+      reroll: 'reroll',
+      sell: 'sell',
+      deploy: 'drop',
+      swap: 'drop',
+      recall: 'drop',
+      move_bench: 'drop',
+      auto_arrange: 'drop',
+      pick_augment: 'augment',
+      buy_xp: 'purchase',
+      lock_shop: 'click',
+    };
     if (sounds[action]) this.host.stage.feedback.play(sounds[action], action === 'pick_augment');
-    if (action === 'reroll') this.shopAt = Date.now();
-    if (this.quality === 'minimal' && events.some(e => e.type === 'merge')) this.host.stage.feedback.play('merge', true);
-    if (this.quality !== 'minimal') this.uiMotion.start(events, s => this.locate(s), i => this.shopPoints.get(i) ?? null, Date.now());
+    if (action === 'reroll') this.shopAt = now;
+    if (action === 'lock_shop') this.lockAnimAt = now;
+
+    if (this.quality === 'minimal' && events.some(e => e.type === 'merge')) {
+      this.host.stage.feedback.play('merge', true);
+    }
+    if (this.quality !== 'minimal') {
+      this.uiMotion.start(
+        events,
+        s => this.locate(s),
+        i => this.shopPoints.get(i) ?? null,
+        now,
+      );
+
+      // Synthesize smooth flights for deploy / recall / move_bench / auto_arrange (zero teleports!)
+      if (before && after && ['deploy', 'recall', 'move_bench', 'auto_arrange'].includes(action)) {
+        const stagger = action === 'auto_arrange' ? 28 : 0;
+        const moved = this.uiMotion.diffRelocations(before, after, events, s => this.locate(s), now, stagger);
+        if (action === 'auto_arrange' && moved > 0 && this.boardGeometry) {
+          const g = this.boardGeometry;
+          this.uiMotion.triggerBoardSweep(
+            { x: g.gx, y: g.gy, w: g.cols * g.cell, h: g.rows * g.cell },
+            PALETTE.cyan,
+            now,
+          );
+        }
+      }
+
+      // Sell coins arc to top HUD Gold capsule
+      if (action === 'sell' && originPt && before && after) {
+        const refund = Math.max(1, after.player.gold - before.player.gold);
+        this.uiMotion.triggerSellCoins(originPt, this.goldHudPoint, refund, this.quality);
+      }
+
+      // Stance pulse ripple
+      if (action === 'set_stance' && originPt && typeof payload?.stance === 'string') {
+        this.uiMotion.triggerStancePulse(originPt, payload.stance, this.quality);
+      }
+    }
     if (this.drag?.phase === 'submitting') this.drag = null;
   }
 
-  private dragHandlers(item: AutoChessOwnedUnit | AutoChessShopSlot): Pick<import('../rendering/ui').HitRegion, 'onDragStart' | 'onDragMove' | 'onDrop' | 'onDragCancel'> {
+  private dragHandlers(
+    item: AutoChessOwnedUnit | AutoChessShopSlot,
+  ): Pick<import('../rendering/ui').HitRegion, 'onDragStart' | 'onDragMove' | 'onDrop' | 'onDragCancel'> {
     const initial = this.authoritativeMatch;
     const source = initial && ('id' in item ? ownedDragSource(initial, item) : shopDragSource(initial, item));
     return {
@@ -582,23 +1094,31 @@ export class MatchScene {
         const from = source.kind === 'owned' ? this.locate(source.position) : this.shopPoints.get(source.index);
         this.uiMotion.clear();
         this.selectedUnitId = null;
-        this.drag = { source, x, y, phase: 'dragging', started: Date.now(), from: from ?? { x, y } };
+        this.dragTilt.snap(0);
+        this.drag = { source, x, y, lastX: x, phase: 'dragging', started: Date.now(), from: from ?? { x, y } };
       },
       onDragMove: (x, y) => {
         if (this.drag?.phase !== 'dragging') return;
+        const vx = x - this.drag.lastX;
+        this.drag.lastX = x;
         this.drag.x = x;
         this.drag.y = y;
+        this.dragTilt.target = Math.max(-0.22, Math.min(0.22, vx * 0.015));
       },
       onDrop: (x, y) => this.dropUnit(x, y),
-      onDragCancel: () => { this.drag = null; },
+      onDragCancel: () => {
+        this.drag = null;
+        this.dragTilt.target = 0;
+      },
     };
   }
 
   private dropTargetAt(x: number, y: number): PrepDropTarget | null {
     if (pointInRect(x, y, this.cancelDragRect)) return { location: 'cancel' };
     if (pointInRect(x, y, this.sellRect)) return { location: 'sell' };
-    if (this.drag?.source.kind === 'shop' && this.shopDragRect &&
-      pointInRect(x, y, this.shopDragRect)) return { location: 'cancel' };
+    if (this.drag?.source.kind === 'shop' && this.shopDragRect && pointInRect(x, y, this.shopDragRect)) {
+      return { location: 'cancel' };
+    }
     const g = this.boardGeometry;
     if (g && pointInRect(x, y, { x: g.gx, y: g.gy, w: g.cell * g.cols, h: g.cell * g.rows })) {
       const col = Math.floor((x - g.gx) / g.cell);
@@ -616,10 +1136,12 @@ export class MatchScene {
   private shopDragRect: { x: number; y: number; w: number; h: number } | null = null;
 
   private dropUnit(x: number, y: number): void {
-    const drag = this.drag, match = this.authoritativeMatch;
+    const drag = this.drag;
+    const match = this.authoritativeMatch;
     if (!drag || drag.phase !== 'dragging' || !match) return;
     drag.x = x;
     drag.y = y;
+    this.dragTilt.target = 0;
     const decision = this.busy ? {} : prepDrop(match, drag.source, this.dropTargetAt(x, y));
     if ('action' in decision) {
       drag.phase = 'submitting';
@@ -637,42 +1159,174 @@ export class MatchScene {
     return source?.kind === 'owned' && source.position.id === id;
   }
 
+  private unitRange(serial: string): number {
+    const meta = this.host.getCatalog(this.authoritativeMatch?.ruleset)?.units.find(u => u.serial === serial);
+    if (meta?.range) return meta.range;
+    const owned = this.authoritativeMatch && this.allOwnedUnits(this.authoritativeMatch).find(u => u.serial === serial);
+    return owned?.range ?? 1;
+  }
+
   private renderDrag(now: number): void {
-    const drag = this.drag, match = this.authoritativeMatch;
+    const drag = this.drag;
+    const match = this.authoritativeMatch;
     if (!drag || !match) return;
     const { source } = drag;
     const ctx = this.host.stage.ctx;
     let { x, y } = drag;
+
     if (drag.phase === 'returning') {
       const t = this.quality === 'minimal' ? 1 : easeOut((now - drag.started) / 180);
-      const current = source.kind === 'owned'
-        ? this.allOwnedUnits(match).find(unit => unit.id === source.position.id)
-        : undefined;
-      if (source.kind === 'owned' && !current) { this.drag = null; return; }
+      const current =
+        source.kind === 'owned'
+          ? this.allOwnedUnits(match).find(unit => unit.id === source.position.id)
+          : undefined;
+      if (source.kind === 'owned' && !current) {
+        this.drag = null;
+        return;
+      }
       const destination = (current ? this.locate(current) : null) ?? drag.from;
       x += (destination.x - x) * t;
       y += (destination.y - y) * t;
-      if (t >= 1) { this.drag = null; return; }
+      if (t >= 1) {
+        this.drag = null;
+        return;
+      }
     }
+
     if (drag.phase === 'dragging') {
+      const hoverTarget = this.dropTargetAt(drag.x, drag.y);
+      const decision = prepDrop(match, source, hoverTarget);
+
+      // Draw magnetic ghost preview & swap arc on board/bench hover
+      if ('action' in decision && hoverTarget && (hoverTarget.location === 'board' || hoverTarget.location === 'bench')) {
+        const destPt =
+          hoverTarget.location === 'board'
+            ? this.cellCenterFor(hoverTarget.coord)
+            : (() => {
+                const br = this.benchRects.get(hoverTarget.bench_idx);
+                return br ? { x: br.x + br.w / 2, y: br.y + br.h / 2 } : null;
+              })();
+        if (destPt) {
+          if (decision.action === 'swap') {
+            if (this.quality !== 'minimal') {
+              ctx.save();
+              ctx.strokeStyle = hexToRgba(PALETTE.gold, 0.82);
+              ctx.lineWidth = 2.2;
+              ctx.setLineDash([6, 4]);
+              const mx = (drag.from.x + destPt.x) / 2;
+              const my = (drag.from.y + destPt.y) / 2 - 28;
+              ctx.beginPath();
+              ctx.moveTo(drag.from.x, drag.from.y);
+              ctx.quadraticCurveTo(mx, my, destPt.x, destPt.y);
+              ctx.stroke();
+              ctx.setLineDash([]);
+              // Crisp golden swap halo around target occupant
+              ctx.strokeStyle = PALETTE.gold;
+              ctx.lineWidth = 2.4;
+              ctx.beginPath();
+              ctx.arc(destPt.x, destPt.y - 2, 22, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
+          } else {
+            ctx.save();
+            ctx.globalAlpha = 0.42;
+            badgeSpriteCache.draw(
+              ctx,
+              destPt.x,
+              destPt.y - 2,
+              17,
+              this.unitEmblem(source.serial),
+              this.unitAccent(source.serial),
+              PALETTE.gold,
+              this.unitCustomImage(source.serial, 'Y', false, match),
+            );
+            ctx.restore();
+          }
+        }
+      }
+
+      // Cancel drop zone
       const cancel = this.cancelDragRect;
-      const hover = pointInRect(drag.x, drag.y, cancel);
-      fillRoundRect(ctx, cancel.x, cancel.y, cancel.w, cancel.h, 12, hover ? '#424269' : PALETTE.bgCard);
-      strokeRoundRect(ctx, cancel.x, cancel.y, cancel.w, cancel.h, 12, hover ? PALETTE.gold : PALETTE.borderBright, 2);
-      drawClippedText(ctx, '撤回拖拽', cancel.x + cancel.w / 2, cancel.y + cancel.h / 2,
-        cancel.w - 24, PALETTE.textMain, '700 17px sans-serif', 'center', 'middle');
+      const cancelHover = pointInRect(drag.x, drag.y, cancel);
+      fillRoundRect(ctx, cancel.x, cancel.y, cancel.w, cancel.h, 12, cancelHover ? '#3c3e68' : 'rgba(26, 32, 56, 0.94)');
+      strokeRoundRect(ctx, cancel.x, cancel.y, cancel.w, cancel.h, 12, cancelHover ? PALETTE.gold : PALETTE.borderBright, cancelHover ? 2.4 : 1.6);
+      drawClippedText(
+        ctx,
+        '撤回拖拽',
+        cancel.x + cancel.w / 2,
+        cancel.y + cancel.h / 2,
+        cancel.w - 24,
+        cancelHover ? PALETTE.gold : PALETTE.textMain,
+        '700 17px "PingFang SC", sans-serif',
+        'center',
+        'middle',
+      );
+
+      // Sell drop zone (owned units only)
+      if (source.kind === 'owned') {
+        const refund =
+          source.star === 1 ? source.cost : Math.max(source.cost, Math.round(source.cost * 3 ** (source.star - 1) * 0.7));
+        const rect = this.sellRect;
+        const sellHover = pointInRect(drag.x, drag.y, rect);
+        const pulse = this.quality === 'minimal' ? 0.5 : 0.5 + 0.5 * Math.sin(now / 180);
+        fillRoundRect(
+          ctx,
+          rect.x,
+          rect.y,
+          rect.w,
+          rect.h,
+          12,
+          sellHover ? `rgba(120, 38, 68, ${0.88 + pulse * 0.1})` : 'rgba(52, 26, 48, 0.92)',
+        );
+        strokeRoundRect(
+          ctx,
+          rect.x,
+          rect.y,
+          rect.w,
+          rect.h,
+          12,
+          sellHover ? '#ff8ca8' : PALETTE.rose,
+          sellHover ? 2.8 : 1.8,
+        );
+        drawClippedText(
+          ctx,
+          `出售 ${source.name} · 返还 +${refund}G · 松手确认`,
+          rect.x + rect.w / 2,
+          rect.y + rect.h / 2,
+          rect.w - 60,
+          sellHover ? '#ffe49e' : PALETTE.rose,
+          `700 ${sellHover ? 23 : 21}px "PingFang SC", sans-serif`,
+          'center',
+          'middle',
+        );
+      }
     }
-    if (drag.phase === 'dragging' && source.kind === 'owned') {
-      const refund = source.star === 1 ? source.cost : Math.max(source.cost, Math.round(source.cost * 3 ** (source.star - 1) * 0.7));
-      const rect = this.sellRect;
-      const hover = pointInRect(drag.x, drag.y, rect);
-      fillRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, 12, hover ? '#672a43' : '#341e35');
-      strokeRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, 12, PALETTE.rose, 2);
-      drawClippedText(ctx, '出售 ' + source.name + ' · 返还 ' + refund + 'G · 松手确认',
-        rect.x + rect.w / 2, rect.y + rect.h / 2, rect.w - 60, PALETTE.rose, '700 22px sans-serif', 'center', 'middle');
+
+    // Lifted dragged token with soft shadow & spring tilt
+    const badgeR = this.quality === 'minimal' ? 19 : 25;
+    const tilt = this.quality === 'minimal' ? 0 : this.dragTilt.value;
+    ctx.save();
+    // Elevated ground shadow
+    ctx.fillStyle = 'rgba(4, 6, 16, 0.48)';
+    fillShadowOval(ctx, x, y + 10, badgeR * 0.85, badgeR * 0.42);
+
+    ctx.translate(x, y - 16);
+    if (tilt !== 0) ctx.rotate(tilt);
+    badgeSpriteCache.draw(
+      ctx,
+      0,
+      0,
+      badgeR,
+      this.unitEmblem(source.serial),
+      this.unitAccent(source.serial),
+      PALETTE.gold,
+      this.unitCustomImage(source.serial, 'Y', false, match),
+    );
+    if (source.kind === 'owned' && source.star > 1) {
+      drawClippedText(ctx, '★'.repeat(source.star), 0, -badgeR - 8, 56, PALETTE.gold, '700 11px sans-serif', 'center', 'middle');
     }
-    drawEmblemBadge(ctx, x, y - 15, this.quality === 'minimal' ? 19 : 24,
-      this.unitEmblem(source.serial), this.unitAccent(source.serial), PALETTE.gold, this.unitCustomImage(source.serial, 'Y', false, match));
+    ctx.restore();
   }
 
   private unitAccent(serial: string): string {
@@ -747,71 +1401,253 @@ export class MatchScene {
     void this.dispatchAction('deploy', { unit_id: uid, coord }, true);
   }
 
+  private renderAmbientBackdrop(ctx: WxCanvasRenderingContext2D, m: AutoChessMatchState, _now: number): void {
+    ctx.fillStyle = PALETTE.bgDeep;
+    ctx.fillRect(0, 0, 1280, 720);
+    if (this.quality === 'minimal') return;
+
+    const combatSnap = m.phase !== 'prep' ? this.playback.snapshot ?? this.playback.frame?.snapshot ?? null : null;
+    const isOvertime =
+      m.phase === 'combat' &&
+      Boolean(combatSnap && combatSnap.overtime_start_round > 0 && combatSnap.round >= combatSnap.overtime_start_round);
+    const isScouting = Boolean(m.lineup || (m.watching_cid && m.watching_cid !== m.player.id));
+
+    // Crisp 2px phase accent line below top HUD (zero radial gradients, zero ambient stars)
+    ctx.fillStyle = isOvertime
+      ? 'rgba(255, 138, 84, 0.72)'
+      : m.phase === 'combat'
+        ? 'rgba(156, 134, 236, 0.45)'
+        : isScouting
+          ? 'rgba(176, 128, 240, 0.5)'
+          : 'rgba(92, 225, 208, 0.36)';
+    ctx.fillRect(0, 58, 1280, 2);
+  }
+
   render(): void {
-    const now = Date.now(); this.update(now);
+    const now = Date.now();
+    this.update(now);
     const stage = this.host.stage;
     const ctx = stage.ctx;
     const m = this.authoritativeMatch;
     if (!m) return;
 
-    ctx.fillStyle = PALETTE.bgDeep;
-    ctx.fillRect(0, 0, 1280, 720);
+    this.renderAmbientBackdrop(ctx, m, now);
 
     const padX = Math.max(16, stage.safeLeft);
     const rightX = 1280 - Math.max(16, stage.safeRight);
 
-    this.renderTopHud(padX, rightX, m);
-    this.renderLeftSidebar(padX, 66, 206, 456, m);
-    this.renderCommandersStrip(rightX - 216, 66, 216, 456, m);
-    this.renderBoardArea(padX + 216, 66, rightX - padX - 442, 456, m);
-    this.renderBottomDock(padX, rightX, 532, 178, m);
+    // Subtle scene enter slide/fade (never blocks input)
+    const enterT = this.quality === 'minimal' ? 1 : easeOutCubic((now - this.enterAt) / 240);
+    const prepShake = this.uiMotion.shakeOffset(now, stage.feedback.settings.shake, this.quality);
 
-    if (this.quality !== 'minimal') this.uiMotion.render(ctx, now,
-      (serial, x, y, scale) => drawEmblemBadge(ctx, x, y, 18 * scale, this.unitEmblem(serial), this.unitAccent(serial), PALETTE.gold),
-      () => { stage.feedback.play('merge', true);
-        if (stage.feedback.settings.flash) { ctx.save(); ctx.globalAlpha = 0.1; ctx.fillStyle = '#ffe6ae'; ctx.fillRect(0, 0, 1280, 720); ctx.restore(); }
-      });
-    this.renderDrag(now);
-    if (this.economyNotice && now - this.economyAt < 800) {
-      ctx.save(); ctx.globalAlpha = 1 - clamp01((now - this.economyAt - 400) / 400);
-      drawClippedText(ctx, this.economyNotice, 600, 57 - (now - this.economyAt) / 70, 300, PALETTE.gold, '700 16px sans-serif', 'center', 'middle'); ctx.restore();
-    }
-    if (m.motion_protocol !== 1) drawClippedText(ctx, '服务器兼容模式 · 部分动效需更新后端', 1100, 708, 310, PALETTE.textMuted, '10px sans-serif', 'center', 'middle');
-    if (m.phase === 'combat' && this.playback.stalled) drawClippedText(ctx, '同步战况中…', 640, 510, 260, PALETTE.textMuted, '12px sans-serif', 'center', 'middle');
-    if (this.quality !== 'minimal' && now - this.phaseAt < 650 && m.phase === 'combat') {
-      ctx.save(); ctx.globalAlpha = Math.sin(clamp01((now - this.phaseAt) / 650) * Math.PI);
-      fillRoundRect(ctx, 375, 260, 530, 70, 12, '#272042');
-      drawClippedText(ctx, `第 ${m.round_num} 回合 · 星序开战`, 640, 295, 480, PALETTE.gold, '700 24px sans-serif', 'center', 'middle'); ctx.restore();
-    }
-    // Overlays
     ctx.save();
-    if (this.quality !== 'minimal') ctx.globalAlpha = easeOut((now - this.phaseAt) / 180);
-    if (m.phase === 'prep' && m.player.pending_augments && m.player.pending_augments.length > 0) {
-      this.renderAugmentModal(m);
-    } else if (m.phase === 'round_result' && m.last_round_report && !this.hideRoundResult && !this.playback.settling) {
-      this.renderRoundResultModal(m);
-    } else if (m.phase === 'finished' && !this.playback.settling) {
-      this.renderFinishedModal(m);
-    }
+    if (enterT < 1) ctx.globalAlpha = enterT;
+    if (prepShake !== 0) ctx.translate(prepShake, 0);
+
+    this.renderTopHud(padX, rightX, m, now);
+    this.renderLeftSidebar(padX, 66, 206, 456, m, now);
+    this.renderCommandersStrip(rightX - 216, 66, 216, 456, m, now);
+    this.renderBoardArea(padX + 216, 66, rightX - padX - 442, 456, m, now);
+    this.renderBottomDock(padX, rightX, 532, 178, m, now);
     ctx.restore();
+
+    // L6: Cross-region preparation flights, 2-star / 3-star merges, sell coins, synergy links
+    if (this.quality !== 'minimal') {
+      this.uiMotion.render(ctx, now, this.quality, {
+        badge: (serial, x, y, scale, star) => {
+          badgeSpriteCache.draw(
+            ctx,
+            x,
+            y,
+            18 * scale,
+            this.unitEmblem(serial),
+            this.unitAccent(serial),
+            star && star >= 3 ? '#ffe081' : PALETTE.gold,
+            this.unitCustomImage(serial, 'Y', false, m),
+          );
+        },
+        onMerge: () => {
+          stage.feedback.play('merge', true);
+        },
+        flashEnabled: stage.feedback.settings.flash,
+        shakeEnabled: stage.feedback.settings.shake,
+      });
+    }
+
+    // Drag ghost & drop zones
+    this.renderDrag(now);
+
+    // Post-combat commander damage volleys & global sparks
+    this.endgame.renderOverlay(ctx, this.quality);
+
+    // Floating economy delta notice above HUD
+    if (this.economyNotice && now - this.economyAt < 850) {
+      const et = clamp01((now - this.economyAt) / 850);
+      ctx.save();
+      ctx.globalAlpha = 1 - clamp01((et - 0.5) / 0.5);
+      drawClippedText(
+        ctx,
+        this.economyNotice,
+        this.goldHudPoint.x,
+        58 - easeOutCubic(et) * 20,
+        280,
+        PALETTE.gold,
+        '700 15px "PingFang SC", sans-serif',
+        'center',
+        'middle',
+      );
+      ctx.restore();
+    }
+
+    // Prep urgent 3-2-1 countdown pulse over board
+    if (m.phase === 'prep' && !m.player.pending_augments?.length && this.lastUrgentSec >= 1 && this.lastUrgentSec <= 3) {
+      const age = now - this.urgentPulseAt;
+      if (age >= 0 && age < 650 && this.quality !== 'minimal') {
+        const ut = age / 650;
+        const scale = lerp(1.5, 0.85, easeOutCubic(ut));
+        ctx.save();
+        ctx.globalAlpha = (1 - ut) * 0.72;
+        ctx.translate(640, 290);
+        ctx.scale(scale, scale);
+        ctx.font = '700 58px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = 'rgba(24, 10, 22, 0.85)';
+        ctx.strokeText(String(this.lastUrgentSec), 0, 0);
+        ctx.fillStyle = '#ff7b98';
+        ctx.fillText(String(this.lastUrgentSec), 0, 0);
+        ctx.restore();
+      }
+    }
+
+    if (m.motion_protocol !== 1) {
+      drawClippedText(ctx, '服务器兼容模式 · 部分动效需更新后端', 1100, 708, 310, PALETTE.textMuted, '10px sans-serif', 'center', 'middle');
+    }
+    if (m.phase === 'combat' && this.playback.stalled) {
+      drawClippedText(ctx, '同步战况中…', 640, 510, 260, PALETTE.textMuted, '12px sans-serif', 'center', 'middle');
+    }
+
+    // Diagonal astral combat opening ribbon banner
+    this.renderCombatOpeningBanner(ctx, m, now);
+
+    // Tap-to-skip overlay during brief post-combat damage volley
+    const volleyBlocking =
+      this.endgame.isVolleyBlocking(now) && ['round_result', 'finished'].includes(m.phase) && !this.playback.settling;
+    if (volleyBlocking) {
+      stage.addHitRegion({
+        x: 0,
+        y: 0,
+        w: 1280,
+        h: 720,
+        onTap: () => this.endgame.skipVolley(),
+      });
+    }
+
+    // L7: Modals (Augment / Round Result / Finished) with spring pop-in
+    const hasAugment = m.phase === 'prep' && Boolean(m.player.pending_augments?.length);
+    const hasRoundResult =
+      m.phase === 'round_result' && Boolean(m.last_round_report) && !this.hideRoundResult && !this.playback.settling && !volleyBlocking;
+    const hasFinished = m.phase === 'finished' && !this.playback.settling && !volleyBlocking;
+
+    if (hasAugment || hasRoundResult || hasFinished) {
+      ctx.save();
+      const modalBaseAt = hasAugment ? this.augmentModalAt : this.phaseAt;
+      if (this.quality !== 'minimal') {
+        ctx.globalAlpha = easeOutCubic((now - modalBaseAt) / 200);
+      }
+      if (hasAugment) this.renderAugmentModal(m, now);
+      else if (hasRoundResult) this.renderRoundResultModal(m, now);
+      else if (hasFinished) this.renderFinishedModal(m, now);
+      ctx.restore();
+    }
+
     stage.menuFeedback = true;
     this.wikiModal.render(stage, this.host.getCatalog(m.ruleset));
     stage.menuFeedback = false;
-    if (import.meta.env.DEV) drawClippedText(ctx,
-      `帧 ${this.playback.playedSeq}/${this.playback.receivedSeq} · 队列 ${this.playback.pending} · 追赶 ${this.playback.catchups} · 粒子 ${this.vfx.particles.active} · 声道 ${stage.feedback.mixer.voices}`,
-      70, 708, 1100, PALETTE.textMuted, '10px sans-serif');
+
+    if (import.meta.env.DEV) {
+      drawClippedText(
+        ctx,
+        `帧 ${this.playback.playedSeq}/${this.playback.receivedSeq} · 队列 ${this.playback.pending} · 追赶 ${this.playback.catchups} · 粒子 ${this.combatVfx.sparks.active} · 画质 ${this.quality} · 声道 ${stage.feedback.mixer.voices}`,
+        70,
+        708,
+        1100,
+        PALETTE.textMuted,
+        '10px sans-serif',
+      );
+    }
   }
 
-  private renderTopHud(padX: number, rightX: number, m: AutoChessMatchState): void {
+  private renderCombatOpeningBanner(ctx: WxCanvasRenderingContext2D, m: AutoChessMatchState, now: number): void {
+    if (this.quality === 'minimal' || m.phase !== 'combat') return;
+    const elapsed = now - this.phaseAt;
+    if (elapsed < 0 || elapsed >= 740) return;
+
+    const t = elapsed / 740;
+    const enterT = clamp01(t / 0.25);
+    const exitT = clamp01((t - 0.72) / 0.28);
+    const alpha = easeOutCubic(enterT) * (1 - exitT);
+    const slide = (1 - easeOutCubic(enterT)) * 60 - exitT * 40;
+
+    const aliveCount = (m.commanders || []).filter(c => !c.eliminated).length;
+    const isFinalDuel = m.mode !== 'pve12' && aliveCount === 2;
+    const isPveBoss = m.mode === 'pve12' && (m.round_num % 4 === 0 || m.round_num >= 12);
+    const accent = isFinalDuel ? '#ffe081' : isPveBoss ? '#ff7d6b' : PALETTE.gold;
+    const title = isFinalDuel
+      ? `★ 第 ${m.round_num} 回合 · 巅峰对决 ★`
+      : isPveBoss
+        ? `第 ${m.round_num} 关 · 星序首领战`
+        : `第 ${m.round_num} 回合 · 星序开战`;
+    const sub = m.opponent_name ? `VS ${m.opponent_name}` : m.arena_name;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // Full-width subtle astral ribbon slash
+    const cy = 294;
+    const rh = 78;
+    const grad = ctx.createLinearGradient(160, cy, 1120, cy);
+    grad.addColorStop(0, 'rgba(20, 18, 44, 0)');
+    grad.addColorStop(0.22, 'rgba(32, 24, 62, 0.92)');
+    grad.addColorStop(0.78, 'rgba(32, 24, 62, 0.92)');
+    grad.addColorStop(1, 'rgba(20, 18, 44, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(160, cy - rh / 2, 960, rh);
+
+    // Top & bottom glowing astral trim lines
+    const lineW = 540 * easeOutCubic(enterT);
+    ctx.strokeStyle = hexToRgba(accent, 0.85);
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(640 - lineW / 2, cy - rh / 2);
+    ctx.lineTo(640 + lineW / 2, cy - rh / 2);
+    ctx.moveTo(640 - lineW / 2, cy + rh / 2);
+    ctx.lineTo(640 + lineW / 2, cy + rh / 2);
+    ctx.stroke();
+
+    drawClippedText(ctx, title, 640 + slide * 0.4, cy - 11, 560, accent, '700 24px "PingFang SC", sans-serif', 'center', 'middle');
+    drawClippedText(ctx, sub, 640 - slide * 0.4, cy + 17, 460, PALETTE.textMain, '600 13px "PingFang SC", sans-serif', 'center', 'middle');
+    ctx.restore();
+  }
+
+  private renderTopHud(padX: number, rightX: number, m: AutoChessMatchState, now: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
-    fillRoundRect(ctx, 0, 0, 1280, 58, 0, 'rgba(18, 23, 44, 0.96)');
-    ctx.fillStyle = PALETTE.border;
+    fillRoundRect(ctx, 0, 0, 1280, 58, 0, 'rgba(16, 21, 42, 0.95)');
+    stage.drawTopbarSheen(ctx, 58);
+    ctx.fillStyle = 'rgba(104, 124, 186, 0.35)';
     ctx.fillRect(0, 57, 1280, 1);
 
-    drawButton(stage, ctx, { x: padX, y: 11, w: 84, h: 36 }, '← 大厅', () => {
-      this.host.backToLobby();
-    }, { fontSize: 13 });
+    drawButton(
+      stage,
+      ctx,
+      { x: padX, y: 11, w: 80, h: 36 },
+      '← 大厅',
+      () => {
+        this.host.backToLobby();
+      },
+      { fontSize: 13, menuFeedback: true, menuCue: 'menu_tab' },
+    );
 
     const modeLabel =
       m.mode === 'pve12'
@@ -819,8 +1655,10 @@ export class MatchScene {
         : m.mode === 'ranked'
           ? '8人排位'
           : m.mode === 'pvp_room'
-            ? `联机房 ${this.room?.code || ''}`
-            : m.ruleset === 'half_hs' ? '4人演习' : '4人标准';
+            ? `联机 ${this.room?.code || ''}`
+            : m.ruleset === 'half_hs'
+              ? '4人演习'
+              : '4人标准';
     const leftSec = this.getPrepRemainingSec(m);
     const resultLeftSec = this.getRoundResultRemainingSec(m);
     const urgentPrep = m.phase === 'prep' && leftSec !== null && leftSec <= 5;
@@ -839,18 +1677,38 @@ export class MatchScene {
               : '回合结算'
             : '已结束';
 
-    const rulesetPrefix = m.ruleset === 'half_hs' ? '半变身 · ' : '';
-    drawPill(ctx, padX + 90, 15, 138, 28, 'rgba(156,134,236,0.16)', PALETTE.violet, `${rulesetPrefix}${modeLabel} · R${m.round_num}`, PALETTE.textMain, 12);
+    const rulesetPrefix = m.ruleset === 'half_hs' ? '半变身·' : '';
     drawPill(
       ctx,
-      padX + 234,
+      padX + 86,
       15,
-      92,
+      128,
       28,
-      urgentPhase ? 'rgba(241, 108, 141, 0.18)' : 'rgba(92,225,208,0.12)',
+      'rgba(156,134,236,0.16)',
+      PALETTE.violet,
+      `${rulesetPrefix}${modeLabel}·R${m.round_num}`,
+      PALETTE.textMain,
+      11,
+    );
+
+    // Phase pill with urgent breathing pulse
+    const phasePillX = padX + 220;
+    const pulse = this.quality === 'minimal' ? 0.5 : 0.5 + 0.5 * Math.sin(now / 180);
+    if (urgentPhase && this.quality !== 'minimal') {
+      ctx.save();
+      strokeRoundRect(ctx, phasePillX - 2, 13, 92, 32, 16, hexToRgba(PALETTE.rose, 0.35 + pulse * 0.5), 2);
+      ctx.restore();
+    }
+    drawPill(
+      ctx,
+      phasePillX,
+      15,
+      88,
+      28,
+      urgentPhase ? 'rgba(241, 108, 141, 0.22)' : 'rgba(92,225,208,0.12)',
       urgentPhase ? PALETTE.rose : PALETTE.cyan,
       phaseLabel,
-      urgentPhase ? PALETTE.rose : PALETTE.cyan,
+      urgentPhase ? '#ff9db5' : PALETTE.cyan,
       12,
     );
 
@@ -859,31 +1717,59 @@ export class MatchScene {
 
     let rx = stage.topbarRightEdge;
     if (m.phase !== 'finished') {
-      rx -= 76;
-      drawButton(stage, ctx, { x: rx, y: 11, w: 76, h: 36 }, '投降', () => {
-        void (async () => {
-          if (await confirmAction('确认投降', '确定放弃当前对局并直接结算排名吗？')) {
-            await this.dispatchAction('surrender');
-          }
-        })();
-      }, { fontSize: 13, border: PALETTE.rose, color: PALETTE.rose, disabled: isEliminated });
+      rx -= 72;
+      drawButton(
+        stage,
+        ctx,
+        { x: rx, y: 11, w: 72, h: 36 },
+        '投降',
+        () => {
+          void (async () => {
+            if (await confirmAction('确认投降', '确定放弃当前对局并直接结算排名吗？')) {
+              await this.dispatchAction('surrender');
+            }
+          })();
+        },
+        { fontSize: 13, border: PALETTE.rose, color: PALETTE.rose, disabled: isEliminated, menuFeedback: true, menuCue: 'menu_open' },
+      );
     }
 
     if (m.phase === 'prep') {
-      rx -= 92;
-      drawButton(stage, ctx, { x: rx, y: 11, w: 84, h: 36 }, '一键布阵', () => {
-        void this.dispatchAction('auto_arrange', {}, true);
-      }, { fontSize: 13, disabled: !canPrepAct || Boolean(m.lineup) || m.player.board.length === 0 });
+      rx -= 88;
+      drawButton(
+        stage,
+        ctx,
+        { x: rx, y: 11, w: 82, h: 36 },
+        '一键布阵',
+        () => {
+          void this.dispatchAction('auto_arrange', {}, true);
+        },
+        { fontSize: 12, disabled: !canPrepAct || Boolean(m.lineup) || m.player.board.length === 0 },
+      );
     } else if (m.phase === 'combat') {
       if (!this.room) {
+        rx -= 74;
+        drawButton(
+          stage,
+          ctx,
+          { x: rx, y: 11, w: 68, h: 36 },
+          '跳过',
+          () => {
+            void this.dispatchAction('resolve_combat', {}, true);
+          },
+          { fontSize: 13, border: PALETTE.goldSoft, color: PALETTE.gold },
+        );
         rx -= 78;
-        drawButton(stage, ctx, { x: rx, y: 11, w: 70, h: 36 }, '跳过', () => {
-          void this.dispatchAction('resolve_combat', {}, true);
-        }, { fontSize: 13, border: PALETTE.goldSoft, color: PALETTE.gold });
-        rx -= 80;
-        drawButton(stage, ctx, { x: rx, y: 11, w: 72, h: 36 }, `${this.combatSpeed}x 速度`, () => {
-          this.combatSpeed = this.combatSpeed === 1 ? 2 : this.combatSpeed === 2 ? 4 : 1;
-        }, { fontSize: 13, border: PALETTE.cyan, color: PALETTE.cyan });
+        drawButton(
+          stage,
+          ctx,
+          { x: rx, y: 11, w: 72, h: 36 },
+          `${this.combatSpeed}× 速度`,
+          () => {
+            this.combatSpeed = this.combatSpeed === 1 ? 2 : this.combatSpeed === 2 ? 4 : 1;
+          },
+          { fontSize: 12, border: PALETTE.cyan, color: PALETTE.cyan },
+        );
       } else {
         const aliveHumans = (m.commanders || []).filter(c => c.is_human && !c.eliminated);
         const skippedCount = aliveHumans.filter(c => c.skip_combat).length;
@@ -891,74 +1777,247 @@ export class MatchScene {
         const skipLabel = mySkipped
           ? `已跳过 ${skippedCount}/${Math.max(1, aliveHumans.length)}`
           : skippedCount > 0
-            ? `跳过 (${skippedCount}/${Math.max(1, aliveHumans.length)})`
+            ? `跳过(${skippedCount}/${Math.max(1, aliveHumans.length)})`
             : '跳过战斗';
-        rx -= 120;
-        drawButton(stage, ctx, { x: rx, y: 11, w: 112, h: 36 }, skipLabel, () => {
-          void this.dispatchAction('skip_combat', { skip: !mySkipped }, true);
-        }, {
-          fontSize: 12,
-          bg: mySkipped ? '#2d365a' : PALETTE.bgCard,
-          border: mySkipped ? PALETTE.borderBright : PALETTE.goldSoft,
-          color: mySkipped ? PALETTE.textSub : PALETTE.gold,
-          disabled: isEliminated,
-        });
+        rx -= 116;
+        drawButton(
+          stage,
+          ctx,
+          { x: rx, y: 11, w: 110, h: 36 },
+          skipLabel,
+          () => {
+            void this.dispatchAction('skip_combat', { skip: !mySkipped }, true);
+          },
+          {
+            fontSize: 12,
+            bg: mySkipped ? '#2d365a' : PALETTE.bgCard,
+            border: mySkipped ? PALETTE.borderBright : PALETTE.goldSoft,
+            color: mySkipped ? PALETTE.textSub : PALETTE.gold,
+            disabled: isEliminated,
+          },
+        );
       }
     }
 
+    // Structured dynamic player status capsules in the center HUD region
     const p = m.player;
-    const statsText = `HP ${p.hp}/${p.max_hp} · ${p.gold}G · Lv.${p.level}(${p.xp}/${p.xp_to_next}) · 人口 ${p.board.length}/${p.max_pop} · 连胜${p.streak}`;
-    const statsX = padX + 336;
-    const statsMaxW = Math.max(120, rx - statsX - 12);
-    drawClippedText(ctx, statsText, statsX, 29, statsMaxW, PALETTE.gold, '700 13px "PingFang SC", sans-serif');
+    const statsStartX = phasePillX + 94;
+    const availW = Math.max(180, rx - statsStartX - 8);
+    const minimal = this.quality === 'minimal';
+    const hpVal = this.lastHp.value(now, minimal);
+    const goldVal = this.lastGold.value(now, minimal);
+
+    if (availW >= 340) {
+      let cx = statsStartX;
+
+      // 1. HP Capsule
+      const hpW = 86;
+      const hpHitFlash = !minimal && now - this.playerHpFlashAt < 450 ? 1 - (now - this.playerHpFlashAt) / 450 : 0;
+      this.hpHudPoint = { x: cx + hpW / 2, y: 29 };
+      fillRoundRect(ctx, cx, 13, hpW, 32, 9, hpHitFlash > 0 ? hexToRgba(PALETTE.rose, 0.25 + hpHitFlash * 0.4) : 'rgba(22, 30, 54, 0.85)');
+      strokeRoundRect(ctx, cx, 13, hpW, 32, 9, hpHitFlash > 0 ? PALETTE.rose : p.hp <= 25 ? PALETTE.rose : 'rgba(72, 214, 141, 0.5)', 1.2);
+      drawClippedText(ctx, `♥ ${hpVal}`, cx + hpW / 2, 29.5, hpW - 10, p.hp <= 25 ? '#ff8ba7' : PALETTE.emerald, '700 13px sans-serif', 'center', 'middle');
+      cx += hpW + 6;
+
+      // 2. Gold Capsule (with rolling number + interest pips)
+      const goldW = 88;
+      const goldPulse = minimal ? 0 : this.lastGold.pulse(now);
+      this.goldHudPoint = { x: cx + goldW / 2, y: 29 };
+      ctx.save();
+      if (goldPulse > 0) {
+        ctx.translate(cx + goldW / 2, 29);
+        ctx.scale(1 + goldPulse * 0.09, 1 + goldPulse * 0.09);
+        ctx.translate(-(cx + goldW / 2), -29);
+      }
+      fillRoundRect(ctx, cx, 13, goldW, 32, 9, 'rgba(38, 30, 18, 0.82)');
+      strokeRoundRect(ctx, cx, 13, goldW, 32, 9, goldPulse > 0 ? '#ffe699' : PALETTE.goldSoft, 1.3);
+      drawClippedText(ctx, `${goldVal} G`, cx + goldW / 2, 24.5, goldW - 10, PALETTE.gold, '700 13px sans-serif', 'center', 'middle');
+      // Interest pips
+      const maxInt = Math.min(7, p.max_interest || 5);
+      const curInt = Math.min(maxInt, Math.floor(p.gold / 10));
+      const pipSpan = maxInt * 7;
+      const pipStart = cx + (goldW - pipSpan) / 2 + 3;
+      for (let i = 0; i < maxInt; i += 1) {
+        ctx.beginPath();
+        ctx.arc(pipStart + i * 7, 38.5, 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = i < curInt ? PALETTE.gold : 'rgba(115, 126, 166, 0.35)';
+        ctx.fill();
+      }
+      ctx.restore();
+      cx += goldW + 6;
+
+      // 3. Level & XP Progress Capsule
+      const lvW = 94;
+      const lvFlash = !minimal && now - this.levelUpAt < 650 ? 1 - (now - this.levelUpAt) / 650 : 0;
+      fillRoundRect(ctx, cx, 13, lvW, 32, 9, lvFlash > 0 ? hexToRgba(PALETTE.gold, 0.2 + lvFlash * 0.28) : 'rgba(22, 30, 54, 0.85)');
+      strokeRoundRect(ctx, cx, 13, lvW, 32, 9, lvFlash > 0 ? PALETTE.gold : 'rgba(156, 134, 236, 0.55)', 1.2);
+      drawClippedText(
+        ctx,
+        `Lv.${p.level} ${p.xp_to_next > 0 ? `${p.xp}/${p.xp_to_next}` : 'MAX'}`,
+        cx + lvW / 2,
+        24,
+        lvW - 10,
+        PALETTE.textMain,
+        '700 11px sans-serif',
+        'center',
+        'middle',
+      );
+      const xpRatio = p.xp_to_next > 0 ? p.xp / Math.max(1, p.xp_to_next) : 1;
+      drawProgressBar(ctx, cx + 8, 35, lvW - 16, 4.5, xpRatio, '#10152a', PALETTE.violet, 2);
+      cx += lvW + 6;
+
+      // 4. Population Capsule (pulses gently when player has empty slot + bench units in prep)
+      const popW = 74;
+      const hasOpenSlot = m.phase === 'prep' && !m.lineup && p.board.length < p.max_pop && p.bench.length > 0;
+      const popPulse = hasOpenSlot && !minimal ? 0.5 + 0.5 * Math.sin(now / 260) : 0;
+      fillRoundRect(ctx, cx, 13, popW, 32, 9, hasOpenSlot ? hexToRgba(PALETTE.cyan, 0.12 + popPulse * 0.14) : 'rgba(22, 30, 54, 0.85)');
+      strokeRoundRect(ctx, cx, 13, popW, 32, 9, hasOpenSlot ? PALETTE.cyan : PALETTE.borderBright, hasOpenSlot ? 1.5 : 1.1);
+      drawClippedText(ctx, `人口 ${p.board.length}/${p.max_pop}`, cx + popW / 2, 29.5, popW - 8, hasOpenSlot ? PALETTE.cyan : PALETTE.textMain, '700 12px "PingFang SC", sans-serif', 'center', 'middle');
+      cx += popW + 6;
+
+      // 5. Streak Badge (if room permits and streak != 0)
+      const remW = rx - 8 - cx;
+      if (remW >= 58) {
+        const winStreak = p.streak >= 2;
+        const lossStreak = p.streak <= -2;
+        const sColor = winStreak ? '#ff9d47' : lossStreak ? '#78d2ff' : PALETTE.textSub;
+        const sText = p.streak > 0 ? `🔥${p.streak}连胜` : p.streak < 0 ? `❄${Math.abs(p.streak)}连败` : '连胜 0';
+        fillRoundRect(ctx, cx, 13, Math.min(76, remW), 32, 9, winStreak ? 'rgba(255, 145, 55, 0.16)' : lossStreak ? 'rgba(110, 200, 255, 0.14)' : 'rgba(22, 30, 54, 0.72)');
+        strokeRoundRect(ctx, cx, 13, Math.min(76, remW), 32, 9, winStreak || lossStreak ? sColor : PALETTE.border, 1.1);
+        drawClippedText(ctx, sText, cx + Math.min(76, remW) / 2, 29.5, Math.min(76, remW) - 8, sColor, '700 11px "PingFang SC", sans-serif', 'center', 'middle');
+      }
+    } else {
+      // Compact fallback for narrow topbarRightEdge
+      this.goldHudPoint = { x: statsStartX + 90, y: 29 };
+      const statsText = `♥${hpVal} · ${goldVal}G · Lv.${p.level} · 人口${p.board.length}/${p.max_pop}`;
+      drawClippedText(ctx, statsText, statsStartX, 29, availW, PALETTE.gold, '700 13px "PingFang SC", sans-serif');
+    }
     void rightX;
   }
 
-  private renderLeftSidebar(x: number, y: number, w: number, h: number, m: AutoChessMatchState): void {
+  private renderLeftSidebar(x: number, y: number, w: number, h: number, m: AutoChessMatchState, now: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
+    const minimal = this.quality === 'minimal';
 
-    fillRoundRect(ctx, x, y, w, h, 12, PALETTE.bgPanel);
-    strokeRoundRect(ctx, x, y, w, h, 12, PALETTE.border, 1.2);
-    if (this.quality !== 'minimal' && Date.now() - this.synergyAt < 650) {
-      ctx.save(); ctx.globalAlpha = 1 - (Date.now() - this.synergyAt) / 650;
-      strokeRoundRect(ctx, x + 2, y + 2, w - 4, 170, 12, PALETTE.gold, 2); ctx.restore();
+    drawGlassPanel(ctx, { x, y, w, h }, { radius: 13 });
+    if (!minimal && now - this.synergyAt < 650) {
+      ctx.save();
+      ctx.globalAlpha = 1 - (now - this.synergyAt) / 650;
+      strokeRoundRect(ctx, x + 2, y + 2, w - 4, 248, 12, PALETTE.gold, 2);
+      ctx.restore();
     }
     drawClippedText(ctx, '当前羁绊', x + 14, y + 22, w - 28, PALETTE.textMain, '700 15px "PingFang SC", sans-serif');
 
     const synergies = m.lineup?.synergies ?? m.player.synergies ?? [];
     const maxSynergyRows = 6;
+    if (this.highlightedSynergyId && now > this.highlightedSynergyUntil) {
+      this.highlightedSynergyId = null;
+    }
+
     if (synergies.length === 0) {
-      drawClippedText(ctx, m.lineup ? '当前阵容暂无羁绊' : '上阵棋子激活羁绊',
-        x + 14, y + 54, w - 28, PALETTE.textMuted, '12px "PingFang SC", sans-serif');
+      drawClippedText(
+        ctx,
+        m.lineup ? '当前阵容暂无羁绊' : '上阵棋子激活羁绊',
+        x + 14,
+        y + 54,
+        w - 28,
+        PALETTE.textMuted,
+        '12px "PingFang SC", sans-serif',
+      );
     } else {
       synergies.slice(0, maxSynergyRows).forEach((s, idx) => {
         const sy = y + 40 + idx * 36;
         const active = Boolean(s.active_tier);
-        fillRoundRect(ctx, x + 10, sy, w - 20, 30, 8, active ? 'rgba(244,200,106,0.14)' : PALETTE.bgCard);
-        strokeRoundRect(ctx, x + 10, sy, w - 20, 30, 8, active ? PALETTE.goldSoft : PALETTE.border, 1);
+        const theme = SYNERGY_THEMES[s.id] ?? { color: PALETTE.gold, motif: 'star' as const };
+        const upAt = this.upgradedSynergies.get(s.id) ?? -Infinity;
+        const upAge = now - upAt;
+        const upT = !minimal && upAge >= 0 && upAge < 700 ? upAge / 700 : 1;
+        const isHighlighted = this.highlightedSynergyId === s.id;
+
+        ctx.save();
+        if (upT < 1) {
+          const pop = 1 + Math.sin(upT * Math.PI) * 0.06;
+          ctx.translate(x + w / 2, sy + 15);
+          ctx.scale(pop, pop);
+          ctx.translate(-(x + w / 2), -(sy + 15));
+        }
+        fillRoundRect(
+          ctx,
+          x + 10,
+          sy,
+          w - 20,
+          30,
+          8,
+          isHighlighted ? hexToRgba(theme.color, 0.24) : active ? hexToRgba(theme.color, 0.14) : 'rgba(22, 29, 52, 0.85)',
+        );
+        strokeRoundRect(
+          ctx,
+          x + 10,
+          sy,
+          w - 20,
+          30,
+          8,
+          isHighlighted ? PALETTE.gold : active ? hexToRgba(theme.color, 0.78) : PALETTE.border,
+          isHighlighted || upT < 1 ? 1.7 : 1,
+        );
+        if (upT < 1) {
+          drawShimmerSweep(ctx, x + 10, sy, w - 20, 30, 8, upT, '#ffe699', 0.42);
+        }
+
+        // Mini thematic motif emblem on left of synergy row
+        ctx.save();
+        ctx.strokeStyle = active ? liftHex(theme.color, 0.2) : PALETTE.textMuted;
+        ctx.lineWidth = 1.4;
+        drawMotif(ctx, theme.motif, x + 24, sy + 15, 7, 0);
+        ctx.restore();
+
         drawClippedText(
           ctx,
           `${s.name} ${s.count}${s.next_tier ? `/${s.next_tier}` : ''}`,
-          x + 18,
-          sy + 15,
-          w - 36,
-          active ? PALETTE.gold : PALETTE.textSub,
+          x + 38,
+          sy + 15.5,
+          w - 56,
+          active ? liftHex(theme.color, 0.3) : PALETTE.textSub,
           '700 12px "PingFang SC", sans-serif',
         );
+        ctx.restore();
+
+        // Tap synergy row in prep to spotlight matching units on board/bench
+        if (m.phase === 'prep' && !m.lineup) {
+          stage.addHitRegion({
+            x: x + 10,
+            y: sy,
+            w: w - 20,
+            h: 30,
+            onTap: () => {
+              if (this.highlightedSynergyId === s.id) {
+                this.highlightedSynergyId = null;
+              } else {
+                this.highlightedSynergyId = s.id;
+                this.highlightedSynergyUntil = Date.now() + 2400;
+              }
+            },
+          });
+        }
       });
     }
 
     // Selected unit inspector card at bottom of left sidebar
     const sel = this.selectedOwnedUnit(m);
     const cardY = y + h - 186;
-    fillRoundRect(ctx, x + 10, cardY, w - 20, 176, 10, PALETTE.bgCard);
-    strokeRoundRect(ctx, x + 10, cardY, w - 20, 176, 10, sel ? costColor(sel.cost) : PALETTE.border, 1.2);
+    drawGlassPanel(ctx, { x: x + 10, y: cardY, w: w - 20, h: 176 }, {
+      radius: 10,
+      fill: 'rgba(24, 31, 56, 0.92)',
+      border: sel ? costColor(sel.cost) : PALETTE.border,
+    });
 
     if (!sel) {
       drawWrappedText(
         ctx,
-        m.lineup ? '点击排行切换视角，切回自己后可调整站位。' : '操作提示：\n• 点备战/棋盘棋子选中\n• 点蓝色部署格上阵\n• 点另一棋子互换位置',
+        m.lineup
+          ? '点击排行切换视角，切回自己后可调整站位。'
+          : '操作提示：\n• 拖拽或点击棋子调整站位\n• 点击上方羁绊高亮同系棋子\n• 拖拽至底部红区可出售',
         x + 20,
         cardY + 18,
         w - 40,
@@ -970,10 +2029,25 @@ export class MatchScene {
       return;
     }
 
-    drawClippedText(ctx, `${sel.name} ${'★'.repeat(sel.star)}`, x + 20, cardY + 22, w - 92, costColor(sel.cost), '700 15px "PingFang SC", sans-serif');
-    drawButton(stage, ctx, { x: x + w - 66, y: cardY + 10, w: 48, h: 24 }, '详情', () => {
-      this.wikiModal.open('units', sel.serial);
-    }, { fontSize: 11, border: PALETTE.cyan, color: PALETTE.cyan, radius: 6 });
+    drawClippedText(
+      ctx,
+      `${sel.name} ${'★'.repeat(sel.star)}`,
+      x + 20,
+      cardY + 22,
+      w - 92,
+      costColor(sel.cost),
+      '700 15px "PingFang SC", sans-serif',
+    );
+    drawButton(
+      stage,
+      ctx,
+      { x: x + w - 66, y: cardY + 10, w: 48, h: 24 },
+      '详情',
+      () => {
+        this.wikiModal.open('units', sel.serial);
+      },
+      { fontSize: 11, border: PALETTE.cyan, color: PALETTE.cyan, radius: 6 },
+    );
     drawClippedText(
       ctx,
       `${AUTOCHESS_ROLE_LABELS[sel.role] || sel.role} · ${sel.traits.join('/')} · 射程${sel.range}`,
@@ -999,37 +2073,66 @@ export class MatchScene {
     const benchFull = m.player.bench.length >= benchCap;
 
     const stanceLabel = STANCE_LABELS[sel.stance] || sel.stance;
-    drawButton(stage, ctx, { x: x + 18, y: cardY + 84, w: w - 36, h: 36 }, `姿态：${stanceLabel} (切换)`, () => {
-      const nextStance = STANCE_ORDER[(STANCE_ORDER.indexOf(sel.stance) + 1) % STANCE_ORDER.length];
-      void this.dispatchAction('set_stance', { unit_id: sel.id, stance: nextStance }, true);
-    }, { fontSize: 12, disabled: !canPrepAct });
+    const stanceBorder =
+      sel.stance === 'aggressive' ? PALETTE.rose : sel.stance === 'defensive' ? PALETTE.amber : PALETTE.cyan;
+    drawButton(
+      stage,
+      ctx,
+      { x: x + 18, y: cardY + 84, w: w - 36, h: 36 },
+      `姿态：${stanceLabel} (切换)`,
+      () => {
+        const nextStance = STANCE_ORDER[(STANCE_ORDER.indexOf(sel.stance) + 1) % STANCE_ORDER.length];
+        void this.dispatchAction('set_stance', { unit_id: sel.id, stance: nextStance }, true);
+      },
+      { fontSize: 12, border: stanceBorder, disabled: !canPrepAct },
+    );
 
     if (sel.location === 'board') {
-      drawButton(stage, ctx, { x: x + 18, y: cardY + 128, w: (w - 42) / 2, h: 36 }, benchFull ? '备战已满' : '撤回席', () => {
-        const uid = sel.id;
-        this.selectedUnitId = null;
-        void this.dispatchAction('recall', { unit_id: uid }, true);
-      }, { fontSize: 12, disabled: !canPrepAct || benchFull });
-      drawButton(stage, ctx, { x: x + 24 + (w - 42) / 2, y: cardY + 128, w: (w - 42) / 2, h: 36 }, '出售', () => {
-        const uid = sel.id;
-        this.selectedUnitId = null;
-        void this.dispatchAction('sell', { unit_id: uid }, true);
-      }, { fontSize: 12, border: PALETTE.rose, color: PALETTE.rose, disabled: !canPrepAct });
+      drawButton(
+        stage,
+        ctx,
+        { x: x + 18, y: cardY + 128, w: (w - 42) / 2, h: 36 },
+        benchFull ? '备战已满' : '撤回席',
+        () => {
+          const uid = sel.id;
+          this.selectedUnitId = null;
+          void this.dispatchAction('recall', { unit_id: uid }, true);
+        },
+        { fontSize: 12, disabled: !canPrepAct || benchFull },
+      );
+      drawButton(
+        stage,
+        ctx,
+        { x: x + 24 + (w - 42) / 2, y: cardY + 128, w: (w - 42) / 2, h: 36 },
+        '出售',
+        () => {
+          const uid = sel.id;
+          this.selectedUnitId = null;
+          void this.dispatchAction('sell', { unit_id: uid }, true);
+        },
+        { fontSize: 12, border: PALETTE.rose, color: PALETTE.rose, disabled: !canPrepAct },
+      );
     } else {
-      drawButton(stage, ctx, { x: x + 18, y: cardY + 128, w: w - 36, h: 36 }, '出售该棋子', () => {
-        const uid = sel.id;
-        this.selectedUnitId = null;
-        void this.dispatchAction('sell', { unit_id: uid }, true);
-      }, { fontSize: 12, border: PALETTE.rose, color: PALETTE.rose, disabled: !canPrepAct });
+      drawButton(
+        stage,
+        ctx,
+        { x: x + 18, y: cardY + 128, w: w - 36, h: 36 },
+        '出售该棋子',
+        () => {
+          const uid = sel.id;
+          this.selectedUnitId = null;
+          void this.dispatchAction('sell', { unit_id: uid }, true);
+        },
+        { fontSize: 12, border: PALETTE.rose, color: PALETTE.rose, disabled: !canPrepAct },
+      );
     }
   }
 
-  private renderCommandersStrip(x: number, y: number, w: number, h: number, m: AutoChessMatchState): void {
+  private renderCommandersStrip(x: number, y: number, w: number, h: number, m: AutoChessMatchState, now: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
 
-    fillRoundRect(ctx, x, y, w, h, 12, PALETTE.bgPanel);
-    strokeRoundRect(ctx, x, y, w, h, 12, PALETTE.border, 1.2);
+    drawGlassPanel(ctx, { x, y, w, h }, { radius: 13 });
     drawClippedText(
       ctx,
       this.room ? '玩家排行 (点击观战)' : '指挥官排行 (点击查看 / 观战)',
@@ -1043,69 +2146,115 @@ export class MatchScene {
     const list = m.commanders || [];
     const maxRows = Math.min(8, list.length);
     const rowH = Math.min(48, Math.floor((h - 46) / Math.max(1, maxRows)) - 4);
+    const pitch = rowH + 4;
+    this.endgame.syncCommanders(list.slice(0, maxRows), y + 38, pitch, now, this.quality);
+    this.commanderPoints.clear();
 
     for (let i = 0; i < maxRows; i += 1) {
       const c = list[i];
-      const ry = y + 38 + i * (rowH + 4);
+      const fallbackY = y + 38 + i * pitch;
+      const anim = this.endgame.getCommanderAnim(c.id, fallbackY, now, this.quality);
+      const ry = anim.y;
+      const rx = x + 10 + anim.hitShake;
       const isMe = c.id === m.player.id;
       const isSpectating = m.watching_cid === c.id;
+      this.commanderPoints.set(c.id, { x: x + w * 0.5, y: ry + rowH * 0.5 });
+
+      ctx.save();
       fillRoundRect(
         ctx,
-        x + 10,
+        rx,
         ry,
         w - 20,
         rowH,
         8,
-        isSpectating ? '#2b244e' : isMe ? '#1f2b48' : PALETTE.bgCard,
+        anim.hitFlash > 0
+          ? hexToRgba(PALETTE.rose, 0.25 + anim.hitFlash * 0.45)
+          : isSpectating
+            ? '#2b244e'
+            : isMe
+              ? '#1e2c4b'
+              : 'rgba(26, 33, 58, 0.9)',
       );
       strokeRoundRect(
         ctx,
-        x + 10,
+        rx,
         ry,
         w - 20,
         rowH,
         8,
-        c.eliminated ? '#292c3e' : isSpectating ? PALETTE.gold : isMe ? PALETTE.cyan : PALETTE.border,
-        1.1,
+        anim.hitFlash > 0
+          ? PALETTE.rose
+          : c.eliminated
+            ? '#292c3e'
+            : isSpectating
+              ? PALETTE.gold
+              : isMe
+                ? PALETTE.cyan
+                : PALETTE.border,
+        isSpectating || anim.hitFlash > 0 ? 1.6 : 1.1,
       );
 
       const labelColor = c.eliminated ? PALETTE.textMuted : isMe ? PALETTE.cyan : PALETTE.textMain;
       drawClippedText(
         ctx,
         `${c.name}${c.is_human && !isMe ? ' [人]' : ''}`,
-        x + 18,
+        rx + 8,
         ry + rowH * 0.34,
         w - 86,
         labelColor,
         '700 12px "PingFang SC", sans-serif',
       );
-      drawClippedText(
-        ctx,
-        c.eliminated ? `#${c.placement || '-'}` : `${c.hp}HP`,
-        x + w - 18,
-        ry + rowH * 0.34,
-        62,
-        c.eliminated ? PALETTE.rose : PALETTE.emerald,
-        '700 12px sans-serif',
-        'right',
-        'middle',
-      );
+
+      if (c.eliminated) {
+        ctx.save();
+        const sx = rx + w - 42;
+        const sy = ry + rowH * 0.34;
+        if (anim.elimStampScale !== 1) {
+          ctx.translate(sx, sy);
+          ctx.scale(anim.elimStampScale, anim.elimStampScale);
+          ctx.translate(-sx, -sy);
+        }
+        drawClippedText(ctx, `#${c.placement || '-'}`, rx + w - 28, sy, 56, PALETTE.rose, '700 12px sans-serif', 'right', 'middle');
+        ctx.restore();
+      } else {
+        drawClippedText(
+          ctx,
+          `${c.hp}HP`,
+          rx + w - 28,
+          ry + rowH * 0.34,
+          62,
+          c.hp <= 25 ? PALETTE.rose : PALETTE.emerald,
+          '700 12px sans-serif',
+          'right',
+          'middle',
+        );
+      }
+
+      // Smooth HP bar with amber ghost trail
+      const barW = w - 36;
+      const maxHp = Math.max(1, c.max_hp);
+      drawProgressBar(ctx, rx + 8, ry + rowH - 10, barW, 4.5, anim.lagHp / maxHp, '#101528', '#f4dca1', 2);
       drawProgressBar(
         ctx,
-        x + 18,
+        rx + 8,
         ry + rowH - 10,
-        w - 36,
-        4,
-        c.hp / Math.max(1, c.max_hp),
-        '#111629',
+        barW,
+        4.5,
+        c.hp / maxHp,
+        'rgba(0,0,0,0)',
         c.eliminated ? '#444b66' : isMe ? PALETTE.cyan : PALETTE.emerald,
         2,
       );
 
+      // Floating hit damage popup
+      this.endgame.renderCommanderHitPopup(ctx, rx + w - 26, ry + 8, anim.hitDmg, anim.dmgPopupAlpha, anim.dmgPopupLift);
+      ctx.restore();
+
       if (m.phase !== 'finished' && (!c.eliminated || isMe)) {
         stage.addHitRegion({
           x: x + 10,
-          y: ry,
+          y: fallbackY,
           w: w - 20,
           h: rowH,
           onTap: () => this.selectSpectate(c.id),
@@ -1115,33 +2264,175 @@ export class MatchScene {
 
     if (m.pve_wave && m.phase !== 'finished') {
       const wave = m.pve_wave;
-      drawButton(stage, ctx, { x: x + 10, y: y + 40 + maxRows * (rowH + 4), w: w - 20, h: 40 },
-        wave.name, () => this.selectSpectate(wave.id), {
-          fontSize: 12, border: m.watching_cid === wave.id ? PALETTE.gold : PALETTE.border,
-        });
+      drawButton(
+        stage,
+        ctx,
+        { x: x + 10, y: y + 40 + maxRows * pitch, w: w - 20, h: 40 },
+        wave.name,
+        () => this.selectSpectate(wave.id),
+        {
+          fontSize: 12,
+          border: m.watching_cid === wave.id ? PALETTE.gold : PALETTE.border,
+        },
+      );
     }
   }
 
-  private renderBoardArea(x: number, y: number, w: number, h: number, m: AutoChessMatchState): void {
+  private ensureBoardCache(
+    gx: number,
+    gy: number,
+    cols: number,
+    rows: number,
+    cellSize: number,
+    terrain: Record<string, string>,
+    deployColsY: number[],
+    canEditBoard: boolean,
+  ): BoardCacheMeta | null {
+    const terrainSig = Object.keys(terrain)
+      .sort()
+      .map(k => `${k}:${terrain[k]}`)
+      .join(',');
+    const deploySig = deployColsY.join(',');
+
+    if (
+      this.boardCache &&
+      this.boardCache.gx === gx &&
+      this.boardCache.gy === gy &&
+      this.boardCache.cols === cols &&
+      this.boardCache.rows === rows &&
+      this.boardCache.cellSize === cellSize &&
+      this.boardCache.canEditBoard === canEditBoard &&
+      this.boardCache.terrainSig === terrainSig &&
+      this.boardCache.deploySig === deploySig
+    ) {
+      return this.boardCache;
+    }
+
+    const padLeft = 24;
+    const padTop = 22;
+    const gridW = cols * cellSize;
+    const gridH = rows * cellSize;
+    const canvas = wx.createCanvas();
+    canvas.width = gridW + padLeft + 10;
+    canvas.height = gridH + padTop + 10;
+    const cctx = canvas.getContext('2d');
+    if (!cctx) return null;
+
+    cctx.save();
+    // Subtle outer frame around board grid
+    strokeRoundRect(cctx, padLeft - 2, padTop - 2, gridW + 4, gridH + 4, 6, 'rgba(98, 120, 184, 0.45)', 1.4);
+
+    for (let r = 0; r < rows; r += 1) {
+      drawClippedText(cctx, String(r + 1), padLeft - 12, padTop + r * cellSize + cellSize / 2, 16, PALETTE.textMuted, '600 11px sans-serif', 'center', 'middle');
+      for (let c = 0; c < cols; c += 1) {
+        if (r === 0) {
+          drawClippedText(cctx, String.fromCharCode(65 + c), padLeft + c * cellSize + cellSize / 2, padTop - 10, 18, PALETTE.textMuted, '600 11px sans-serif', 'center', 'middle');
+        }
+        const coord = formatCoord(c, r);
+        const cx = padLeft + c * cellSize;
+        const cy = padTop + r * cellSize;
+        const terr = terrain[coord];
+        const isDeployY = canEditBoard && deployColsY.includes(c);
+
+        let fill = (c + r) % 2 === 0 ? '#18203a' : '#141a31';
+        if (terr === 'wall') fill = '#2b334f';
+        else if (terr === 'cover') fill = '#1c3748';
+        else if (terr === 'leyline') fill = '#2e2254';
+        else if (isDeployY) fill = (c + r) % 2 === 0 ? '#1e2c52' : '#192547';
+
+        cctx.fillStyle = fill;
+        cctx.fillRect(cx + 1, cy + 1, cellSize - 2, cellSize - 2);
+        cctx.strokeStyle = isDeployY ? 'rgba(84, 134, 214, 0.52)' : 'rgba(54, 68, 108, 0.48)';
+        cctx.lineWidth = 1;
+        cctx.strokeRect(cx + 1, cy + 1, cellSize - 2, cellSize - 2);
+
+        if (terr === 'wall') {
+          // 2.5D raised bevel & diagonal rock hatch
+          cctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+          cctx.fillRect(cx + 3, cy + 3, cellSize - 6, 4);
+          cctx.fillStyle = 'rgba(6, 8, 18, 0.35)';
+          cctx.fillRect(cx + 3, cy + cellSize - 6, cellSize - 6, 3);
+          cctx.strokeStyle = 'rgba(136, 152, 204, 0.28)';
+          cctx.beginPath();
+          cctx.moveTo(cx + 7, cy + cellSize - 7);
+          cctx.lineTo(cx + cellSize - 7, cy + 7);
+          cctx.stroke();
+        } else if (terr === 'cover') {
+          // Subtle tactical shield chevron bevel
+          cctx.strokeStyle = 'rgba(92, 225, 208, 0.35)';
+          cctx.lineWidth = 1.4;
+          cctx.beginPath();
+          cctx.moveTo(cx + cellSize * 0.28, cy + cellSize * 0.62);
+          cctx.lineTo(cx + cellSize * 0.5, cy + cellSize * 0.36);
+          cctx.lineTo(cx + cellSize * 0.72, cy + cellSize * 0.62);
+          cctx.stroke();
+        } else if (terr === 'leyline') {
+          // Inlaid arcane ring
+          cctx.strokeStyle = 'rgba(182, 148, 255, 0.36)';
+          cctx.lineWidth = 1.2;
+          cctx.beginPath();
+          cctx.arc(cx + cellSize / 2, cy + cellSize / 2, cellSize * 0.32, 0, Math.PI * 2);
+          cctx.stroke();
+        }
+
+        if (terr) {
+          const terrTag = terr === 'wall' ? '墙' : terr === 'cover' ? '掩' : '脉';
+          drawClippedText(cctx, terrTag, cx + cellSize - 8, cy + 10, 14, 'rgba(255,255,255,0.34)', '600 10px sans-serif', 'center', 'middle');
+        }
+      }
+    }
+
+    // Highlight deployment zone right boundary divider in prep
+    if (canEditBoard && deployColsY.length > 0) {
+      const maxCol = Math.max(...deployColsY);
+      const bx = padLeft + (maxCol + 1) * cellSize;
+      cctx.strokeStyle = 'rgba(92, 225, 208, 0.55)';
+      cctx.lineWidth = 2;
+      cctx.beginPath();
+      cctx.moveTo(bx, padTop);
+      cctx.lineTo(bx, padTop + gridH);
+      cctx.stroke();
+    }
+    cctx.restore();
+
+    this.boardCache = {
+      gx,
+      gy,
+      cols,
+      rows,
+      cellSize,
+      canEditBoard,
+      terrainSig,
+      deploySig,
+      padLeft,
+      padTop,
+      canvas,
+    };
+    return this.boardCache;
+  }
+
+  private renderBoardArea(x: number, y: number, w: number, h: number, m: AutoChessMatchState, now: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
+    const scouting = Boolean(m.lineup || (m.watching_cid && m.watching_cid !== m.player.id));
 
-    fillRoundRect(ctx, x, y, w, h, 14, PALETTE.bgPanel);
-    strokeRoundRect(ctx, x, y, w, h, 14, PALETTE.border, 1.2);
+    drawGlassPanel(ctx, { x, y, w, h }, {
+      radius: 14,
+      fill: 'rgba(16, 21, 40, 0.9)',
+      border: scouting ? PALETTE.violet : 'rgba(98, 118, 178, 0.42)',
+    });
 
-    const frames = m.combat_frames || [];
     const activeFrame = m.phase === 'prep' ? null : this.playback.frame;
     const combatSnap = m.phase !== 'prep' ? this.playback.snapshot ?? activeFrame?.snapshot ?? null : null;
-    const scouting = Boolean(m.lineup);
     const displayBoard = m.lineup?.board ?? m.player.board;
-    const canEditBoard = m.phase === 'prep' && !scouting;
+    const canEditBoard = m.phase === 'prep' && !m.lineup;
 
     const cols = combatSnap?.width || m.map.width;
     const rows = combatSnap?.height || m.map.height;
     const terrain = combatSnap?.terrain || m.map.terrain || {};
     const deployColsY = m.map.deploy_cols?.Y || [];
 
-    const bannerH = 32;
+    const bannerH = m.phase === 'combat' ? 40 : 32;
     const cellSize = Math.floor(Math.min((w - 56) / cols, (h - bannerH - 42) / rows));
     const gridW = cols * cellSize;
     const gridH = rows * cellSize;
@@ -1149,6 +2440,7 @@ export class MatchScene {
     const gy = y + bannerH + Math.floor((h - bannerH - gridH) / 2);
 
     this.boardGeometry = { gx, gy, cell: cellSize, cols, rows };
+
     // Top status banner inside board
     const bannerText =
       m.phase === 'combat'
@@ -1157,15 +2449,27 @@ export class MatchScene {
           : activeFrame
             ? `[第${activeFrame.round}轮] ${activeFrame.actor_name}：${activeFrame.lines?.[0] || activeFrame.reason || ''}`
             : `战斗中 · 对手：${m.opponent_name || '星序敌军'}`
-        : scouting
-          ? '当前上阵阵容'
-          : `${m.arena_name} · ${this.selectedUnitId ? '点击己方蓝色格部署或点击棋子换位' : '点击棋子选中并调整站位'}`;
+        : m.lineup
+          ? '正在侦察对手阵容'
+          : `${m.arena_name} · ${this.selectedUnitId ? '点击己方蓝色格部署或点击棋子换位' : '拖拽或点击棋子调整站位'}`;
+
     if (m.lineup) {
-      drawClippedText(ctx, `${m.lineup.name} · ${bannerText}`, x + 14, y + 18, w - 118, PALETTE.textSub, '600 13px "PingFang SC", sans-serif');
-      drawButton(stage, ctx, { x: x + w - 98, y: y + 6, w: 84, h: 24 }, '切回自己',
-        () => this.selectSpectate(m.player.id), { fontSize: 11 });
+      drawClippedText(ctx, `${m.lineup.name} · ${bannerText}`, x + 14, y + 18, w - 118, '#cbbdff', '600 13px "PingFang SC", sans-serif');
+      drawButton(stage, ctx, { x: x + w - 98, y: y + 6, w: 84, h: 24 }, '切回自己', () => this.selectSpectate(m.player.id), { fontSize: 11, border: PALETTE.gold, color: PALETTE.gold });
     } else {
-      drawClippedText(ctx, bannerText, x + w / 2, y + 18, w - 32, PALETTE.textSub, '600 13px "PingFang SC", sans-serif', 'center', 'middle');
+      drawClippedText(ctx, bannerText, x + w / 2, y + 16, w - 32, m.phase === 'combat' ? PALETTE.textMain : PALETTE.textSub, '600 13px "PingFang SC", sans-serif', 'center', 'middle');
+    }
+
+    if (m.phase === 'combat' && combatSnap) {
+      this.combatVfx.renderTugOfWarBar(ctx, x, y + 29, w);
+    }
+
+    // Spectate directional wipe transition
+    const specT = this.quality === 'minimal' ? 1 : clamp01((now - this.spectateAnimAt) / 180);
+    ctx.save();
+    if (specT < 1) {
+      ctx.globalAlpha = easeOutCubic(specT);
+      ctx.translate((1 - easeOutCubic(specT)) * 18, 0);
     }
 
     const boardUnitByCoord = new Map<string, AutoChessOwnedUnit>();
@@ -1175,180 +2479,418 @@ export class MatchScene {
       }
     }
 
-    const cacheKey = JSON.stringify([gx, gy, cols, rows, cellSize, terrain, deployColsY, canEditBoard, stage.canvas.width, stage.canvas.height]);
-    if (this.boardCache?.key !== cacheKey) {
-      const canvas = wx.createCanvas(); canvas.width = 1280; canvas.height = 720;
-      const cacheCtx = canvas.getContext('2d');
-      if (cacheCtx) {
-        const ctx = cacheCtx;
-    for (let r = 0; r < rows; r += 1) {
-      drawClippedText(ctx, String(r + 1), gx - 14, gy + r * cellSize + cellSize / 2, 16, PALETTE.textMuted, '600 11px sans-serif', 'center', 'middle');
-      for (let c = 0; c < cols; c += 1) {
-        if (r === 0) {
-          drawClippedText(ctx, String.fromCharCode(65 + c), gx + c * cellSize + cellSize / 2, gy - 12, 18, PALETTE.textMuted, '600 11px sans-serif', 'center', 'middle');
+    const cache = this.ensureBoardCache(gx, gy, cols, rows, cellSize, terrain, deployColsY, canEditBoard);
+    if (cache) {
+      ctx.drawImage(cache.canvas, gx - cache.padLeft, gy - cache.padTop);
+    }
+
+    // Determine attack-range highlight origin (hovered drag cell or selected board unit)
+    let rangeOrigin: [number, number] | null = null;
+    let rangeRadius = 0;
+    if (canEditBoard) {
+      if (this.drag?.phase === 'dragging') {
+        const hover = this.dropTargetAt(this.drag.x, this.drag.y);
+        if (hover?.location === 'board' && 'action' in prepDrop(m, this.drag.source, hover)) {
+          rangeOrigin = parseCoord(hover.coord);
+          rangeRadius = this.unitRange(this.drag.source.serial);
         }
+      } else if (this.selectedUnitId) {
+        const sel = this.selectedOwnedUnit(m);
+        if (sel?.coord) {
+          rangeOrigin = parseCoord(sel.coord);
+          rangeRadius = sel.range || this.unitRange(sel.serial);
+        }
+      }
+    }
+
+    // Interactive board cell highlights, range overlay & dynamic leyline glow
+    const hoverTarget = canEditBoard && this.drag?.phase === 'dragging' ? this.dropTargetAt(this.drag.x, this.drag.y) : null;
+    for (let r = 0; r < rows; r += 1) {
+      for (let c = 0; c < cols; c += 1) {
         const coord = formatCoord(c, r);
         const cx = gx + c * cellSize;
         const cy = gy + r * cellSize;
-        const terr = terrain[coord];
-        const isDeployY = canEditBoard && deployColsY.includes(c);
-
-        let fill = (c + r) % 2 === 0 ? '#181e36' : '#14192e';
-        if (terr === 'wall') fill = '#2e344d';
-        else if (terr === 'cover') fill = '#1e3847';
-        else if (terr === 'leyline') fill = '#2f2352';
-        else if (isDeployY) fill = (c + r) % 2 === 0 ? '#1d2849' : '#192341';
-
-        ctx.fillStyle = fill;
-        ctx.fillRect(cx + 1, cy + 1, cellSize - 2, cellSize - 2);
-        ctx.strokeStyle = isDeployY ? '#384c82' : '#262e4d';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(cx + 1, cy + 1, cellSize - 2, cellSize - 2);
-
-        if (terr) {
-          const terrTag = terr === 'wall' ? '墙' : terr === 'cover' ? '掩' : '脉';
-          drawClippedText(ctx, terrTag, cx + cellSize - 8, cy + 10, 14, 'rgba(255,255,255,0.28)', '600 10px sans-serif', 'center', 'middle');
+        const unit = boardUnitByCoord.get(coord);
+        if (canEditBoard) {
+          stage.addHitRegion({
+            x: cx,
+            y: cy,
+            w: cellSize,
+            h: cellSize,
+            onTap: () => this.handleTapBoardCell(coord, unit),
+          });
         }
 
+        // Attack range tile shading
+        if (rangeOrigin && rangeRadius > 0 && terrain[coord] !== 'wall') {
+          const dist = Math.max(Math.abs(c - rangeOrigin[0]), Math.abs(r - rangeOrigin[1]));
+          if (dist > 0 && dist <= rangeRadius) {
+            ctx.fillStyle = 'rgba(92, 225, 208, 0.10)';
+            ctx.fillRect(cx + 2, cy + 2, cellSize - 4, cellSize - 4);
+            ctx.strokeStyle = 'rgba(92, 225, 208, 0.28)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(cx + 2.5, cy + 2.5, cellSize - 5, cellSize - 5);
+          }
+        }
 
+        // Valid drop target border & corner brackets
+        if (canEditBoard && this.drag?.phase === 'dragging' && 'action' in prepDrop(m, this.drag.source, { location: 'board', coord })) {
+          const hovering = hoverTarget?.location === 'board' && hoverTarget.coord === coord;
+          strokeRoundRect(ctx, cx + 2, cy + 2, cellSize - 4, cellSize - 4, 4, hovering ? PALETTE.gold : 'rgba(92, 225, 208, 0.55)', hovering ? 2.5 : 1.1);
+          if (hovering && this.quality !== 'minimal') {
+            ctx.fillStyle = 'rgba(244, 200, 106, 0.16)';
+            ctx.fillRect(cx + 3, cy + 3, cellSize - 6, cellSize - 6);
+          }
+        }
       }
     }
 
-        this.boardCache = { key: cacheKey, canvas };
-      }
-    }
-    if (this.boardCache) ctx.drawImage(this.boardCache.canvas, 0, 0);
-    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-      const coord = formatCoord(c, r), cx = gx + c * cellSize, cy = gy + r * cellSize;
-      const unit = boardUnitByCoord.get(coord);
-      if (canEditBoard) stage.addHitRegion({ x: cx, y: cy, w: cellSize, h: cellSize, onTap: () => this.handleTapBoardCell(coord, unit) });
-      if (canEditBoard && this.drag?.phase === 'dragging' &&
-        'action' in prepDrop(m, this.drag.source, { location: 'board', coord })) {
-        const hover = this.dropTargetAt(this.drag.x, this.drag.y);
-        const hovering = hover?.location === 'board' && hover.coord === coord;
-        strokeRoundRect(ctx, cx + 2, cy + 2, cellSize - 4, cellSize - 4, 3, hovering ? PALETTE.gold : '#487886', hovering ? 2.5 : 1);
-      }
-      if (terrain[coord] === 'leyline' && this.quality === 'standard') {
-        ctx.save(); ctx.globalAlpha = 0.12 + (Math.sin(Date.now() / 700) + 1) * 0.08;
-        ctx.strokeStyle = PALETTE.violet; ctx.beginPath(); ctx.arc(cx + cellSize / 2, cy + cellSize / 2, cellSize * 0.3, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-      }
+    const cellCenter = (coord: string) => this.cellCenterFor(coord);
+    const boardBounds = { x: gx, y: gy, w: gridW, h: gridH };
+
+    // Clipped battlefield layers (L2 -> L3 -> L4 -> L5)
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(gx, gy, gridW, gridH);
+    ctx.clip();
+
+    const shake = this.motion.shake(this.motion.time, stage.feedback.settings, this.quality);
+    if (shake !== 0) ctx.translate(shake, 0);
+
+    // Prep board sweep overlay (auto_arrange / level_up)
+    if (m.phase === 'prep') {
+      this.uiMotion.renderSweeps(ctx, this.quality, now);
     }
 
-    const cellCenter = (coord: string) => {
-      const [c, r] = parseCoord(coord);
-      if (c < 0 || r < 0 || c >= cols || r >= rows) return null;
-      return {
-        x: gx + c * cellSize + cellSize / 2,
-        y: gy + r * cellSize + cellSize / 2,
-      };
-    };
+    // Combat ground layer (zones, sunset anchors, chants, actor spotlight, dying pulse, dodge afterimages)
+    if (m.phase !== 'prep' && combatSnap) {
+      this.combatVfx.renderGroundLayer(
+        ctx,
+        cellCenter,
+        combatSnap,
+        activeFrame,
+        this.playback.progress,
+        cellSize,
+        this.motion.time,
+        this.quality,
+        (serial, bx, by, br, team) => {
+          badgeSpriteCache.draw(ctx, bx, by, br, this.unitEmblem(serial), this.unitAccent(serial), team === 'Y' ? PALETTE.cyan : PALETTE.rose);
+        },
+      );
+    }
 
-    ctx.save(); ctx.beginPath(); ctx.rect(gx, gy, gridW, gridH); ctx.clip();
-    const p = this.playback.progress;
-    ctx.translate(this.motion.shake(this.motion.time, this.host.stage.feedback.settings, this.quality), 0);
-    if (m.phase === 'combat') this.vfx.renderAnchors(ctx, cellCenter, combatSnap, activeFrame, p);
-    // Draw units
     if (combatSnap) {
-      this.renderCombatUnits(ctx, combatSnap.units, cellCenter, cellSize, m);
+      this.renderCombatUnits(ctx, combatSnap.units, cellCenter, cellSize, m, boardBounds);
     } else {
-      for (const u of displayBoard) {
-        if (!u.coord) continue;
-        const center = cellCenter(u.coord);
-        if (!center) continue;
-        if (canEditBoard) stage.addHitRegion({ x: center.x - cellSize / 2, y: center.y - cellSize / 2, w: cellSize, h: cellSize,
-          onTap: () => this.handleTapUnit(u), ...this.dragHandlers(u) });
-        if (this.isDraggedUnit(u.id) || (this.quality !== 'minimal' && this.uiMotion.hidden(u.id, Date.now()))) continue;
-        const sel = !scouting && this.selectedUnitId === u.id;
-        const radius = Math.max(14, Math.floor(cellSize * 0.33));
-        const accent = this.unitAccent(u.serial);
-        if (sel) {
-          ctx.save();
-          ctx.strokeStyle = PALETTE.gold;
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.arc(center.x, center.y, radius + 5, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
-        drawEmblemBadge(
-          ctx,
-          center.x,
-          center.y - 3,
-          radius,
-          this.unitEmblem(u.serial),
-          accent,
-          PALETTE.cyan,
-          this.unitCustomImage(u.serial, 'Y', scouting, m),
-        );
-        drawClippedText(ctx, '★'.repeat(u.star), center.x, center.y - radius - 6, cellSize, PALETTE.gold, '700 10px sans-serif', 'center', 'middle');
-        drawClippedText(ctx, u.name, center.x, center.y + radius + 5, cellSize + 6, PALETTE.textMain, '600 11px "PingFang SC", sans-serif', 'center', 'middle');
-      }
+      this.renderPrepBoardUnits(ctx, displayBoard, cellCenter, cellSize, canEditBoard, m, now);
     }
-    ctx.restore();
+
+    ctx.restore(); // end board clip
+
+    // Overtime pulsing border & awakening banner
+    if (m.phase === 'combat') {
+      this.combatVfx.renderOvertimeOverlay(ctx, { x, y, w, h }, combatSnap, now, this.quality);
+    }
+
+    ctx.restore(); // end spectate wipe
+  }
+
+  private renderPrepBoardUnits(
+    ctx: WxCanvasRenderingContext2D,
+    displayBoard: AutoChessOwnedUnit[],
+    cellCenter: (coord: string) => Point | null,
+    cellSize: number,
+    canEditBoard: boolean,
+    m: AutoChessMatchState,
+    now: number,
+  ): void {
+    const stage = this.host.stage;
+    const minimal = this.quality === 'minimal';
+    const pulse = minimal ? 0.5 : 0.5 + 0.5 * Math.sin(now / 260);
+
+    for (const u of displayBoard) {
+      if (!u.coord) continue;
+      const center = cellCenter(u.coord);
+      if (!center) continue;
+      if (canEditBoard) {
+        stage.addHitRegion({
+          x: center.x - cellSize / 2,
+          y: center.y - cellSize / 2,
+          w: cellSize,
+          h: cellSize,
+          onTap: () => this.handleTapUnit(u),
+          ...this.dragHandlers(u),
+        });
+      }
+      if (this.isDraggedUnit(u.id) || (!minimal && this.uiMotion.hidden(u.id, now))) continue;
+
+      const sel = canEditBoard && this.selectedUnitId === u.id;
+      const synMatch = Boolean(this.highlightedSynergyId && u.traits.includes(this.highlightedSynergyId));
+      const radius = Math.max(14, Math.floor(cellSize * 0.33));
+      const accent = this.unitAccent(u.serial);
+      const bounce = this.uiMotion.landingScale(u.id, now, this.quality);
+
+      ctx.save();
+      // Ground shadow
+      ctx.fillStyle = 'rgba(4, 6, 16, 0.38)';
+      fillShadowOval(ctx, center.x, center.y + radius * 0.72, radius * 0.78, radius * 0.34);
+
+      // 3-star static crisp golden double-ring (no perpetual rotation)
+      if (u.star >= 3) {
+        ctx.strokeStyle = 'rgba(255, 224, 129, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y - 3, radius + 4.2, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(255, 224, 129, 0.34)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y - 3, radius + 6.8, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Selection / synergy highlight halo
+      if (sel) {
+        ctx.save();
+        ctx.translate(center.x, center.y - 3);
+        if (!minimal) ctx.rotate(now / 680);
+        ctx.strokeStyle = PALETTE.gold;
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.arc(0, 0, radius + 5.5 + (minimal ? 0 : pulse * 1.8), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      } else if (synMatch) {
+        const theme = SYNERGY_THEMES[this.highlightedSynergyId!] ?? { color: PALETTE.gold };
+        ctx.strokeStyle = theme.color;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y - 3, radius + 5 + pulse * 2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Apply landing squash-and-stretch
+      if (bounce.sx !== 1 || bounce.sy !== 1) {
+        ctx.translate(center.x, center.y - 3);
+        ctx.scale(bounce.sx, bounce.sy);
+        ctx.translate(-center.x, -(center.y - 3));
+      }
+
+      badgeSpriteCache.draw(
+        ctx,
+        center.x,
+        center.y - 3,
+        radius,
+        this.unitEmblem(u.serial),
+        accent,
+        u.star >= 3 ? '#ffe081' : PALETTE.cyan,
+        this.unitCustomImage(u.serial, 'Y', Boolean(m.lineup), m),
+      );
+
+      // Compact stance indicator dot at bottom-right of badge
+      const stanceColor =
+        u.stance === 'aggressive' ? PALETTE.rose : u.stance === 'defensive' ? PALETTE.amber : PALETTE.cyan;
+      ctx.fillStyle = stanceColor;
+      ctx.strokeStyle = '#0e1120';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(center.x + radius * 0.72, center.y + radius * 0.48, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      drawClippedText(ctx, '★'.repeat(u.star), center.x, center.y - radius - 7, cellSize, u.star >= 3 ? '#ffe699' : PALETTE.gold, '700 10px sans-serif', 'center', 'middle');
+      drawClippedText(ctx, u.name, center.x, center.y + radius + 5, cellSize + 8, PALETTE.textMain, '600 11px "PingFang SC", sans-serif', 'center', 'middle');
+      ctx.restore();
+    }
   }
 
   private renderCombatUnits(
     ctx: WxCanvasRenderingContext2D,
-    units: AutoChessCombatUnit[],
-    cellCenter: (coord: string) => { x: number; y: number } | null,
+    _units: AutoChessCombatUnit[],
+    cellCenter: (coord: string) => Point | null,
     cellSize: number,
     m: AutoChessMatchState,
+    bounds: { x: number; y: number; w: number; h: number },
   ): void {
     const radius = Math.max(13, Math.floor(cellSize * 0.31));
-    const g = this.boardGeometry; if (!g) return;
-    const labels: { pose: ReturnType<typeof unitPoses>[number]; center: Point }[] = [];
-    for (const pose of unitPoses(this.playback.previous, this.playback.frame, this.playback.snapshot, this.playback.progress, this.quality === 'minimal')) {
-      const u = pose.unit; if (pose.alpha <= 0) continue;
-      const center = { x: g.gx + (pose.x + 0.5) * cellSize, y: g.gy + (pose.y + 0.5) * cellSize };
-      labels.push({ pose, center });
+    const g = this.boardGeometry;
+    if (!g) return;
+    const now = this.motion.time;
+    const wallNow = Date.now();
+    const minimal = this.quality === 'minimal';
+
+    // Map prep board stars as fallback when connected to an older backend without snapshot `star`
+    const ownStarFallback = new Map<string, number>();
+    for (const ou of m.player.board) {
+      ownStarFallback.set(ou.serial, Math.max(ownStarFallback.get(ou.serial) ?? 1, ou.star));
+    }
+
+    const poses = unitPoses(
+      this.playback.previous,
+      this.playback.frame,
+      this.playback.snapshot,
+      this.playback.progress,
+      minimal,
+    );
+    const labels: { pose: (typeof poses)[number]; center: Point; entranceAlpha: number }[] = [];
+    let enemyIndex = 0;
+
+    // L3: Draw combat unit entities with opening warp-in, breathing, directional hit recoil & block shield arcs
+    for (const pose of poses) {
+      const u = pose.unit;
+      if (pose.alpha <= 0) continue;
+
+      const entrance =
+        u.team === 'X' && !u.is_summon
+          ? this.combatVfx.enemyEntranceProgress(enemyIndex++, wallNow, this.quality)
+          : { alpha: 1, scale: 1, dropY: 0, beamAlpha: 0 };
+      if (entrance.alpha <= 0.01) continue;
+
+      const center = {
+        x: g.gx + (pose.x + 0.5) * cellSize,
+        y: g.gy + (pose.y + 0.5) * cellSize + entrance.dropY,
+      };
+      labels.push({ pose, center, entranceAlpha: entrance.alpha });
+
       const teamColor = u.team === 'Y' ? PALETTE.cyan : PALETTE.rose;
       const accent = this.unitAccent(u.serial);
+      const rig = this.combatVfx.unitTransform(u.uid, u.flying, now, this.quality);
+      const altitude = pose.height * cellSize + (rig.dy < 0 && u.flying ? -rig.dy : 0);
 
       ctx.save();
-      ctx.globalAlpha = pose.alpha;
-      ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.arc(center.x, center.y + pose.height * cellSize + radius * 0.7, radius * 0.7, 0, Math.PI * 2); ctx.fill();
-      const deform = this.motion.deformation(u.uid, this.motion.time, this.quality);
-      ctx.translate(center.x + deform.x, center.y + deform.y); ctx.scale(pose.scale * deform.sx, pose.scale * deform.sy); ctx.translate(-center.x, -center.y);
-      drawEmblemBadge(
+      ctx.globalAlpha = pose.alpha * entrance.alpha;
+
+      // Ground shadow (shrinks & softens with flying altitude)
+      const shadowScale = Math.max(0.42, 0.74 - altitude / Math.max(40, cellSize * 1.8));
+      ctx.fillStyle = `rgba(4, 6, 16, ${Math.max(0.14, 0.34 - altitude * 0.004)})`;
+      fillShadowOval(ctx, center.x, center.y + pose.height * cellSize + radius * 0.72, radius * shadowScale, radius * shadowScale * 0.45);
+
+      // Summon faint hexagram base ring
+      if (u.is_summon && !minimal) {
+        ctx.strokeStyle = 'rgba(204, 162, 255, 0.48)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y + radius * 0.35, radius * 0.9, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      const tx = center.x + rig.dx;
+      const ty = center.y + rig.dy;
+      const sx = pose.scale * entrance.scale * rig.sx;
+      const sy = pose.scale * entrance.scale * rig.sy;
+      ctx.translate(tx, ty);
+      ctx.scale(sx, sy);
+      ctx.translate(-center.x, -center.y);
+
+      const star = u.star ?? (u.team === 'Y' && !u.is_summon ? ownStarFallback.get(u.serial) ?? 1 : 1);
+      badgeSpriteCache.draw(
         ctx,
         center.x,
         center.y - 3,
         radius,
         this.unitEmblem(u.serial, u.is_summon),
         accent,
-        teamColor,
+        star >= 3 && !u.is_summon ? '#ffe081' : teamColor,
         this.unitCustomImage(u.serial, u.team, true, m),
         u.is_summon,
       );
-      if (pose.hit > 0) {
-        ctx.fillStyle = '#ffffff'; ctx.globalAlpha = pose.hit * 0.55 * pose.alpha;
-        ctx.beginPath(); ctx.arc(center.x, center.y - 3, radius, 0, Math.PI * 2); ctx.fill();
+
+      // Hit white / crit gold flash
+      const flashAlpha = Math.max(pose.hit * 0.48, rig.flashAlpha);
+      if (flashAlpha > 0.02) {
+        ctx.fillStyle = rig.flashColor || '#ffffff';
+        ctx.globalAlpha = flashAlpha * pose.alpha * entrance.alpha;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y - 3, radius, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
+
+      // Directional block energy shield arc in front of defending unit
+      if (rig.blockArc && !minimal) {
+        const ang = Math.atan2(rig.blockArc.dy, rig.blockArc.dx);
+        ctx.save();
+        ctx.globalAlpha = rig.blockArc.alpha;
+        ctx.strokeStyle = '#8beeff';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(center.x, center.y - 3, radius + 6, ang - 0.85, ang + 0.85);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
-    // All foreground skill shapes are below the tactical labels.
-    this.vfx.render(ctx, cellCenter, this.playback.progress, this.playback.slotMs, this.quality, Date.now(), false);
-    this.motion.render(ctx, cellCenter, cellSize, this.motion.time, this.host.stage.feedback.settings, this.quality);
-    for (const { pose, center } of labels) {
-      const u = pose.unit, barW = Math.max(26, cellSize * 0.72);
-      ctx.save(); ctx.globalAlpha = pose.alpha;
-      drawProgressBar(ctx, center.x - barW / 2, center.y + radius + 1, barW, 5, pose.lagHp / Math.max(1, u.max_hp), '#101424', '#f4dca1', 2);
-      drawProgressBar(ctx, center.x - barW / 2, center.y + radius + 1, barW, 5, pose.hp / Math.max(1, u.max_hp), 'rgba(0,0,0,0)', u.team === 'Y' ? PALETTE.emerald : PALETTE.rose, 2);
-      if (pose.shield > 0) drawProgressBar(ctx, center.x - barW / 2, center.y + radius + 7, barW, 3, Math.min(1, pose.shield / Math.max(1, u.max_hp)), '#101424', '#7cc8ff', 1.5);
-      drawClippedText(ctx, u.name, center.x, center.y - radius - 7, cellSize + 8, PALETTE.textMain, '600 10px sans-serif', 'center', 'middle');
+
+    // L4: Dual-glow skill shapes, projectiles, rings, and pooled physics sparks (below tactical labels)
+    this.combatVfx.renderSkillLayer(ctx, cellCenter, cellSize, now, this.quality);
+
+    // L5: Tactical unit bars (HP + lag ghost + Shield + MP + Star + Name) always above VFX
+    const activeActorUid = this.playback.frame?.actor_uid;
+    for (const { pose, center, entranceAlpha } of labels) {
+      const u = pose.unit;
+      const barW = Math.max(28, cellSize * 0.78);
+      const barX = center.x - barW / 2;
+      const barY = center.y + radius + 1;
+      const maxHp = Math.max(1, u.max_hp);
+      const maxMp = Math.max(1, u.max_mp || Math.max(10, u.mp));
+      const star = u.star ?? (u.team === 'Y' && !u.is_summon ? ownStarFallback.get(u.serial) ?? 1 : 1);
+
+      ctx.save();
+      ctx.globalAlpha = pose.alpha * entranceAlpha;
+
+      // Dark backing plate for crisp legibility over bright VFX
+      const hasShield = pose.shield > 0;
+      const hasMp = u.mp > 0 || (u.max_mp ?? 0) > 0;
+      const plateH = 7 + (hasMp ? 3.5 : 0) + (hasShield ? 3.5 : 0);
+      fillRoundRect(ctx, barX - 1, barY - 1, barW + 2, plateH, 2.5, 'rgba(8, 11, 24, 0.86)');
+
+      // HP ghost bar + live HP bar
+      drawProgressBar(ctx, barX, barY, barW, 5, pose.lagHp / maxHp, '#14192e', '#f4dca1', 2);
+      drawProgressBar(ctx, barX, barY, barW, 5, pose.hp / maxHp, 'rgba(0,0,0,0)', u.team === 'Y' ? PALETTE.emerald : PALETTE.rose, 2);
+
+      let nextBarY = barY + 6;
+      if (hasMp) {
+        drawProgressBar(ctx, barX, nextBarY, barW, 2.5, Math.min(1, u.mp / maxMp), '#101426', '#98a8ff', 1.2);
+        nextBarY += 3.5;
+      }
+      if (hasShield) {
+        drawProgressBar(ctx, barX, nextBarY, barW, 2.5, Math.min(1, pose.shield / maxHp), '#101426', '#7ce8ff', 1.2);
+      }
+
+      // Star badge (for 2-star / 3-star champions) + lightweight pill-backed name (zero strokeText / measureText)
+      const nameY = center.y - radius - 7;
+      const isActor = u.uid === activeActorUid;
+      const starPrefix = !u.is_summon && star >= 2 ? `${'★'.repeat(star)} ` : '';
+      const displayLabel = `${starPrefix}${u.name}`;
+      const maxLabelW = cellSize + 14;
+      let estW = 0;
+      for (let ci = 0; ci < displayLabel.length; ci += 1) {
+        estW += displayLabel.charCodeAt(ci) > 0x7f ? 10 : 6;
+      }
+      const pillW = Math.min(maxLabelW + 6, Math.max(24, estW + 8));
+      fillRoundRect(ctx, center.x - pillW / 2, nameY - 6.5, pillW, 13, 3.5, 'rgba(8, 11, 24, 0.74)');
+      ctx.font = '700 10px "PingFang SC", sans-serif';
+      ctx.fillStyle = isActor ? PALETTE.gold : PALETTE.textMain;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(displayLabel, center.x, nameY + 0.5, maxLabelW);
       ctx.restore();
     }
-    this.vfx.renderInformation(ctx, cellCenter, this.playback.progress);
+
+    // L5b: Glass-pill skill callouts & anti-overlap bouncing popups
+    this.combatVfx.renderTacticalLayer(ctx, cellCenter, bounds, cellSize, now, this.quality);
   }
 
-  private renderBottomDock(padX: number, rightX: number, y: number, h: number, m: AutoChessMatchState): void {
+  private renderBottomDock(padX: number, rightX: number, y: number, h: number, m: AutoChessMatchState, now: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
     const totalW = rightX - padX;
     const p = m.player;
+    const minimal = this.quality === 'minimal';
+    const pulse = minimal ? 0.5 : 0.5 + 0.5 * Math.sin(now / 260);
 
-    fillRoundRect(ctx, padX, y, totalW, h, 12, PALETTE.bgPanel);
-    strokeRoundRect(ctx, padX, y, totalW, h, 12, PALETTE.border, 1.2);
+    drawGlassPanel(ctx, { x: padX, y, w: totalW, h }, { radius: 13 });
 
     // Top row inside dock: Bench slots
     const benchCap = p.bench_capacity ?? 6;
@@ -1360,6 +2902,8 @@ export class MatchScene {
     const bx0 = padX + 14;
     const by0 = y + 10;
 
+    const ownedAll = this.allOwnedUnits(m);
+
     this.benchRects.clear();
     for (let i = 0; i < benchCount; i += 1) {
       const locked = i >= benchCap;
@@ -1367,7 +2911,9 @@ export class MatchScene {
       const sx = bx0 + i * (slotW + slotGap);
       if (!locked) this.benchRects.set(i, { x: sx, y: by0, w: slotW, h: slotH });
       const selected = Boolean(unit && this.selectedUnitId === unit.id);
-      fillRoundRect(ctx, sx, by0, slotW, slotH, 8, locked ? '#151722' : unit ? PALETTE.bgCard : '#12172b');
+      const synMatch = Boolean(unit && this.highlightedSynergyId && unit.traits.includes(this.highlightedSynergyId));
+
+      fillRoundRect(ctx, sx, by0, slotW, slotH, 8, locked ? '#141724' : unit ? 'rgba(28, 35, 62, 0.94)' : 'rgba(17, 22, 42, 0.85)');
       strokeRoundRect(
         ctx,
         sx,
@@ -1375,34 +2921,63 @@ export class MatchScene {
         slotW,
         slotH,
         8,
-        locked ? '#292c3a' : selected ? PALETTE.gold : unit ? costColor(unit.cost) : '#252e4c',
-        selected ? 2 : 1.1,
+        locked
+          ? '#292c3a'
+          : selected || synMatch
+            ? PALETTE.gold
+            : unit?.star && unit.star >= 3
+              ? '#ffe081'
+              : unit
+                ? costColor(unit.cost)
+                : '#273152',
+        selected || synMatch ? 2 : 1.1,
       );
-      if (!locked && this.drag?.phase === 'dragging' &&
-        'action' in prepDrop(m, this.drag.source, { location: 'bench', bench_idx: i })) strokeRoundRect(ctx, sx + 2, by0 + 2, slotW - 4, slotH - 4, 7,
-        this.drag.x >= sx && this.drag.x < sx + slotW && this.drag.y >= by0 && this.drag.y < by0 + slotH ? PALETTE.gold : PALETTE.cyan, 1.7);
+
+      if (
+        !locked &&
+        this.drag?.phase === 'dragging' &&
+        'action' in prepDrop(m, this.drag.source, { location: 'bench', bench_idx: i })
+      ) {
+        const hover = this.drag.x >= sx && this.drag.x < sx + slotW && this.drag.y >= by0 && this.drag.y < by0 + slotH;
+        strokeRoundRect(ctx, sx + 2, by0 + 2, slotW - 4, slotH - 4, 7, hover ? PALETTE.gold : PALETTE.cyan, hover ? 2.2 : 1.5);
+      }
+
       if (unit) {
-        stage.addHitRegion({ x: sx, y: by0, w: slotW, h: slotH, onTap: () => this.handleTapUnit(unit), ...this.dragHandlers(unit) });
-        if (this.isDraggedUnit(unit.id) || (this.quality !== 'minimal' && this.uiMotion.hidden(unit.id, Date.now()))) continue;
-        drawEmblemBadge(
+        stage.addHitRegion({
+          x: sx,
+          y: by0,
+          w: slotW,
+          h: slotH,
+          onTap: () => this.handleTapUnit(unit),
+          ...this.dragHandlers(unit),
+        });
+        if (this.isDraggedUnit(unit.id) || (!minimal && this.uiMotion.hidden(unit.id, now))) continue;
+        const bounce = this.uiMotion.landingScale(unit.id, now, this.quality);
+        ctx.save();
+        if (bounce.sx !== 1 || bounce.sy !== 1) {
+          ctx.translate(sx + 22, by0 + slotH / 2);
+          ctx.scale(bounce.sx, bounce.sy);
+          ctx.translate(-(sx + 22), -(by0 + slotH / 2));
+        }
+        badgeSpriteCache.draw(
           ctx,
           sx + 22,
           by0 + slotH / 2,
           15,
           this.unitEmblem(unit.serial),
           this.unitAccent(unit.serial),
-          undefined,
+          unit.star >= 3 ? '#ffe081' : undefined,
           this.unitCustomImage(unit.serial, 'Y', false, m),
         );
+        ctx.restore();
         drawClippedText(ctx, unit.name, sx + 42, by0 + 18, slotW - 48, PALETTE.textMain, '700 12px "PingFang SC", sans-serif');
-        drawClippedText(ctx, `${'★'.repeat(unit.star)} ${unit.cost}G`, sx + 42, by0 + 38, slotW - 48, PALETTE.gold, '600 11px sans-serif');
+        drawClippedText(ctx, `${'★'.repeat(unit.star)} ${unit.cost}G`, sx + 42, by0 + 38, slotW - 48, unit.star >= 3 ? '#ffe699' : PALETTE.gold, '600 11px sans-serif');
       } else {
-        drawClippedText(ctx, locked ? '未解锁' : `席${i + 1}`, sx + slotW / 2, by0 + slotH / 2, slotW - 8,
-          locked ? PALETTE.textMuted : '#3d476c', '11px sans-serif', 'center', 'middle');
+        drawClippedText(ctx, locked ? '未解锁' : `席${i + 1}`, sx + slotW / 2, by0 + slotH / 2, slotW - 8, locked ? PALETTE.textMuted : '#3f4a70', '11px sans-serif', 'center', 'middle');
       }
     }
 
-    // Top right of dock: Primary Combat / Ready button
+    // Top right of dock: Primary Combat / Ready button with subtle ready glow
     const isEliminated = this.isPlayerEliminated(m);
     const canPrepAct = m.phase === 'prep' && !isEliminated && !this.busy && !this.drag;
     const hasPendingAugments = Boolean(p.pending_augments && p.pending_augments.length > 0);
@@ -1415,14 +2990,21 @@ export class MatchScene {
             ? '已准备 (取消)'
             : '准备开战'
           : '开始战斗';
-      drawButton(stage, ctx, { x: readyBtnX, y: by0, w: 196, h: slotH }, label, () => {
-        void this.dispatchAction('ready_combat', this.room ? { ready: !p.ready } : {}, true);
-      }, {
-        bg: p.ready ? '#2d365a' : '#1b644a',
-        border: p.ready ? PALETTE.borderBright : PALETTE.emerald,
-        fontSize: 16,
-        disabled: isEliminated || hasPendingAugments,
-      });
+      drawButton(
+        stage,
+        ctx,
+        { x: readyBtnX, y: by0, w: 196, h: slotH },
+        label,
+        () => {
+          void this.dispatchAction('ready_combat', this.room ? { ready: !p.ready } : {}, true);
+        },
+        {
+          bg: p.ready ? '#2d365a' : '#1b644a',
+          border: p.ready ? PALETTE.borderBright : PALETTE.emerald,
+          fontSize: 16,
+          disabled: isEliminated || hasPendingAugments,
+        },
+      );
     } else if (m.phase === 'round_result') {
       const nextLabel = isEliminated
         ? '已淘汰观战中'
@@ -1431,14 +3013,21 @@ export class MatchScene {
             ? '已就绪 (取消)'
             : '准备下一回合'
           : '进入下一回合';
-      drawButton(stage, ctx, { x: readyBtnX, y: by0, w: 196, h: slotH }, nextLabel, () => {
-        void this.dispatchAction('ready_next', this.room ? { ready: !p.next_ready } : {}, true);
-      }, {
-        bg: p.next_ready ? '#2d365a' : PALETTE.violetDark,
-        border: p.next_ready ? PALETTE.borderBright : PALETTE.gold,
-        fontSize: 15,
-        disabled: isEliminated,
-      });
+      drawButton(
+        stage,
+        ctx,
+        { x: readyBtnX, y: by0, w: 196, h: slotH },
+        nextLabel,
+        () => {
+          void this.dispatchAction('ready_next', this.room ? { ready: !p.next_ready } : {}, true);
+        },
+        {
+          bg: p.next_ready ? '#2d365a' : PALETTE.violetDark,
+          border: p.next_ready ? PALETTE.borderBright : PALETTE.gold,
+          fontSize: 15,
+          disabled: isEliminated,
+        },
+      );
     } else {
       const combatWaitLabel =
         m.phase === 'combat'
@@ -1460,75 +3049,112 @@ export class MatchScene {
     const xpMaxed = p.xp_to_next <= 0;
     const xpNoGold = !xpMaxed && p.gold < 4;
     const buyXpDisabled = !canPrepAct || xpMaxed || xpNoGold;
-    drawButton(stage, ctx, { x: ctrlX, y: shopY, w: 126, h: 42 }, xpMaxed ? '已达满级' : '升级 +4XP', () => {
-      void this.dispatchAction('buy_xp', {}, true);
-    }, {
-      sublabel: xpMaxed ? '满级' : xpNoGold && canPrepAct ? '4 金币 · 不足' : '4 金币',
-      sublabelColor: xpNoGold && canPrepAct ? '#c8647e' : undefined,
-      fontSize: 13,
-      disabled: buyXpDisabled,
-    });
+    drawButton(
+      stage,
+      ctx,
+      { x: ctrlX, y: shopY, w: 126, h: 42 },
+      xpMaxed ? '已达满级' : '升级 +4XP',
+      () => {
+        void this.dispatchAction('buy_xp', {}, true);
+      },
+      {
+        sublabel: xpMaxed ? '满级' : xpNoGold && canPrepAct ? '4 金币 · 不足' : '4 金币',
+        sublabelColor: xpNoGold && canPrepAct ? '#c8647e' : undefined,
+        fontSize: 13,
+        disabled: buyXpDisabled,
+      },
+    );
 
     const hasFreeReroll = p.free_rerolls > 0;
     const rerollNoGold = !hasFreeReroll && p.gold < 2;
     const rerollDisabled = !canPrepAct || rerollNoGold;
     const rerollLabel = hasFreeReroll ? `刷新 (免费${p.free_rerolls})` : '刷新商店';
-    drawButton(stage, ctx, { x: ctrlX, y: shopY + 48, w: 126, h: 44 }, rerollLabel, () => {
-      void this.dispatchAction('reroll', {}, true);
-    }, {
-      sublabel: hasFreeReroll ? '0 金币' : rerollNoGold && canPrepAct ? '2 金币 · 不足' : '2 金币',
-      sublabelColor: rerollNoGold && canPrepAct ? '#c8647e' : undefined,
-      fontSize: 13,
-      disabled: rerollDisabled,
-    });
+    drawButton(
+      stage,
+      ctx,
+      { x: ctrlX, y: shopY + 48, w: 126, h: 44 },
+      rerollLabel,
+      () => {
+        void this.dispatchAction('reroll', {}, true);
+      },
+      {
+        sublabel: hasFreeReroll ? '0 金币' : rerollNoGold && canPrepAct ? '2 金币 · 不足' : '2 金币',
+        sublabelColor: rerollNoGold && canPrepAct ? '#c8647e' : undefined,
+        fontSize: 13,
+        border: hasFreeReroll && canPrepAct ? PALETTE.cyan : undefined,
+        disabled: rerollDisabled,
+      },
+    );
 
-    drawButton(stage, ctx, { x: ctrlX + 134, y: shopY, w: 72, h: 92 }, p.shop_locked ? '已锁定' : '锁定', () => {
-      void this.dispatchAction('lock_shop', {}, true);
-    }, {
-      sublabel: '商店',
-      fontSize: 13,
-      bg: p.shop_locked ? '#3c2e1c' : PALETTE.bgCard,
-      border: p.shop_locked ? PALETTE.gold : PALETTE.borderBright,
-      disabled: !canPrepAct,
-    });
+    drawButton(
+      stage,
+      ctx,
+      { x: ctrlX + 134, y: shopY, w: 72, h: 92 },
+      p.shop_locked ? '已锁定' : '锁定',
+      () => {
+        void this.dispatchAction('lock_shop', {}, true);
+      },
+      {
+        sublabel: '商店',
+        fontSize: 13,
+        bg: p.shop_locked ? '#3c2e1c' : PALETTE.bgCard,
+        border: p.shop_locked ? PALETTE.gold : PALETTE.borderBright,
+        disabled: !canPrepAct,
+      },
+    );
 
     const shopStartX = ctrlX + 216;
     const shopTotalW = rightX - 14 - shopStartX;
     const cardGap = 10;
     const cardW = Math.floor((shopTotalW - 4 * cardGap) / 5);
-
     const benchFull = p.bench.length >= benchCap;
     const boardFull = p.board.length >= p.max_pop;
-    const ownedAll = this.allOwnedUnits(m);
 
     this.shopDragRect = { x: ctrlX, y: shopY, w: rightX - 14 - ctrlX, h: ctrlH };
     this.shopPoints.clear();
+
     for (let i = 0; i < 5; i += 1) {
       const slot = p.shop[i];
       const cx = shopStartX + i * (cardW + cardGap);
       this.shopPoints.set(i, { x: cx + cardW / 2, y: shopY + ctrlH / 2 });
+
+      // Staggered card deal flip-up animation on reroll / new round
+      const enterT = minimal || !this.shopAt ? 1 : clamp01((now - this.shopAt - i * 36) / 210);
+      const liftY = minimal ? 0 : (1 - easeOutBack(enterT, 1.3)) * 12;
+      const scaleY = minimal ? 1 : lerp(0.76, 1, easeOutCubic(enterT));
+
       ctx.save();
-      if (this.quality !== 'minimal' && this.shopAt) ctx.globalAlpha = clamp01((Date.now() - this.shopAt - i * 35) / 150);
+      if (enterT < 1) {
+        ctx.globalAlpha = easeOutCubic(enterT);
+        ctx.translate(cx + cardW / 2, shopY + ctrlH / 2 + liftY);
+        ctx.scale(1, scaleY);
+        ctx.translate(-(cx + cardW / 2), -(shopY + ctrlH / 2));
+      }
+
       if (!slot || slot.bought) {
         fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#12172b');
         strokeRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#232b47', 1);
         drawClippedText(ctx, slot?.bought ? '已购入' : '空槽', cx + cardW / 2, shopY + ctrlH / 2, cardW - 12, '#434d73', '13px "PingFang SC", sans-serif', 'center', 'middle');
-        ctx.restore(); continue;
+        ctx.restore();
+        continue;
       }
 
       const cantAfford = p.gold < slot.cost;
-      const willMerge = ownedAll.filter(u => u.serial === slot.serial && u.star === 1).length >= 2;
+      const oneStarOwned = ownedAll.filter(u => u.serial === slot.serial && u.star === 1).length;
+      const twoStarOwned = ownedAll.filter(u => u.serial === slot.serial && u.star === 2).length;
+      const willMerge = oneStarOwned >= 2;
+      const willMergeThree = willMerge && twoStarOwned >= 2;
       const noSpace = benchFull && boardFull && !willMerge;
       const cardDisabled = !canPrepAct || cantAfford || noSpace;
-
       const cColor = costColor(slot.cost);
+
       if (cardDisabled) {
         fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#121626');
         strokeRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#252c44', 1);
 
         ctx.save();
-        ctx.globalAlpha = 0.4;
-        drawEmblemBadge(
+        ctx.globalAlpha *= 0.42;
+        badgeSpriteCache.draw(
           ctx,
           cx + 26,
           shopY + 28,
@@ -1542,17 +3168,7 @@ export class MatchScene {
         drawClippedText(ctx, slot.traits.join(' · '), cx + 12, shopY + 54, cardW - 24, PALETTE.textMuted, '12px "PingFang SC", sans-serif');
         ctx.restore();
 
-        drawClippedText(
-          ctx,
-          `${slot.cost}G`,
-          cx + cardW - 12,
-          shopY + 22,
-          42,
-          canPrepAct && cantAfford ? '#d96480' : '#5b6482',
-          '700 14px sans-serif',
-          'right',
-          'middle',
-        );
+        drawClippedText(ctx, `${slot.cost}G`, cx + cardW - 12, shopY + 22, 42, canPrepAct && cantAfford ? '#d96480' : '#5b6482', '700 14px sans-serif', 'right', 'middle');
 
         let bottomText: string;
         let bottomColor: string;
@@ -1566,24 +3182,31 @@ export class MatchScene {
           bottomText = slot.hint ? `▲ ${slot.hint}` : AUTOCHESS_ROLE_LABELS[slot.role] || slot.role;
           bottomColor = '#4d5673';
         }
-        drawClippedText(
-          ctx,
-          bottomText,
-          cx + 12,
-          shopY + 76,
-          cardW - 24,
-          bottomColor,
-          '700 11px "PingFang SC", sans-serif',
-        );
+        drawClippedText(ctx, bottomText, cx + 12, shopY + 76, cardW - 24, bottomColor, '700 11px "PingFang SC", sans-serif');
       } else {
-        fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, PALETTE.bgCard);
-        strokeRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, slot.hint ? PALETTE.gold : cColor, slot.hint ? 2 : 1.3);
-        if (willMerge && this.quality !== 'minimal') {
-          ctx.save(); ctx.globalAlpha = 0.35 + (Math.sin(Date.now() / 220) + 1) * 0.25;
-          strokeRoundRect(ctx, cx + 3, shopY + 3, cardW - 6, ctrlH - 6, 8, PALETTE.gold, 2); ctx.restore();
+        fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, willMergeThree ? '#2a224a' : 'rgba(28, 36, 64, 0.96)');
+        // Cost-colored top rarity bar
+        fillRoundRect(ctx, cx + 12, shopY + 1, cardW - 24, 2.5, 1.5, cColor);
+        strokeRoundRect(
+          ctx,
+          cx,
+          shopY,
+          cardW,
+          ctrlH,
+          10,
+          willMergeThree ? '#ffe699' : willMerge || slot.hint ? PALETTE.gold : cColor,
+          willMerge || slot.hint ? 2 : 1.3,
+        );
+
+        // Merge-ready breathing inner rim
+        if (willMerge && !minimal) {
+          ctx.save();
+          ctx.globalAlpha = 0.38 + pulse * 0.42;
+          strokeRoundRect(ctx, cx + 3, shopY + 3, cardW - 6, ctrlH - 6, 8, willMergeThree ? '#ffe699' : PALETTE.gold, 2);
+          ctx.restore();
         }
 
-        drawEmblemBadge(
+        badgeSpriteCache.draw(
           ctx,
           cx + 26,
           shopY + 28,
@@ -1596,15 +3219,16 @@ export class MatchScene {
         drawClippedText(ctx, slot.name, cx + 50, shopY + 22, cardW - 92, PALETTE.textMain, '700 14px "PingFang SC", sans-serif');
         drawClippedText(ctx, `${slot.cost}G`, cx + cardW - 12, shopY + 22, 42, PALETTE.gold, '700 14px sans-serif', 'right', 'middle');
         drawClippedText(ctx, slot.traits.join(' · '), cx + 12, shopY + 54, cardW - 24, PALETTE.textSub, '12px "PingFang SC", sans-serif');
-        drawClippedText(
-          ctx,
-          slot.hint ? `▲ ${slot.hint}` : AUTOCHESS_ROLE_LABELS[slot.role] || slot.role,
-          cx + 12,
-          shopY + 76,
-          cardW - 24,
-          slot.hint ? PALETTE.gold : PALETTE.textMuted,
-          '700 11px "PingFang SC", sans-serif',
-        );
+
+        const footerText = willMergeThree
+          ? '★ 追三听牌!'
+          : willMerge
+            ? '▲ 可升2★'
+            : slot.hint
+              ? `▲ ${slot.hint}`
+              : AUTOCHESS_ROLE_LABELS[slot.role] || slot.role;
+        const footerColor = willMergeThree ? '#ffe699' : willMerge || slot.hint ? PALETTE.gold : PALETTE.textMuted;
+        drawClippedText(ctx, footerText, cx + 12, shopY + 76, cardW - 24, footerColor, '700 11px "PingFang SC", sans-serif');
 
         stage.addHitRegion({
           x: cx,
@@ -1615,25 +3239,37 @@ export class MatchScene {
           ...(shopDragSource(m, slot) ? this.dragHandlers(slot) : {}),
         });
       }
+
+      // Visual lock clasp along top edge when shop is locked
+      if (p.shop_locked) {
+        const lockT = minimal ? 1 : clamp01((now - this.lockAnimAt) / 200);
+        ctx.save();
+        ctx.globalAlpha = 0.72 * easeOutCubic(lockT);
+        fillRoundRect(ctx, cx + cardW / 2 - 22, shopY - 4, 44, 9, 4.5, '#4c3818');
+        strokeRoundRect(ctx, cx + cardW / 2 - 22, shopY - 4, 44, 9, 4.5, PALETTE.gold, 1);
+        ctx.restore();
+      }
       ctx.restore();
     }
   }
 
-  private renderAugmentModal(m: AutoChessMatchState): void {
+  private renderAugmentModal(m: AutoChessMatchState, now: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
     const choices = m.player.pending_augments || [];
-    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.8)');
+    const minimal = this.quality === 'minimal';
+
+    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 18, 0.82)');
     stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => {} });
 
-    drawClippedText(ctx, '星序海克斯祝福 · 请选择一项强化', 640, 118, 600, PALETTE.gold, '700 24px "PingFang SC", sans-serif', 'center', 'middle');
+    drawClippedText(ctx, '星序海克斯祝福 · 请选择一项强化', 640, 114, 620, PALETTE.gold, '700 24px "PingFang SC", sans-serif', 'center', 'middle');
     const leftSec = this.getPrepRemainingSec(m);
     if (leftSec !== null) {
       drawClippedText(
         ctx,
         `剩余 ${leftSec} 秒，超时自动选择第一项祝福并开战`,
         640,
-        148,
+        146,
         600,
         leftSec <= 5 ? PALETTE.rose : PALETTE.textSub,
         '600 13px "PingFang SC", sans-serif',
@@ -1643,39 +3279,107 @@ export class MatchScene {
     }
 
     const cardW = 300;
-    const cardH = 340;
+    const cardH = 348;
     const gap = 28;
     const startX = (1280 - (choices.length * cardW + (choices.length - 1) * gap)) / 2;
 
     choices.forEach((aug, idx) => {
       const cx = startX + idx * (cardW + gap);
-      const cy = 174;
-      fillRoundRect(ctx, cx, cy, cardW, cardH, 16, PALETTE.bgPanel);
-      strokeRoundRect(ctx, cx, cy, cardW, cardH, 16, PALETTE.gold, 1.8);
-      drawPill(ctx, cx + 22, cy + 24, 90, 26, 'rgba(244,200,106,0.16)', PALETTE.gold, aug.tier || '星序祝福', PALETTE.gold, 12);
+      const cy = 172;
+      const theme = AUGMENT_THEMES[aug.tier ?? ''] ?? { color: PALETTE.gold, motif: 'star' as const };
+      const cardT = minimal ? 1 : clamp01((now - this.augmentModalAt - idx * 80) / 280);
+      const liftY = minimal ? 0 : (1 - easeOutBack(cardT, 1.3)) * 34;
+
+      ctx.save();
+      ctx.globalAlpha *= easeOutCubic(cardT);
+      ctx.translate(0, liftY);
+
+      drawGlassPanel(ctx, { x: cx, y: cy, w: cardW, h: cardH }, {
+        radius: 16,
+        fill: 'rgba(20, 26, 48, 0.96)',
+        border: theme.color,
+      });
+
+      // Subtle flat tinted top band + static motif watermark (no radial gradient, no shimmer sweep)
+      if (!minimal) {
+        ctx.save();
+        roundRectPath(ctx, cx, cy, cardW, cardH, 16);
+        ctx.clip();
+        ctx.fillStyle = hexToRgba(theme.color, 0.12);
+        ctx.fillRect(cx, cy, cardW, 74);
+
+        ctx.globalAlpha = 0.11;
+        ctx.strokeStyle = theme.color;
+        ctx.lineWidth = 2;
+        drawMotif(ctx, theme.motif, cx + cardW - 58, cy + 78, 42, 0);
+        ctx.restore();
+      }
+
+      drawPill(ctx, cx + 22, cy + 24, 90, 26, hexToRgba(theme.color, 0.18), theme.color, aug.tier || '星序祝福', liftHex(theme.color, 0.35), 12);
       drawClippedText(ctx, aug.name, cx + 22, cy + 78, cardW - 44, PALETTE.textMain, '700 20px "PingFang SC", sans-serif');
-      drawWrappedText(ctx, aug.desc || '', cx + 22, cy + 112, cardW - 44, 24, PALETTE.textSub, '14px "PingFang SC", sans-serif', 6);
-      drawButton(stage, ctx, { x: cx + 22, y: cy + cardH - 64, w: cardW - 44, h: 44 }, '选择此祝福', () => {
-        void this.dispatchAction('pick_augment', { augment_id: aug.id });
-      }, { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 15 });
+      drawWrappedText(ctx, aug.desc || '', cx + 22, cy + 114, cardW - 44, 24, PALETTE.textSub, '14px "PingFang SC", sans-serif', 6);
+      drawButton(
+        stage,
+        ctx,
+        { x: cx + 22, y: cy + cardH - 64, w: cardW - 44, h: 44 },
+        '选择此祝福',
+        () => {
+          this.uiMotion.triggerAugmentChosen(
+            { x: cx + cardW / 2, y: cy + cardH / 2 },
+            { x: 640, y: 290 },
+            theme.color,
+            this.quality,
+          );
+          void this.dispatchAction('pick_augment', { augment_id: aug.id });
+        },
+        { bg: PALETTE.violetDark, border: theme.color, fontSize: 15 },
+      );
+      ctx.restore();
     });
   }
 
-  private renderRoundResultModal(m: AutoChessMatchState): void {
+  private renderRoundResultModal(m: AutoChessMatchState, now: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
     const rep = m.last_round_report;
     if (!rep) return;
+    const minimal = this.quality === 'minimal';
 
-    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.72)');
-    stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => { this.hideRoundResult = true; } });
+    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 18, 0.74)');
+    stage.addHitRegion({
+      x: 0,
+      y: 0,
+      w: 1280,
+      h: 720,
+      onTap: () => {
+        this.hideRoundResult = true;
+      },
+    });
 
-    const mw = 680;
-    const mh = 430;
+    const mw = 688;
+    const mh = 438;
     const mx = (1280 - mw) / 2;
     const my = (720 - mh) / 2;
-    fillRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.bgPanel);
-    strokeRoundRect(ctx, mx, my, mw, mh, 16, rep.won ? PALETTE.emerald : PALETTE.rose, 1.8);
+    const popT = minimal ? 1 : clamp01((now - this.phaseAt) / 240);
+    const scale = minimal ? 1 : lerp(0.92, 1, easeOutBack(popT, 1.35));
+
+    ctx.save();
+    if (scale !== 1) {
+      ctx.translate(640, 360);
+      ctx.scale(scale, scale);
+      ctx.translate(-640, -360);
+    }
+
+    if (rep.won) {
+      this.endgame.renderVictoryCrown(ctx, 640, my + 24, 150, PALETTE.emerald, now, this.quality);
+    }
+
+    drawGlassPanel(ctx, { x: mx, y: my, w: mw, h: mh }, {
+      radius: 16,
+      fill: 'rgba(18, 23, 44, 0.97)',
+      border: rep.won ? PALETTE.emerald : PALETTE.rose,
+    });
+    fillRoundRect(ctx, mx + 24, my + 1, mw - 48, 3, 1.5, rep.won ? PALETTE.emerald : PALETTE.rose);
     stage.addHitRegion({ x: mx, y: my, w: mw, h: mh, onTap: () => {} });
 
     drawClippedText(
@@ -1700,67 +3404,117 @@ export class MatchScene {
     );
 
     if (rep.mvp) {
-      fillRoundRect(ctx, mx + 26, my + 92, mw - 52, 46, 10, '#232b4c');
+      const mvpRect = { x: mx + 26, y: my + 90, w: mw - 52, h: 48 };
+      fillRoundRect(ctx, mvpRect.x, mvpRect.y, mvpRect.w, mvpRect.h, 10, 'rgba(44, 36, 72, 0.92)');
+      strokeRoundRect(ctx, mvpRect.x, mvpRect.y, mvpRect.w, mvpRect.h, 10, PALETTE.goldSoft, 1.2);
+      badgeSpriteCache.draw(
+        ctx,
+        mvpRect.x + 26,
+        mvpRect.y + 24,
+        16,
+        this.unitEmblem(rep.mvp.serial),
+        this.unitAccent(rep.mvp.serial),
+        PALETTE.gold,
+      );
+      drawPill(ctx, mvpRect.x + 50, mvpRect.y + 14, 42, 20, 'rgba(244,200,106,0.2)', PALETTE.gold, 'MVP', PALETTE.gold, 10);
       drawClippedText(
         ctx,
-        `本轮 MVP：${rep.mvp.name} — 伤害 ${rep.mvp.dmg_dealt} · 治疗 ${rep.mvp.heal_done} · 击杀 ${rep.mvp.kills}`,
-        mx + 42,
-        my + 115,
-        mw - 84,
+        `${rep.mvp.name} — 伤害 ${rep.mvp.dmg_dealt} · 治疗 ${rep.mvp.heal_done} · 击杀 ${rep.mvp.kills}`,
+        mvpRect.x + 100,
+        mvpRect.y + 24,
+        mvpRect.w - 114,
         PALETTE.gold,
         '700 14px "PingFang SC", sans-serif',
       );
     }
 
-    const topRows = [...(rep.telemetry || [])]
-      .sort((a, b) => b.dmg_dealt - a.dmg_dealt)
-      .slice(0, 5);
+    const topRows = [...(rep.telemetry || [])].sort((a, b) => b.dmg_dealt - a.dmg_dealt).slice(0, 5);
+    const maxDmg = Math.max(1, topRows[0]?.dmg_dealt ?? 1);
     topRows.forEach((row, i) => {
-      const ry = my + 150 + i * 36;
-      fillRoundRect(ctx, mx + 26, ry, mw - 52, 30, 6, PALETTE.bgCard);
-      const t = this.quality === 'minimal' ? 1 : easeOut((Date.now() - this.phaseAt - i * 45) / 500);
-      fillRoundRect(ctx, mx + 26, ry, Math.max(2, (mw - 52) * row.dmg_dealt / Math.max(1, topRows[0]?.dmg_dealt ?? 1) * t), 30, 6, '#303557');
-      drawClippedText(ctx, `${row.team === 'Y' ? '[己]' : '[敌]'} ${row.name}`, mx + 38, ry + 15, 220, row.team === 'Y' ? PALETTE.cyan : PALETTE.rose, '600 13px "PingFang SC", sans-serif');
-      drawClippedText(ctx, `输出 ${row.dmg_dealt} · 承伤 ${row.dmg_taken} · 治疗 ${row.heal_done}`, mx + mw - 38, ry + 15, 340, PALETTE.textSub, '12px "PingFang SC", sans-serif', 'right', 'middle');
+      const ry = my + 150 + i * 37;
+      fillRoundRect(ctx, mx + 26, ry, mw - 52, 31, 7, 'rgba(22, 28, 52, 0.9)');
+      const t = minimal ? 1 : easeOutCubic((now - this.phaseAt - i * 50) / 520);
+      const fillW = Math.max(3, ((mw - 52) * row.dmg_dealt) / maxDmg * t);
+      fillRoundRect(ctx, mx + 26, ry, fillW, 31, 7, row.team === 'Y' ? 'rgba(56, 114, 134, 0.5)' : 'rgba(130, 48, 78, 0.48)');
+      drawClippedText(ctx, `${row.team === 'Y' ? '[己]' : '[敌]'} ${row.name}`, mx + 38, ry + 15.5, 220, row.team === 'Y' ? PALETTE.cyan : PALETTE.rose, '600 13px "PingFang SC", sans-serif');
+      const dispDmg = Math.round(row.dmg_dealt * t);
+      const dispTaken = Math.round(row.dmg_taken * t);
+      const dispHeal = Math.round(row.heal_done * t);
+      drawClippedText(ctx, `输出 ${dispDmg} · 承伤 ${dispTaken} · 治疗 ${dispHeal}`, mx + mw - 38, ry + 15.5, 340, PALETTE.textSub, '12px "PingFang SC", sans-serif', 'right', 'middle');
     });
 
-    drawButton(stage, ctx, { x: mx + 26, y: my + mh - 64, w: 180, h: 42 }, '查看棋盘', () => {
-      this.hideRoundResult = true;
-    }, { fontSize: 14 });
+    drawButton(
+      stage,
+      ctx,
+      { x: mx + 26, y: my + mh - 64, w: 180, h: 42 },
+      '查看棋盘',
+      () => {
+        this.hideRoundResult = true;
+      },
+      { fontSize: 14 },
+    );
 
     const nextLabel = this.room
       ? m.player.next_ready
         ? '已就绪 (等待他人)'
         : '准备下一回合'
       : '进入下一回合';
-    drawButton(stage, ctx, { x: mx + mw - 236, y: my + mh - 64, w: 210, h: 42 }, nextLabel, () => {
-      void this.dispatchAction('ready_next', this.room ? { ready: !m.player.next_ready } : {}, true);
-    }, { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 15 });
+    drawButton(
+      stage,
+      ctx,
+      { x: mx + mw - 236, y: my + mh - 64, w: 210, h: 42 },
+      nextLabel,
+      () => {
+        void this.dispatchAction('ready_next', this.room ? { ready: !m.player.next_ready } : {}, true);
+      },
+      { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 15 },
+    );
+    ctx.restore();
   }
 
-  private renderFinishedModal(m: AutoChessMatchState): void {
+  private renderFinishedModal(m: AutoChessMatchState, now: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
-    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.8)');
+    const minimal = this.quality === 'minimal';
+
+    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 18, 0.82)');
     stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => {} });
 
-    const mw = 620;
-    const mh = 390;
+    const mw = 636;
+    const mh = 412;
     const mx = (1280 - mw) / 2;
     const my = (720 - mh) / 2;
-    fillRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.bgPanel);
-    strokeRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.gold, 2);
-
     const place = m.player.placement || (m.winner_id === m.player.id ? 1 : 4);
     const won = place === 1;
+
+    const popT = minimal ? 1 : clamp01((now - this.phaseAt) / 260);
+    const scale = minimal ? 1 : lerp(0.9, 1, easeOutBack(popT, 1.35));
+
+    ctx.save();
+    if (scale !== 1) {
+      ctx.translate(640, 360);
+      ctx.scale(scale, scale);
+      ctx.translate(-640, -360);
+    }
+
+    if (won) {
+      this.endgame.renderVictoryCrown(ctx, 640, my + 48, 210, PALETTE.gold, now, this.quality);
+    }
+
+    drawGlassPanel(ctx, { x: mx, y: my, w: mw, h: mh }, {
+      radius: 18,
+      fill: 'rgba(18, 23, 44, 0.97)',
+      border: won ? '#ffe081' : PALETTE.gold,
+    });
+
     drawClippedText(
       ctx,
       won ? '★ 星序夺魁 · 第 1 名！' : `对局结束 · 第 ${place} 名`,
       mx + mw / 2,
       my + 52,
       mw - 48,
-      won ? PALETTE.gold : PALETTE.textMain,
-      '700 26px "PingFang SC", sans-serif',
+      won ? '#ffe699' : PALETTE.textMain,
+      '700 27px "PingFang SC", sans-serif',
       'center',
       'middle',
     );
@@ -1778,21 +3532,84 @@ export class MatchScene {
 
     const rs = m.ranked_settlement;
     if (rs) {
-      const boxY = my + 124;
-      fillRoundRect(ctx, mx + 36, boxY, mw - 72, 148, 12, PALETTE.bgCard);
-      strokeRoundRect(ctx, mx + 36, boxY, mw - 72, 148, 12, tierColor(rs.new_rank.tier_id), 1.4);
+      const boxY = my + 122;
+      const boxH = 166;
+      const tColor = tierColor(rs.new_rank.tier_id);
+      drawGlassPanel(ctx, { x: mx + 36, y: boxY, w: mw - 72, h: boxH }, {
+        radius: 12,
+        fill: 'rgba(26, 33, 58, 0.92)',
+        border: tColor,
+      });
+
+      const lpT = minimal ? 1 : easeOutCubic((now - this.phaseAt) / 720);
+      const dispLp = Math.round(rs.new_lp - rs.net_delta * (1 - lpT));
       const deltaStr = rs.net_delta >= 0 ? `+${rs.net_delta}` : String(rs.net_delta);
-      drawClippedText(ctx, `排位结算：${rs.new_rank.full_label} (${Math.round(rs.new_lp - rs.net_delta * (1 - (this.quality === 'minimal' ? 1 : easeOut((Date.now() - this.phaseAt) / 600))))} LP，${deltaStr})`, mx + 54, boxY + 34, mw - 108, tierColor(rs.new_rank.tier_id), '700 17px "PingFang SC", sans-serif');
-      drawClippedText(ctx, `局外星币 +${rs.coins_earned}（当前 ${rs.coins_after}） · 保段卡 ${rs.shield_cards_after}`, mx + 54, boxY + 70, mw - 108, PALETTE.gold, '14px "PingFang SC", sans-serif');
+      const promoPop = !minimal && rs.promoted && now - this.phaseAt > 500 && now - this.phaseAt < 860
+        ? 1 + Math.sin(((now - this.phaseAt - 500) / 360) * Math.PI) * 0.12
+        : 1;
+
+      ctx.save();
+      if (promoPop !== 1) {
+        ctx.translate(mx + 54, boxY + 32);
+        ctx.scale(promoPop, promoPop);
+        ctx.translate(-(mx + 54), -(boxY + 32));
+      }
+      drawClippedText(
+        ctx,
+        `排位结算：${rs.new_rank.full_label} (${dispLp} LP，${deltaStr})`,
+        mx + 54,
+        boxY + 32,
+        mw - 108,
+        tColor,
+        '700 17px "PingFang SC", sans-serif',
+      );
+      ctx.restore();
+
+      // Animated LP Progress Bar
+      const divMax = Math.max(1, rs.new_rank.next_division_lp || 100);
+      const startRatio = clamp01((rs.old_rank?.division_lp ?? Math.max(0, (rs.new_rank.division_lp ?? dispLp) - rs.net_delta)) / divMax);
+      const endRatio = clamp01((rs.new_rank.division_lp ?? (dispLp % divMax)) / divMax);
+      const barRatio = rs.promoted
+        ? lpT < 0.65
+          ? lerp(startRatio, 1, lpT / 0.65)
+          : lerp(0, endRatio, (lpT - 0.65) / 0.35)
+        : lerp(startRatio, endRatio, lpT);
+      drawProgressBar(ctx, mx + 54, boxY + 54, mw - 108, 10, barRatio, '#11162a', tColor, 5);
+
+      const dispCoins = Math.round((rs.coins_earned ?? 0) * lpT);
+      drawClippedText(
+        ctx,
+        `局外星币 +${dispCoins}（当前 ${rs.coins_after}） · 保段卡 ${rs.shield_cards_after}`,
+        mx + 54,
+        boxY + 88,
+        mw - 108,
+        PALETTE.gold,
+        '14px "PingFang SC", sans-serif',
+      );
+
       if (rs.shield_card_used) {
-        drawClippedText(ctx, '已触发保段卡护盾！', mx + 54, boxY + 104, mw - 108, PALETTE.cyan, '700 13px "PingFang SC", sans-serif');
+        drawClippedText(ctx, '✦ 已触发保段卡护盾 · 免疫掉段！', mx + 54, boxY + 122, mw - 108, PALETTE.cyan, '700 13px "PingFang SC", sans-serif');
       } else if (rs.promoted) {
-        drawClippedText(ctx, '恭喜晋升更高段位！', mx + 54, boxY + 104, mw - 108, PALETTE.emerald, '700 13px "PingFang SC", sans-serif');
+        if (!minimal) {
+          drawStarburst(ctx, mx + 64, boxY + 122, 9, 4, '#ffe699', 0.9, now / 600);
+        }
+        drawClippedText(ctx, '恭喜晋升更高段位！', mx + 80, boxY + 122, mw - 134, PALETTE.emerald, '700 14px "PingFang SC", sans-serif');
       }
     }
 
-    drawButton(stage, ctx, { x: mx + 150, y: my + mh - 74, w: mw - 300, h: 48 }, '返回星序大厅', () => {
-      this.host.backToLobby();
-    }, { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 16 });
+    drawButton(
+      stage,
+      ctx,
+      { x: mx + 150, y: my + mh - 74, w: mw - 300, h: 48 },
+      '返回星序大厅',
+      () => {
+        this.host.backToLobby();
+      },
+      { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 16 },
+    );
+    ctx.restore();
+
+    // Render celebratory confetti & promotion rings over finished modal
+    this.endgame.renderOverlay(ctx, this.quality);
   }
 }

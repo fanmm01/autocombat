@@ -17,12 +17,21 @@ import {
   Stage,
   drawButton,
   drawClippedText,
+  drawGlassPanel,
   drawPill,
   drawWrappedText,
   fillRoundRect,
   promptInput,
   strokeRoundRect,
 } from '../rendering/ui';
+import {
+  clamp01,
+  drawShimmerSweep,
+  easeOutBack,
+  easeOutCubic,
+  hexToRgba,
+  lerp,
+} from '../rendering/motionPrimitives';
 
 function isRoomMissingError(err: unknown): boolean {
   if (err instanceof ApiError) {
@@ -48,14 +57,21 @@ export class RoomScene {
   private poller: LongPoller | null = null;
   private busy = false;
   private listScroll = 0;
+  private enterAt = 0;
+  private memberReadyAt = new Map<string, number>();
+  private lastMemberReady = new Map<string, boolean>();
 
   constructor(host: RoomHost) {
     this.host = host;
   }
 
   onEnter(initialCode?: string): void {
+    this.host.stage.bgm.setSceneContext('rooms');
     this.activeRoom = null;
     this.version = -1;
+    this.enterAt = Date.now();
+    this.memberReadyAt.clear();
+    this.lastMemberReady.clear();
     this.host.setShareRoomCode(null);
     if (initialCode) {
       void this.handleJoinCode(initialCode);
@@ -126,6 +142,14 @@ export class RoomScene {
   }
 
   private applyRoom(room: AutoChessRoomState): void {
+    const now = Date.now();
+    for (const member of room.members) {
+      const prev = this.lastMemberReady.get(member.account_id);
+      if (prev === false && member.ready) {
+        this.memberReadyAt.set(member.account_id, now);
+      }
+      this.lastMemberReady.set(member.account_id, member.ready);
+    }
     this.activeRoom = room;
     this.host.setShareRoomCode(room.code);
     if (room.status === 'playing' && room.match) {
@@ -231,22 +255,36 @@ export class RoomScene {
   }
 
   render(): void {
+    const now = Date.now();
     const stage = this.host.stage;
     const ctx = stage.ctx;
     const padX = Math.max(24, stage.safeLeft);
     const rightX = 1280 - Math.max(24, stage.safeRight);
+    const minimal = stage.feedback.settings.quality === 'minimal';
 
     ctx.fillStyle = PALETTE.bgDeep;
     ctx.fillRect(0, 0, 1280, 720);
+    if (!minimal) {
+      const grad = ctx.createRadialGradient(640, 260, 40, 640, 260, 620);
+      grad.addColorStop(0, 'rgba(64, 52, 124, 0.22)');
+      grad.addColorStop(1, 'rgba(14, 17, 32, 0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 1280, 720);
+    }
+
+    const enterT = minimal ? 1 : easeOutCubic((now - this.enterAt) / 220);
+    ctx.save();
+    if (enterT < 1) ctx.globalAlpha = enterT;
 
     // Header
-    fillRoundRect(ctx, 0, 0, 1280, 68, 0, PALETTE.bgPanel);
-    ctx.fillStyle = PALETTE.border;
+    fillRoundRect(ctx, 0, 0, 1280, 68, 0, 'rgba(18, 23, 44, 0.95)');
+    stage.drawTopbarSheen(ctx, 68);
+    ctx.fillStyle = 'rgba(104, 124, 186, 0.35)';
     ctx.fillRect(0, 67, 1280, 1);
 
     drawButton(stage, ctx, { x: padX, y: 15, w: 112, h: 38 }, '← 返回大厅', () => {
       void this.handleBackToLobby();
-    }, { fontSize: 14 });
+    }, { fontSize: 14, menuFeedback: true, menuCue: 'menu_tab' });
 
     const topRight = stage.topbarRightEdge;
     drawClippedText(
@@ -262,23 +300,23 @@ export class RoomScene {
     if (!this.activeRoom) {
       drawButton(stage, ctx, { x: topRight - 274, y: 15, w: 132, h: 38 }, '房间码加入', () => {
         void this.handleJoinCode();
-      }, { fontSize: 14, disabled: this.busy });
+      }, { fontSize: 14, disabled: this.busy, menuFeedback: true, menuCue: 'menu_open' });
       drawButton(stage, ctx, { x: topRight - 134, y: 15, w: 134, h: 38 }, '+ 创建房间', () => {
         void this.handleCreateRoom();
-      }, { fontSize: 14, bg: PALETTE.violetDark, border: '#b39eff', disabled: this.busy });
+      }, { fontSize: 14, bg: PALETTE.violetDark, border: '#b39eff', disabled: this.busy, menuFeedback: true, menuCue: 'menu_tab' });
 
       this.renderRoomList(padX, 92, rightX - padX, 598);
     } else {
-      this.renderWaitingRoom(padX, 92, rightX - padX, 598, this.activeRoom);
+      this.renderWaitingRoom(padX, 92, rightX - padX, 598, this.activeRoom, now);
     }
+    ctx.restore();
   }
 
   private renderRoomList(x: number, y: number, w: number, h: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
 
-    fillRoundRect(ctx, x, y, w, h, 14, PALETTE.bgPanel);
-    strokeRoundRect(ctx, x, y, w, h, 14, PALETTE.border, 1.2);
+    drawGlassPanel(ctx, { x, y, w, h }, { radius: 14 });
     drawClippedText(ctx, `开放与已加入房间 (${this.rooms.length})`, x + 22, y + 28, 360, PALETTE.textMain, '700 17px "PingFang SC", sans-serif');
     drawButton(stage, ctx, { x: x + w - 104, y: y + 12, w: 84, h: 32 }, '刷新', () => {
       void this.refreshList();
@@ -336,23 +374,40 @@ export class RoomScene {
     ctx.restore();
   }
 
-  private renderWaitingRoom(x: number, y: number, w: number, h: number, room: AutoChessRoomState): void {
+  private renderWaitingRoom(x: number, y: number, w: number, h: number, room: AutoChessRoomState, now: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
+    const quality = stage.feedback.settings.quality;
+    const minimal = quality === 'minimal';
+    const pulse = minimal ? 0.5 : 0.5 + 0.5 * Math.sin(now / 320);
     const leftW = Math.round(w * 0.62);
     const rightX = x + leftW + 18;
     const rightW = w - leftW - 18;
 
     // Left: Members
-    fillRoundRect(ctx, x, y, leftW, h, 14, PALETTE.bgPanel);
-    strokeRoundRect(ctx, x, y, leftW, h, 14, PALETTE.border, 1.2);
+    drawGlassPanel(ctx, { x, y, w: leftW, h }, { radius: 14 });
     drawClippedText(ctx, `房间成员 (${room.members.length}/${room.max_players})`, x + 22, y + 28, 320, PALETTE.textMain, '700 18px "PingFang SC", sans-serif');
     drawPill(ctx, x + leftW - 140, y + 14, 120, 30, 'rgba(244,200,106,0.14)', PALETTE.gold, `房间码 ${room.code}`, PALETTE.gold, 14);
 
     room.members.forEach((m, idx) => {
       const my = y + 66 + idx * 78;
-      fillRoundRect(ctx, x + 20, my, leftW - 40, 64, 10, PALETTE.bgCard);
-      strokeRoundRect(ctx, x + 20, my, leftW - 40, 64, 10, m.ready ? PALETTE.emerald : PALETTE.border, 1.2);
+      const readyAt = this.memberReadyAt.get(m.account_id) ?? -Infinity;
+      const readyT = !minimal && now - readyAt < 650 ? clamp01((now - readyAt) / 650) : 1;
+
+      fillRoundRect(ctx, x + 20, my, leftW - 40, 64, 10, m.ready ? 'rgba(26, 42, 58, 0.94)' : 'rgba(28, 35, 62, 0.9)');
+      strokeRoundRect(
+        ctx,
+        x + 20,
+        my,
+        leftW - 40,
+        64,
+        10,
+        m.ready ? hexToRgba(PALETTE.emerald, 0.65 + pulse * 0.3) : PALETTE.border,
+        m.ready ? 1.5 : 1.2,
+      );
+      if (readyT < 1) {
+        drawShimmerSweep(ctx, x + 20, my, leftW - 40, 64, 10, readyT, '#7cf7b8', 0.36);
+      }
       drawClippedText(
         ctx,
         `${m.display_name}${m.is_host ? ' [房主]' : ''}`,
@@ -363,6 +418,15 @@ export class RoomScene {
         '700 16px "PingFang SC", sans-serif',
       );
       drawClippedText(ctx, `@${m.username}`, x + 38, my + 46, 300, PALETTE.textMuted, '12px sans-serif');
+      ctx.save();
+      if (readyT < 0.45) {
+        const s = lerp(0.82, 1.08, easeOutBack(readyT / 0.45));
+        const px = x + leftW - 86;
+        const py = my + 32;
+        ctx.translate(px, py);
+        ctx.scale(s, s);
+        ctx.translate(-px, -py);
+      }
       drawPill(
         ctx,
         x + leftW - 134,
@@ -375,11 +439,11 @@ export class RoomScene {
         m.ready ? PALETTE.emerald : PALETTE.textSub,
         13,
       );
+      ctx.restore();
     });
 
     // Right: Room Config & Controls
-    fillRoundRect(ctx, rightX, y, rightW, h, 14, PALETTE.bgPanel);
-    strokeRoundRect(ctx, rightX, y, rightW, h, 14, PALETTE.border, 1.2);
+    drawGlassPanel(ctx, { x: rightX, y, w: rightW, h }, { radius: 14 });
     drawClippedText(ctx, '房间规则与邀战', rightX + 22, y + 28, rightW - 44, PALETTE.textMain, '700 18px "PingFang SC", sans-serif');
 
     const arenas = this.host.getCatalog()?.arenas || [];
@@ -430,6 +494,11 @@ export class RoomScene {
       const nonHostUnready = room.members.filter(m => !m.is_host && !m.ready);
       const needMorePlayers = !room.fill_bots && room.members.length < 2;
       const canStart = room.is_host && !needMorePlayers && nonHostUnready.length === 0;
+      if (canStart && !minimal) {
+        ctx.save();
+        strokeRoundRect(ctx, rightX + 20, y + h - 128, rightW - 40, 52, 12, hexToRgba(PALETTE.gold, 0.25 + pulse * 0.4), 2.2);
+        ctx.restore();
+      }
       drawButton(stage, ctx, { x: rightX + 22, y: y + h - 126, w: rightW - 44, h: 48 }, '开始多人对局', () => {
         void this.handleControl('start');
       }, {

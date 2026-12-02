@@ -276,7 +276,7 @@ export class WikiModal {
     if (hasDetail) {
       drawButton(stage, ctx, { x: mx + 24, y: my + 14, w: 112, h: 34 }, '← 返回列表', () => {
         this.clearDetail();
-      }, { fontSize: 13 });
+      }, { fontSize: 13, menuFeedback: true, menuCue: 'menu_tab' });
       drawClippedText(
         ctx,
         this.selectedStoryId ? '纯文字故事阅读' : '星序自走棋百科 · 详情',
@@ -300,6 +300,8 @@ export class WikiModal {
 
     drawButton(stage, ctx, { x: mx + mw - 56, y: my + 14, w: 40, h: 34 }, '✕', () => this.close(), {
       fontSize: 16,
+      menuFeedback: true,
+      menuCue: 'menu_close',
     });
 
     if (!catalog) {
@@ -358,6 +360,9 @@ export class WikiModal {
       ['augments', `星序海克斯 (${cat.augments.length})`],
       ['stories', `故事阅读 (${stories.length})`],
     ];
+    const activeIdx = Math.max(0, tabs.findIndex(([id]) => id === this.tab));
+    const indicatorX = stage.stepTabIndicator('wiki-tabs', mx + 24 + activeIdx * 164);
+    fillRoundRect(ctx, indicatorX, my + 62, 154, 34, 10, 'rgba(107, 83, 196, 0.36)');
     tabs.forEach(([id, label], i) => {
       const active = this.tab === id;
       drawButton(stage, ctx, { x: mx + 24 + i * 164, y: my + 62, w: 154, h: 34 }, label, () => {
@@ -367,6 +372,9 @@ export class WikiModal {
         fontSize: 13,
         bg: active ? PALETTE.violetDark : PALETTE.bgCard,
         border: active ? '#bba7ff' : PALETTE.border,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+        active,
       });
     });
 

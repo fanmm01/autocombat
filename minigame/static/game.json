@@ -6,5 +6,10 @@
     "connectSocket": 15000,
     "uploadFile": 20000,
     "downloadFile": 20000
-  }
+  },
+  "subpackages": [
+    { "name": "bgm1", "root": "subpkg-bgm-1/" },
+    { "name": "bgm2", "root": "subpkg-bgm-2/" },
+    { "name": "bgm3", "root": "subpkg-bgm-3/" }
+  ]
 }

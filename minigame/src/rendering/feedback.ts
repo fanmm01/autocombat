@@ -5,12 +5,18 @@ import {
   type MotionSettings,
   type Sound,
 } from '@shared/autochess/playback/feedback';
+import type { MenuCue } from '@shared/shared/bgm';
 import { readStorage, writeStorage } from '../platform/wechat/storage';
 
 export class WxFeedback {
   readonly mixer: FeedbackMixer;
   private combat = false;
   private audio = new Map<Sound, { context: WxInnerAudioContext; ready: boolean }>();
+  private menuAudio = new Map<
+    MenuCue,
+    { context: WxInnerAudioContext; ready: boolean; pendingPlay: boolean }
+  >();
+  private lastMenuCueAt = new Map<MenuCue, number>();
   private interrupted = false;
   private loadTimer: number | null = null;
   private loadGeneration = 0;
@@ -105,6 +111,75 @@ export class WxFeedback {
     if (this.combat && !menu && !['augment', 'win', 'lose'].includes(sound)) return;
     this.mixer.play(sound, haptic);
   }
+  playMenu(cue: MenuCue = 'menu_tab'): void {
+    if (
+      !this.mixer.foreground ||
+      !this.mixer.unlocked ||
+      this.interrupted ||
+      !this.settings.sound ||
+      this.settings.volume <= 0 ||
+      !wx.createInnerAudioContext
+    ) {
+      return;
+    }
+    const now = Date.now();
+    const minGap = cue === 'menu_hover' ? 70 : 45;
+    if (now - (this.lastMenuCueAt.get(cue) ?? -Infinity) < minGap) return;
+    this.lastMenuCueAt.set(cue, now);
+
+    let entry = this.menuAudio.get(cue);
+    if (!entry) {
+      try {
+        const context = wx.createInnerAudioContext!();
+        entry = { context, ready: false, pendingPlay: true };
+        this.menuAudio.set(cue, entry);
+        context.autoplay = false;
+        context.loop = false;
+        context.obeyMuteSwitch = true;
+        context.volume = this.settings.volume;
+        context.onCanplay(() => {
+          if (!entry) return;
+          entry.ready = true;
+          if (
+            entry.pendingPlay &&
+            this.mixer.foreground &&
+            !this.interrupted &&
+            this.settings.sound &&
+            this.settings.volume > 0
+          ) {
+            entry.pendingPlay = false;
+            try {
+              context.volume = this.settings.volume;
+              context.play();
+            } catch {
+              /* Ignore playback error. */
+            }
+          }
+        });
+        context.onError(() => {
+          if (!entry) return;
+          entry.ready = false;
+          entry.pendingPlay = false;
+        });
+        context.src = `assets/audio/menu/${cue}.wav`;
+      } catch {
+        /* Unsupported audio stays silent. */
+      }
+      return;
+    }
+
+    if (!entry.ready) {
+      entry.pendingPlay = true;
+      return;
+    }
+    try {
+      entry.context.volume = this.settings.volume;
+      entry.context.stop();
+      entry.context.play();
+    } catch {
+      /* Audio failure never interrupts menu interaction. */
+    }
+  }
   setForeground(active: boolean): void {
     this.mixer.setForeground(active);
     if (!active) this.release();
@@ -123,5 +198,14 @@ export class WxFeedback {
       }
     }
     this.audio.clear();
+    for (const m of this.menuAudio.values()) {
+      try {
+        m.context.stop();
+        m.context.destroy();
+      } catch {
+        /* Optional API. */
+      }
+    }
+    this.menuAudio.clear();
   }
 }

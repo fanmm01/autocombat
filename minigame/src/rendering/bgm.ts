@@ -1,0 +1,302 @@
+import {
+  BGM_STORAGE_KEY,
+  getBgmTrack,
+  nextBgmTrackId,
+  normalizeBgmPreferences,
+  resolveTrackForContext,
+  type BgmPlaybackMode,
+  type BgmPreferences,
+  type BgmSceneContext,
+  type BgmSubpackageName,
+  type BgmTrackId,
+} from '@shared/shared/bgm';
+import { MG_CONFIG } from '../config/config';
+import { readStorage, writeStorage } from '../platform/wechat/storage';
+
+function resolveApiOrigin(): string {
+  const cleaned = (MG_CONFIG.apiBase || '').replace(/\/api\/ui\/?$/, '').replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(cleaned)) {
+    return cleaned;
+  }
+  return 'https://xingxu-fz.fun';
+}
+
+export class WxBgmPlayer {
+  prefs: BgmPreferences;
+  sceneContext: BgmSceneContext = 'lobby';
+  activeTrackId: BgmTrackId = 'overture';
+
+  private context: WxInnerAudioContext | null = null;
+  private loadedSrc = '';
+  private unlocked = false;
+  private hidden = false;
+  private interrupted = false;
+  private readonly loadedSubpackages = new Set<BgmSubpackageName>();
+  private readonly inflightSubpackages = new Map<BgmSubpackageName, Promise<boolean>>();
+  private readonly apiOrigin: string;
+  private playSeq = 0;
+
+  constructor(apiOrigin = resolveApiOrigin()) {
+    this.apiOrigin = apiOrigin;
+    const stored = readStorage<unknown>(BGM_STORAGE_KEY);
+    this.prefs = normalizeBgmPreferences(stored);
+    this.activeTrackId = resolveTrackForContext(this.sceneContext, this.prefs);
+
+    wx.onAudioInterruptionBegin?.(() => {
+      this.handleInterruptionBegin();
+    });
+    wx.onAudioInterruptionEnd?.(() => {
+      this.handleInterruptionEnd();
+    });
+  }
+
+  private persist(): void {
+    writeStorage(BGM_STORAGE_KEY, { ...this.prefs });
+  }
+
+  private pauseContext(): void {
+    if (!this.context) return;
+    try {
+      if (typeof this.context.pause === 'function') {
+        this.context.pause();
+      } else {
+        this.context.stop();
+      }
+    } catch {
+      /* Ignore audio pause errors. */
+    }
+  }
+
+  private ensureContext(): WxInnerAudioContext | null {
+    if (this.context) return this.context;
+    if (!wx.createInnerAudioContext) return null;
+    try {
+      const ctx = wx.createInnerAudioContext();
+      ctx.autoplay = false;
+      ctx.loop = true;
+      ctx.obeyMuteSwitch = true;
+      ctx.onError(() => {
+        /* Audio decode/network failure must never crash or freeze the MiniGame loop. */
+      });
+      this.context = ctx;
+      return ctx;
+    } catch {
+      return null;
+    }
+  }
+
+  private ensureSubpackage(name: BgmSubpackageName): Promise<boolean> {
+    if (this.loadedSubpackages.has(name)) {
+      return Promise.resolve(true);
+    }
+    const existing = this.inflightSubpackages.get(name);
+    if (existing) {
+      return existing;
+    }
+    if (typeof wx.loadSubpackage !== 'function') {
+      return Promise.resolve(false);
+    }
+    const promise = new Promise<boolean>((resolve) => {
+      try {
+        wx.loadSubpackage!({
+          name,
+          success: () => {
+            this.loadedSubpackages.add(name);
+            resolve(true);
+          },
+          fail: () => {
+            resolve(false);
+          },
+        });
+      } catch {
+        resolve(false);
+      }
+    }).finally(() => {
+      this.inflightSubpackages.delete(name);
+    });
+    this.inflightSubpackages.set(name, promise);
+    return promise;
+  }
+
+  unlock(): void {
+    if (this.unlocked) return;
+    this.unlocked = true;
+    void this.syncPlayback();
+  }
+
+  setSceneContext(ctx: BgmSceneContext): void {
+    this.sceneContext = ctx;
+    const nextTrack = resolveTrackForContext(ctx, this.prefs);
+    const changed = nextTrack !== this.activeTrackId;
+    this.activeTrackId = nextTrack;
+    if (changed || (this.unlocked && !this.loadedSrc && this.prefs.enabled && this.prefs.volume > 0)) {
+      void this.syncPlayback();
+    }
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.prefs = normalizeBgmPreferences({ ...this.prefs, enabled });
+    this.persist();
+    void this.syncPlayback();
+  }
+
+  toggleEnabled(): void {
+    this.setEnabled(!this.prefs.enabled);
+  }
+
+  setVolume(volume: number): void {
+    this.prefs = normalizeBgmPreferences({ ...this.prefs, volume });
+    this.persist();
+    void this.syncPlayback();
+  }
+
+  stepVolume(): void {
+    const next =
+      this.prefs.volume >= 0.99
+        ? 0
+        : Math.min(1, Math.round((this.prefs.volume + 0.2) * 100) / 100);
+    this.setVolume(next);
+  }
+
+  setMode(mode: BgmPlaybackMode): void {
+    this.prefs = normalizeBgmPreferences({ ...this.prefs, mode });
+    this.persist();
+    void this.syncPlayback();
+  }
+
+  cycleTrack(): void {
+    if (this.prefs.mode === 'auto') {
+      const nextId = nextBgmTrackId(this.activeTrackId);
+      this.prefs = normalizeBgmPreferences({
+        ...this.prefs,
+        mode: 'manual',
+        trackId: nextId,
+      });
+    } else if (this.prefs.trackId === 'doomed_earth') {
+      this.prefs = normalizeBgmPreferences({
+        ...this.prefs,
+        mode: 'auto',
+      });
+    } else {
+      this.prefs = normalizeBgmPreferences({
+        ...this.prefs,
+        mode: 'manual',
+        trackId: nextBgmTrackId(this.prefs.trackId),
+      });
+    }
+    this.persist();
+    void this.syncPlayback();
+  }
+
+  getTrackLabel(): string {
+    const meta = getBgmTrack(this.activeTrackId);
+    const shortTitle = meta.title.replace(/（Inst\.）/g, '');
+    return this.prefs.mode === 'auto' ? `自动·${shortTitle}` : shortTitle;
+  }
+
+  handleHide(): void {
+    this.hidden = true;
+    this.playSeq += 1;
+    this.pauseContext();
+  }
+
+  handleShow(): void {
+    this.hidden = false;
+    this.resumeIfEligible();
+  }
+
+  handleInterruptionBegin(): void {
+    this.interrupted = true;
+    this.playSeq += 1;
+    this.pauseContext();
+  }
+
+  handleInterruptionEnd(): void {
+    this.interrupted = false;
+    this.resumeIfEligible();
+  }
+
+  private resumeIfEligible(): void {
+    if (
+      !this.unlocked ||
+      this.hidden ||
+      this.interrupted ||
+      !this.prefs.enabled ||
+      this.prefs.volume <= 0
+    ) {
+      return;
+    }
+    void this.syncPlayback();
+  }
+
+  private async syncPlayback(): Promise<void> {
+    const targetId = resolveTrackForContext(this.sceneContext, this.prefs);
+    this.activeTrackId = targetId;
+
+    if (!this.prefs.enabled || this.prefs.volume <= 0 || this.hidden || this.interrupted) {
+      this.playSeq += 1;
+      if (this.context && this.prefs.volume <= 0) {
+        try {
+          this.context.volume = 0;
+        } catch {
+          /* Ignore. */
+        }
+      }
+      this.pauseContext();
+      return;
+    }
+
+    if (!this.unlocked) {
+      return;
+    }
+
+    const seq = ++this.playSeq;
+    const track = getBgmTrack(targetId);
+    const subOk = await this.ensureSubpackage(track.subpackageName);
+
+    if (
+      seq !== this.playSeq ||
+      !this.prefs.enabled ||
+      this.prefs.volume <= 0 ||
+      this.hidden ||
+      this.interrupted
+    ) {
+      return;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+
+    const resolvedSrc = subOk
+      ? track.subpackagePath
+      : `${this.apiOrigin}/ui/autochess-audio/bgm/${track.file}`;
+
+    try {
+      ctx.loop = true;
+      ctx.volume = this.prefs.volume;
+      if (this.loadedSrc !== resolvedSrc) {
+        this.loadedSrc = resolvedSrc;
+        ctx.src = resolvedSrc;
+        ctx.play();
+      } else if (ctx.paused !== false) {
+        ctx.play();
+      }
+    } catch {
+      /* Swallow unexpected native audio bridge errors. */
+    }
+  }
+
+  dispose(): void {
+    this.playSeq += 1;
+    if (this.context) {
+      try {
+        this.context.stop();
+        this.context.destroy();
+      } catch {
+        /* Ignore. */
+      }
+      this.context = null;
+      this.loadedSrc = '';
+    }
+  }
+}

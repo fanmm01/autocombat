@@ -1,9 +1,12 @@
 import { DragGesture } from '@shared/autochess/playback/gesture';
 import { drawMotif } from '@shared/autochess/playback/SignatureVfx';
 import type { SkillVfx } from '@shared/classic/skillVfx';
+import type { MenuCue } from '@shared/shared/bgm';
 import { readStorage, writeStorage } from '../platform/wechat/storage';
+import { WxBgmPlayer } from './bgm';
 import { WxFeedback } from './feedback';
 import { drawEmblemIcon } from './emblems';
+import { SpringValue, drawShimmerSweep } from './motionPrimitives';
 
 export type ClassicWheelLayout = 'dual_arc' | 'arc4' | 'arc5';
 
@@ -57,6 +60,7 @@ export interface HitRegion extends Rect {
   id?: string;
   circle?: Circle;
   menuFeedback?: boolean;
+  menuCue?: MenuCue;
   onDragStart?: (x: number, y: number) => void;
   onDragMove?: (x: number, y: number) => void;
   onDrop?: (x: number, y: number) => void;
@@ -555,6 +559,8 @@ export function drawButton(
     sublabel?: string;
     sublabelColor?: string;
     menuFeedback?: boolean;
+    menuCue?: MenuCue;
+    active?: boolean;
   } = {},
 ): void {
   const disabled = Boolean(opts.disabled);
@@ -565,52 +571,63 @@ export function drawButton(
   const fontSize = opts.fontSize ?? 16;
 
   const pressed = !disabled && stage.isPressed(rect);
+  const key = `${Math.round(rect.x)}:${Math.round(rect.y)}:${Math.round(rect.w)}:${Math.round(rect.h)}`;
+  const pressScale = disabled ? 1 : stage.getPressScale(key, pressed);
   ctx.save();
-  if (pressed && stage.feedback.settings.quality !== 'minimal') {
-    ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2); ctx.scale(0.95, 0.95);
-    ctx.translate(-rect.x - rect.w / 2, -rect.y - rect.h / 2);
-  }
-  fillRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, bg);
-  strokeRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, border, disabled ? 1 : 1.5);
+  try {
+    if (pressScale !== 1 && stage.feedback.settings.quality !== 'minimal') {
+      ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2);
+      ctx.scale(pressScale, pressScale);
+      ctx.translate(-rect.x - rect.w / 2, -rect.y - rect.h / 2);
+    }
+    fillRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, bg);
+    if (opts.active && !disabled && stage.feedback.settings.quality !== 'minimal') {
+      const shimmerPhase = ((Date.now() % 2800) / 2800);
+      if (shimmerPhase < 0.35) {
+        drawShimmerSweep(ctx, rect.x, rect.y, rect.w, rect.h, radius, shimmerPhase / 0.35, '#ffffff', 0.14);
+      }
+    }
+    strokeRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, border, disabled ? 1 : 1.5);
 
-  if (opts.sublabel) {
-    drawClippedText(
-      ctx,
-      label,
-      rect.x + rect.w / 2,
-      rect.y + rect.h * 0.37,
-      rect.w - 16,
-      color,
-      `700 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`,
-      'center',
-      'middle',
-    );
-    drawClippedText(
-      ctx,
-      opts.sublabel,
-      rect.x + rect.w / 2,
-      rect.y + rect.h * 0.72,
-      rect.w - 16,
-      opts.sublabelColor || (disabled ? '#4d5673' : PALETTE.textSub),
-      `500 ${Math.max(11, fontSize - 4)}px "PingFang SC", "Microsoft YaHei", sans-serif`,
-      'center',
-      'middle',
-    );
-  } else {
-    drawClippedText(
-      ctx,
-      label,
-      rect.x + rect.w / 2,
-      rect.y + rect.h / 2 + 0.5,
-      rect.w - 14,
-      color,
-      `700 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`,
-      'center',
-      'middle',
-    );
+    if (opts.sublabel) {
+      drawClippedText(
+        ctx,
+        label,
+        rect.x + rect.w / 2,
+        rect.y + rect.h * 0.37,
+        rect.w - 16,
+        color,
+        `700 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`,
+        'center',
+        'middle',
+      );
+      drawClippedText(
+        ctx,
+        opts.sublabel,
+        rect.x + rect.w / 2,
+        rect.y + rect.h * 0.72,
+        rect.w - 16,
+        opts.sublabelColor || (disabled ? '#4d5673' : PALETTE.textSub),
+        `500 ${Math.max(11, fontSize - 4)}px "PingFang SC", "Microsoft YaHei", sans-serif`,
+        'center',
+        'middle',
+      );
+    } else {
+      drawClippedText(
+        ctx,
+        label,
+        rect.x + rect.w / 2,
+        rect.y + rect.h / 2 + 0.5,
+        rect.w - 14,
+        color,
+        `700 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`,
+        'center',
+        'middle',
+      );
+    }
+  } finally {
+    ctx.restore();
   }
-
-  ctx.restore();
   if (!disabled) {
     stage.addHitRegion({
       x: rect.x,
@@ -619,6 +636,7 @@ export function drawButton(
       h: rect.h,
       onTap,
       menuFeedback: opts.menuFeedback,
+      menuCue: opts.menuCue,
     });
   }
 }
@@ -717,11 +735,96 @@ export class Stage {
   get touchScale(): number { return this.scale; }
   private clearHold(): void { if (this.holdTimer !== null) clearTimeout(this.holdTimer); this.holdTimer = null; }
   readonly feedback = new WxFeedback();
+  readonly bgm = new WxBgmPlayer();
   readonly gesture = new DragGesture<HitRegion>();
   classicWheelLayout: ClassicWheelLayout = 'dual_arc';
   private captured: HitRegion | null = null;
   private settingsOpen = false;
+  private modalSpring = new SpringValue(0);
+  private menuAnimUntil = -Infinity;
+  private lastFrameNow = Date.now();
+  private frameDtMs = 16;
+  private readonly pressSprings = new Map<string, SpringValue>();
+  private readonly tabSprings = new Map<string, SpringValue>();
   private pressedRect: HitRegion | null = null;
+  pulseMenuMotion(durationMs = 240): void {
+    if (this.feedback.settings.quality === 'minimal') return;
+    this.menuAnimUntil = Math.max(this.menuAnimUntil, Date.now() + durationMs);
+  }
+  get needs60(): boolean {
+    if (this.feedback.settings.quality === 'minimal') return false;
+    const now = Date.now();
+    if (now < this.menuAnimUntil) return true;
+    if (!this.modalSpring.settled) return true;
+    if (
+      this.toastMsg &&
+      now <= this.toastUntil &&
+      (now - this.toastStart < 200 || this.toastUntil - now < 260)
+    ) {
+      return true;
+    }
+    for (const sp of this.pressSprings.values()) {
+      if (!sp.settled) return true;
+    }
+    for (const sp of this.tabSprings.values()) {
+      if (!sp.settled) return true;
+    }
+    return false;
+  }
+  getPressScale(key: string, pressed: boolean): number {
+    const target = pressed ? 0.94 : 1;
+    if (this.feedback.settings.quality === 'minimal') {
+      this.pressSprings.delete(key);
+      return 1;
+    }
+    let sp = this.pressSprings.get(key);
+    if (!sp) {
+      if (!pressed) return 1;
+      sp = new SpringValue(1);
+      if (this.pressSprings.size > 48) this.pressSprings.clear();
+      this.pressSprings.set(key, sp);
+    }
+    sp.target = target;
+    const val = sp.step(this.frameDtMs, 380, 26);
+    if (sp.settled && target === 1) {
+      this.pressSprings.delete(key);
+    }
+    return val;
+  }
+  stepTabIndicator(key: string, targetX: number): number {
+    if (this.feedback.settings.quality === 'minimal') {
+      this.tabSprings.delete(key);
+      return targetX;
+    }
+    let sp = this.tabSprings.get(key);
+    if (!sp) {
+      sp = new SpringValue(targetX);
+      this.tabSprings.set(key, sp);
+      return targetX;
+    }
+    if (sp.target !== targetX) {
+      sp.target = targetX;
+      this.pulseMenuMotion(240);
+    }
+    return sp.step(this.frameDtMs, 260, 24);
+  }
+  drawTopbarSheen(ctx: WxCanvasRenderingContext2D, height: number): void {
+    if (this.feedback.settings.quality === 'minimal') return;
+    const cycle = (Date.now() % 6400) / 6400;
+    if (cycle < 0.24) {
+      drawShimmerSweep(ctx, 0, 0, VIRTUAL_W, height, 0, cycle / 0.24, '#b8c8ff', 0.06);
+    }
+  }
+  setSettingsOpen(open: boolean): void {
+    if (this.settingsOpen === open) return;
+    this.settingsOpen = open;
+    if (this.feedback.settings.quality === 'minimal') {
+      this.modalSpring.snap(open ? 1 : 0);
+    } else {
+      this.modalSpring.target = open ? 1 : 0;
+      this.pulseMenuMotion(280);
+    }
+  }
   isPressed(rect: Rect): boolean { return !!this.pressedRect && !this.dragging && pointInRect(rect.x + rect.w / 2, rect.y + rect.h / 2, this.pressedRect); }
   isPressedCircle(circle: Circle): boolean {
     return !!this.pressedRect && !this.dragging && pointInHitRegion(circle.cx, circle.cy, this.pressedRect);
@@ -755,6 +858,7 @@ export class Stage {
   private hitRegions: HitRegion[] = [];
   private scrollZones: ScrollZone[] = [];
   private toastMsg = '';
+  private toastStart = 0;
   private toastUntil = 0;
   private logoImg: WxImage | null = null;
   private logoReady = false;
@@ -873,6 +977,19 @@ export class Stage {
   }
 
   beginFrame(): void {
+    const now = Date.now();
+    this.frameDtMs = Math.max(4, Math.min(50, now - this.lastFrameNow));
+    this.lastFrameNow = now;
+    if (this.feedback.settings.quality === 'minimal') {
+      this.modalSpring.snap(this.settingsOpen ? 1 : 0);
+      this.pressSprings.clear();
+      this.tabSprings.clear();
+    } else {
+      this.modalSpring.target = this.settingsOpen ? 1 : 0;
+      if (!this.modalSpring.settled) {
+        this.modalSpring.step(this.frameDtMs, 300, 26);
+      }
+    }
     this.menuFeedback = false;
     this.hitRegions = [];
     this.scrollZones = [];
@@ -901,53 +1018,127 @@ export class Stage {
   }
 
   showToast(message: string, durationMs = 2600): void {
+    const now = Date.now();
     this.toastMsg = message;
-    this.toastUntil = Date.now() + durationMs;
+    this.toastStart = now;
+    this.toastUntil = now + durationMs;
   }
 
   private renderToast(): void {
-    if (!this.toastMsg || Date.now() > this.toastUntil) return;
+    const now = Date.now();
+    if (!this.toastMsg || now > this.toastUntil) return;
     const text = this.toastMsg;
     const ctx = this.ctx;
+    const minimal = this.feedback.settings.quality === 'minimal';
+    const enterT = minimal ? 1 : Math.max(0, Math.min(1, (now - this.toastStart) / 180));
+    const exitT = minimal ? 0 : Math.max(0, Math.min(1, (now - (this.toastUntil - 240)) / 240));
+    const easeEnter = 1 - (1 - enterT) ** 3;
+    const alpha = Math.min(1, easeEnter * (1 - exitT));
+    const slideY = minimal ? 0 : (1 - easeEnter) * -14 - exitT * 10;
+    const scale = minimal ? 1 : 0.94 + easeEnter * 0.06;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
     ctx.font = '600 16px "PingFang SC", "Microsoft YaHei", sans-serif';
     const w = Math.min(720, Math.max(200, ctx.measureText(text).width + 44));
     const h = 42;
-    const x = (VIRTUAL_W - w) / 2;
-    const y = 74;
-    fillRoundRect(ctx, x, y, w, h, 21, 'rgba(18, 22, 42, 0.94)');
+    const cx = VIRTUAL_W / 2;
+    const y = 74 + slideY;
+    if (scale !== 1) {
+      ctx.translate(cx, y + h / 2);
+      ctx.scale(scale, scale);
+      ctx.translate(-cx, -(y + h / 2));
+    }
+    const x = cx - w / 2;
+    fillRoundRect(ctx, x, y, w, h, 21, 'rgba(18, 22, 42, 0.95)');
     strokeRoundRect(ctx, x, y, w, h, 21, PALETTE.gold, 1.5);
-    drawClippedText(ctx, text, VIRTUAL_W / 2, y + h / 2, w - 24, PALETTE.gold, '600 16px "PingFang SC", "Microsoft YaHei", sans-serif', 'center', 'middle');
+    drawClippedText(ctx, text, cx, y + h / 2, w - 24, PALETTE.gold, '600 16px "PingFang SC", "Microsoft YaHei", sans-serif', 'center', 'middle');
+    ctx.restore();
   }
 
   private renderSettings(): void {
     const ctx = this.ctx;
-    drawButton(this, ctx, { x: 8, y: 684, w: 34, h: 28 }, '⚙', () => { this.cancelTouch(); this.settingsOpen = !this.settingsOpen; }, { fontSize: 17, menuFeedback: true });
-    if (!this.settingsOpen) return;
-    this.clearHits();
-    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6,8,16,.82)');
-    this.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => { this.settingsOpen = false; } });
-    drawGlassPanel(ctx, { x: 374, y: 74, w: 532, h: 572 }, { radius: 18, fill: 'rgba(20, 25, 46, 0.98)', border: PALETTE.borderBright });
-    this.addHitRegion({ x: 374, y: 74, w: 532, h: 572, onTap: () => {} });
-    drawClippedText(ctx, '动效、反馈与操作设置', 406, 114, 460, PALETTE.gold, '700 22px "PingFang SC", sans-serif');
-    const settings = this.feedback.settings;
-    const rows: [string, string, () => void][] = [
-      ['动效品质', { standard: '标准', smooth: '流畅', minimal: '极简' }[settings.quality], () => {
-        settings.quality = settings.quality === 'standard' ? 'smooth' : settings.quality === 'smooth' ? 'minimal' : 'standard';
-        this.feedback.save();
-      }],
-      ['音效', settings.sound ? '开启' : '关闭', () => { settings.sound = !settings.sound; this.feedback.save(); }],
-      ['音量', `${Math.round(settings.volume * 100)}%`, () => { settings.volume = settings.volume >= 1 ? 0 : Math.min(1, Math.round((settings.volume + 0.15) * 100) / 100); this.feedback.save(); }],
-      ['关键时刻轻震', settings.vibration ? '开启' : '关闭', () => { settings.vibration = !settings.vibration; this.feedback.save(); }],
-      ['棋盘轻震', settings.shake ? '开启' : '关闭', () => { settings.shake = !settings.shake; this.feedback.save(); }],
-      ['高光闪光', settings.flash ? '开启' : '关闭', () => { settings.flash = !settings.flash; this.feedback.save(); }],
-      ['经典招式盘', CLASSIC_WHEEL_LABELS[this.classicWheelLayout], () => { this.cycleClassicWheelLayout(); }],
-    ];
-    rows.forEach(([label, value, change], i) => {
-      const ry = 166 + i * 54;
-      drawClippedText(ctx, label, 406, ry, 250, PALETTE.textMain, '16px "PingFang SC", sans-serif');
-      drawButton(this, ctx, { x: 686, y: ry - 19, w: 184, h: 38 }, value, change, { fontSize: 15 });
-    });
-    drawButton(this, ctx, { x: 406, y: 578, w: 464, h: 44 }, '完成', () => { this.settingsOpen = false; }, { bg: PALETTE.violetDark, border: PALETTE.gold });
+    drawButton(
+      this,
+      ctx,
+      { x: 8, y: 684, w: 34, h: 28 },
+      '⚙',
+      () => {
+        this.cancelTouch();
+        this.setSettingsOpen(!this.settingsOpen);
+      },
+      { fontSize: 17, menuFeedback: true, menuCue: this.settingsOpen ? 'menu_close' : 'menu_open' },
+    );
+    const modalT = this.feedback.settings.quality === 'minimal'
+      ? (this.settingsOpen ? 1 : 0)
+      : Math.max(0, Math.min(1, this.modalSpring.value));
+    if (!this.settingsOpen && modalT <= 0.02) return;
+    if (this.settingsOpen) this.clearHits();
+
+    ctx.save();
+    try {
+      ctx.globalAlpha = modalT;
+      fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6,8,16,.82)');
+      if (this.settingsOpen) {
+        this.addHitRegion({
+          x: 0,
+          y: 0,
+          w: 1280,
+          h: 720,
+          menuFeedback: true,
+          menuCue: 'menu_close',
+          onTap: () => { this.setSettingsOpen(false); },
+        });
+      }
+      const panel = { x: 364, y: 46, w: 552, h: 628 };
+      const scale = this.feedback.settings.quality === 'minimal' ? 1 : 0.94 + 0.06 * modalT;
+      if (scale !== 1) {
+        ctx.translate(panel.x + panel.w / 2, panel.y + panel.h / 2);
+        ctx.scale(scale, scale);
+        ctx.translate(-(panel.x + panel.w / 2), -(panel.y + panel.h / 2));
+      }
+      drawGlassPanel(ctx, panel, { radius: 18, fill: 'rgba(20, 25, 46, 0.98)', border: PALETTE.borderBright });
+      if (this.settingsOpen) {
+        this.addHitRegion({ x: panel.x, y: panel.y, w: panel.w, h: panel.h, onTap: () => {} });
+      }
+      drawClippedText(ctx, '动效、反馈与操作设置', 396, 82, 480, PALETTE.gold, '700 21px "PingFang SC", sans-serif');
+      const settings = this.feedback.settings;
+      const rows: [string, string, () => void][] = [
+        ['动效品质', { standard: '标准', smooth: '流畅', minimal: '极简' }[settings.quality], () => {
+          settings.quality = settings.quality === 'standard' ? 'smooth' : settings.quality === 'smooth' ? 'minimal' : 'standard';
+          this.feedback.save();
+        }],
+        ['音效', settings.sound ? '开启' : '关闭', () => { settings.sound = !settings.sound; this.feedback.save(); }],
+        ['音量', `${Math.round(settings.volume * 100)}%`, () => { settings.volume = settings.volume >= 1 ? 0 : Math.min(1, Math.round((settings.volume + 0.15) * 100) / 100); this.feedback.save(); }],
+        ['背景音乐', this.bgm.prefs.enabled ? '开启' : '关闭', () => { this.bgm.toggleEnabled(); }],
+        ['背景曲目', this.bgm.getTrackLabel(), () => { this.bgm.cycleTrack(); }],
+        ['音乐音量', `${Math.round(this.bgm.prefs.volume * 100)}%`, () => { this.bgm.stepVolume(); }],
+        ['关键时刻轻震', settings.vibration ? '开启' : '关闭', () => { settings.vibration = !settings.vibration; this.feedback.save(); }],
+        ['棋盘轻震', settings.shake ? '开启' : '关闭', () => { settings.shake = !settings.shake; this.feedback.save(); }],
+        ['高光闪光', settings.flash ? '开启' : '关闭', () => { settings.flash = !settings.flash; this.feedback.save(); }],
+        ['经典招式盘', CLASSIC_WHEEL_LABELS[this.classicWheelLayout], () => { this.cycleClassicWheelLayout(); }],
+      ];
+      rows.forEach(([label, value, change], i) => {
+        const ry = 128 + i * 47;
+        drawClippedText(ctx, label, 396, ry, 250, PALETTE.textMain, '15px "PingFang SC", sans-serif');
+        drawButton(this, ctx, { x: 678, y: ry - 18, w: 204, h: 36 }, value, change, {
+          fontSize: 14,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+          disabled: !this.settingsOpen,
+        });
+      });
+      drawButton(
+        this,
+        ctx,
+        { x: 396, y: 612, w: 486, h: 42 },
+        '完成',
+        () => { this.setSettingsOpen(false); },
+        { bg: PALETTE.violetDark, border: PALETTE.gold, menuFeedback: true, menuCue: 'menu_close', disabled: !this.settingsOpen },
+      );
+    } finally {
+      ctx.restore();
+    }
   }
 
   private bindTouch(): void {
@@ -955,6 +1146,7 @@ export class Stage {
       if (this.activeTouchId !== null) return;
       const t = e.changedTouches[0]; if (!t) return;
       this.feedback.unlock();
+      this.bgm.unlock();
       const pt = this.toVirtual(t.clientX, t.clientY);
       this.activeTouchId = t.identifier; this.downX = pt.x; this.downY = pt.y; this.lastY = pt.y; this.lastX = pt.x;
       this.dragging = false; this.activeScroll = null;
@@ -1005,7 +1197,13 @@ export class Stage {
       if (cancelled) captured?.onDragCancel?.();
       else if (dragged) captured?.onDrop?.(pt.x, pt.y);
       else if (captured && pointInHitRegion(pt.x, pt.y, captured)) {
-        this.feedback.play('click', false, captured.menuFeedback); captured.onTap(pt.x, pt.y);
+        if (captured.menuFeedback) {
+          this.feedback.playMenu(captured.menuCue ?? 'menu_tab');
+          this.pulseMenuMotion(180);
+        } else {
+          this.feedback.play('click', false, false);
+        }
+        captured.onTap(pt.x, pt.y);
       }
     };
     wx.onTouchEnd(e => finish(e, false)); wx.onTouchCancel(e => finish(e, true));

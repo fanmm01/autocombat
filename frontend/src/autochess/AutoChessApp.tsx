@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, BookText, Image as ImageIcon, Shield, Trophy, UserCheck, UserPlus, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, BookText, Image as ImageIcon, Shield, SkipForward, Trophy, UserCheck, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
 import { readPreferences, savePreferences } from '../settings/settings';
+import { getBgmTrack } from '../shared/bgm';
+import { useAppAudio } from '../shared/browserAudio';
 import { api } from '../shared/types';
 import { getAuthMe, readGuestTokens } from './api';
 import { AutoChessAuthModal } from './AutoChessAuthModal';
@@ -12,6 +14,7 @@ import { useMobileLandscape } from './useMobileLandscape';
 import './autochess.css';
 
 export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => void }) {
+  const audio = useAppAudio();
   const initialPrefs = readPreferences();
   const isMobileLandscape = useMobileLandscape();
   const [name, setName] = useState(initialPrefs.name);
@@ -35,6 +38,7 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
   const rankedProfile = ruleset === 'half_hs' ? account?.ranked_half_hs : account?.ranked;
 
   const openLeaderboard = (targetRuleset = ruleset) => {
+    audio.playMenuCue('menu_open');
     setLeaderboardRuleset(targetRuleset);
     setLeaderboardOpen(true);
   };
@@ -111,8 +115,40 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
 
           <button
             type="button"
+            className="button subtle compact-button ac-topbar-bgm-btn"
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
+            onClick={() => {
+              audio.playMenuCue('menu_tab');
+              audio.toggleEnabled();
+            }}
+            title={audio.prefs.enabled ? `背景音乐：${getBgmTrack(audio.activeTrackId).title}（点击静音）` : '开启背景音乐'}
+          >
+            {audio.prefs.enabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
+            <span>{audio.prefs.enabled ? 'BGM：开' : 'BGM：关'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="button subtle compact-button ac-topbar-bgm-next"
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
+            onClick={() => {
+              audio.playMenuCue('menu_tab');
+              audio.cycleTrack();
+            }}
+            title={`切换下一首背景音乐（当前：${getBgmTrack(audio.activeTrackId).title}）`}
+            aria-label="切换下一首背景音乐"
+          >
+            <SkipForward size={14} />
+          </button>
+
+          <button
+            type="button"
             className="button subtle compact-button ac-topbar-auth-btn"
-            onClick={() => setAuthModal({ open: true, mode: 'login' })}
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
+            onClick={() => {
+              audio.playMenuCue('menu_open');
+              setAuthModal({ open: true, mode: 'login' });
+            }}
             title={account ? `已登录 @${account.username}` : '登录或注册自走棋账号'}
           >
             {account ? <UserCheck size={15} /> : <UserPlus size={15} />}
@@ -122,6 +158,7 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
           <button
             type="button"
             className="button subtle compact-button ac-topbar-lb-btn"
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
             onClick={() => openLeaderboard()}
             title="查看全服排位段位与积分排行榜"
           >
@@ -132,7 +169,11 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
           <button
             type="button"
             className="button subtle compact-button ac-topbar-token-btn"
-            onClick={() => setTokenModal({ open: true })}
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
+            onClick={() => {
+              audio.playMenuCue('menu_open');
+              setTokenModal({ open: true });
+            }}
             title="自定义场上棋子的圆形头图或徽章"
           >
             <ImageIcon size={15} />
@@ -142,7 +183,11 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
           <button
             type="button"
             className="button subtle compact-button ac-topbar-story-btn"
-            onClick={() => setStoryOpenNonce(n => n + 1)}
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
+            onClick={() => {
+              audio.playMenuCue('menu_open');
+              setStoryOpenNonce(n => n + 1);
+            }}
             title="纯文字阅读角色背景故事、单列前传与大故事开篇《覆辙》"
           >
             <BookText size={15} />
@@ -152,7 +197,11 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
           <button
             type="button"
             className="button subtle compact-button ac-topbar-wiki-btn"
-            onClick={() => setWikiOpenNonce(n => n + 1)}
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
+            onClick={() => {
+              audio.playMenuCue('menu_open');
+              setWikiOpenNonce(n => n + 1);
+            }}
           >
             <BookOpen size={15} />
             <span>自走棋百科</span>
@@ -161,6 +210,7 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
           <button
             type="button"
             className="button subtle compact-button ac-mode-switch"
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
             onClick={onSwitchToClassic}
           >
             <ArrowLeft size={15} />
@@ -203,7 +253,10 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
         open={leaderboardOpen}
         ruleset={leaderboardRuleset}
         account={account}
-        onClose={() => setLeaderboardOpen(false)}
+        onClose={() => {
+          audio.playMenuCue('menu_close');
+          setLeaderboardOpen(false);
+        }}
         onRequestLogin={() =>
           setAuthModal({
             open: true,
@@ -219,7 +272,10 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
         account={account}
         initialMode={authModal.mode}
         promptMessage={authModal.prompt}
-        onClose={() => setAuthModal(prev => ({ ...prev, open: false }))}
+        onClose={() => {
+          audio.playMenuCue('menu_close');
+          setAuthModal(prev => ({ ...prev, open: false }));
+        }}
         onAuthenticated={nextAcc => {
           setAccount(nextAcc);
           if (nextAcc) setName(nextAcc.display_name || nextAcc.username);
@@ -232,7 +288,10 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
         account={account}
         guestTokens={guestTokens}
         initialSerial={tokenModal.serial}
-        onClose={() => setTokenModal(prev => ({ ...prev, open: false }))}
+        onClose={() => {
+          audio.playMenuCue('menu_close');
+          setTokenModal(prev => ({ ...prev, open: false }));
+        }}
         onAccountUpdate={setAccount}
         onGuestTokensUpdate={setGuestTokens}
       />

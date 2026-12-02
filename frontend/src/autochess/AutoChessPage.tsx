@@ -1,5 +1,7 @@
 import { usePrepMotion } from './usePrepMotion';
 import { DEFAULT_COMBAT_SPEED } from '../shared/playbackSettings';
+import type { BgmSceneContext } from '../shared/bgm';
+import { useAppAudio } from '../shared/browserAudio';
 import { usePrepDrag } from './usePrepDrag';
 import { canDragInPrep, shopDragSource } from './playback/prepDrag';
 import type { AutoChessUiEvent } from './types';
@@ -201,6 +203,8 @@ export function AutoChessPage({
   const activeMatch = room?.match ?? match;
   const viewRuleset = activeMatch ? activeMatch.ruleset ?? 'standard' : ruleset;
   const speed = speedOverride ?? DEFAULT_COMBAT_SPEED;
+  const audio = useAppAudio();
+  const [startingCombat, setStartingCombat] = useState(false);
   const [audioEnabled, setAudioEnabled] = useState(true);
   const [audioVolume, setAudioVolume] = useState(0.35);
   const [motionQuality, setMotionQuality] = useState<'standard' | 'smooth' | 'minimal'>('standard');
@@ -221,6 +225,19 @@ export function AutoChessPage({
   const presentation = useCombatPlayback(activeMatch, speed, Boolean(room), reduced,
     sound => feedbackRef.current?.mixer.play(sound));
   const playback = presentation.playback;
+  useEffect(() => {
+    let ctx: BgmSceneContext = 'lobby';
+    if (!activeMatch) {
+      ctx = room ? 'rooms' : 'lobby';
+    } else if (startingCombat || activeMatch.phase === 'combat' || playback.settling) {
+      ctx = 'combat';
+    } else if (activeMatch.phase === 'finished' || activeMatch.phase === 'round_result') {
+      ctx = 'victory';
+    } else {
+      ctx = 'prep';
+    }
+    audio.setSceneContext(ctx);
+  }, [audio.setSceneContext, activeMatch?.phase, Boolean(activeMatch), Boolean(room), playback.settling, startingCombat]);
   useEffect(() => {
     if (!activeMatch || playback.settling || !['round_result', 'finished'].includes(activeMatch.phase)) return;
     const key = `${activeMatch.id}:${activeMatch.round_num}:${activeMatch.phase}`;
@@ -447,6 +464,7 @@ export function AutoChessPage({
     const requestTarget = room ? roomView.current : soloView.current?.target;
     const requestView = soloView.current;
     if (action !== 'step_combat') setBusy(true);
+    if (action === 'start_combat') setStartingCombat(true);
     if (['skip_combat', 'resolve_combat'].includes(action)) presentation.reset();
     try {
       if (room) {
@@ -495,6 +513,7 @@ export function AutoChessPage({
         } catch { /* The original error remains visible. */ }
       }
     } finally {
+      if (action === 'start_combat') setStartingCombat(false);
       resolveAfterStep.current = false;
       inFlight.current = false;
       setBusy(false);
@@ -794,7 +813,10 @@ export function AutoChessPage({
         <AutoChessWikiModal
           catalog={catalog}
           initialTarget={wikiTarget}
-          onClose={() => setWikiTarget(null)}
+          onClose={() => {
+            audio.playMenuCue('menu_close');
+            setWikiTarget(null);
+          }}
         />
       )}
     </>
@@ -1781,6 +1803,10 @@ export function AutoChessPage({
           const feedback = feedbackRef.current; if (!feedback) return;
           feedback.mixer.settings.sound = !feedback.mixer.settings.sound; setAudioEnabled(feedback.mixer.settings.sound); feedback.save();
         }}>{audioEnabled ? '音效：开' : '音效：关'}</button>
+        <button className="button subtle compact-button" onClick={() => {
+          audio.playMenuCue('menu_tab');
+          audio.toggleEnabled();
+        }}>{audio.prefs.enabled ? '音乐：开' : '音乐：关'}</button>
         <label>音量 <input aria-label="音效音量" type="range" min="0" max="1" step="0.05" value={audioVolume} onChange={e => {
           const volume = Number(e.target.value); setAudioVolume(volume);
           if (feedbackRef.current) { feedbackRef.current.mixer.settings.volume = volume; feedbackRef.current.save(); }

@@ -162,3 +162,59 @@ test('new standard and half-transformed autochess scenes both start at 2x', () =
   }
   f.scene.onLeave();
 });
+
+test('roster sorts unlocked characters ahead of locked characters while preserving relative order', () => {
+  const f = fixture();
+  f.scene.profile = { coins: 100, unlocked: ['Y8', 'Y3', 'Y15'], starters: [], prices: {} };
+  f.render();
+  const names = f.drawn.filter(text => /^角色\d+$/.test(text));
+  assert.deepEqual(names.slice(0, 5), ['角色3', '角色8', '角色15', '角色1', '角色2']);
+  // Tapping the first card selects Y3 (first owned character).
+  f.handlers.start(touch(100, 350)); f.handlers.end(touch(100, 350));
+  assert.deepEqual(f.scene.teams.Y, ['Y3']);
+  f.scene.onLeave();
+});
+
+test('battle preparation and control overlay list participant vertical cards with HP/MP and toggle own unit on tap', () => {
+  const f = fixture();
+  const room = savedRoom('prep-test');
+  room.snapshot.units = [
+    { uid: 'u1', serial: 'Y1', name: '角色1', team: 'Y', coord: 'C4', hp: 82, hp_max: 100, mp: 24, mp_max: 35, san: 68, life_state: 'active', summon: false, representative: 'u1', statuses: [], buffs: [], controller: 'p', move_remaining: 4 },
+    { uid: 'u2', serial: 'Y2', name: '角色2', team: 'X', coord: 'H4', hp: 64, hp_max: 100, mp: 18, mp_max: 30, san: 60, life_state: 'active', summon: false, representative: 'u2', statuses: [], buffs: [], controller: 'ai', move_remaining: 3 },
+  ];
+  f.scene.openRoom(room);
+  assert.deepEqual(f.scene.selected, ['u1']);
+  f.render();
+  assert.ok(f.drawn.includes('82/100'));
+  assert.ok(f.drawn.includes('24/35'));
+  assert.ok(f.drawn.includes('64/100'));
+  assert.ok(f.drawn.includes('VS'));
+
+  // Tap own participant card to deselect, then tap again to reselect.
+  const cardHits = f.stage.hitRegions.filter(h => h.h > 260 && h.w >= 140 && h.w <= 210);
+  assert.equal(cardHits.length, 2);
+  const ownHit = cardHits[0], enemyHit = cardHits[1];
+  f.handlers.start(touch(ownHit.x + ownHit.w / 2, ownHit.y + 80));
+  f.handlers.end(touch(ownHit.x + ownHit.w / 2, ownHit.y + 80));
+  assert.deepEqual(f.scene.selected, []);
+  f.handlers.start(touch(ownHit.x + ownHit.w / 2, ownHit.y + 80));
+  f.handlers.end(touch(ownHit.x + ownHit.w / 2, ownHit.y + 80));
+  assert.deepEqual(f.scene.selected, ['u1']);
+
+  // Tapping enemy card does not add it to own selection.
+  f.handlers.start(touch(enemyHit.x + enemyHit.w / 2, enemyHit.y + 80));
+  f.handlers.end(touch(enemyHit.x + enemyHit.w / 2, enemyHit.y + 80));
+  assert.deepEqual(f.scene.selected, ['u1']);
+
+  // Mid-battle control overlay reuses the same vertical participant card toggle.
+  f.scene.room.classic.started = true;
+  f.scene.overlay = 'control';
+  f.render();
+  assert.ok(f.drawn.includes('82/100'));
+  const modalHits = f.stage.hitRegions.filter(h => h.h > 250 && h.w >= 140 && h.w <= 210);
+  assert.equal(modalHits.length, 2);
+  f.handlers.start(touch(modalHits[0].x + modalHits[0].w / 2, modalHits[0].y + 80));
+  f.handlers.end(touch(modalHits[0].x + modalHits[0].w / 2, modalHits[0].y + 80));
+  assert.deepEqual(f.scene.selected, []);
+  f.scene.onLeave();
+});

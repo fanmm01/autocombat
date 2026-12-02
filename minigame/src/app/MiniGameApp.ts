@@ -23,6 +23,7 @@ class MiniGameApp {
   private activeName: ActiveSceneName = 'lobby';
   private foreground = true;
   private shareRoomCode: string | null = null;
+  private transitionAt = -Infinity;
 
   private readonly lobby: LobbyScene;
   private readonly rooms: RoomScene;
@@ -46,9 +47,11 @@ class MiniGameApp {
       openMatch: match => this.switchToMatch(match),
       openRooms: () => this.switchToRooms(),
       openClassic: () => {
-        this.stage.cancelTouch();
+        this.stage.cancelTouch(); this.stage.feedback.mixer.stop();
         this.leaveCurrent();
         this.activeName = 'classic';
+        this.transitionAt = Date.now();
+        this.stage.bgm.setSceneContext('setup');
         this.classic.onEnter();
       },
     });
@@ -94,6 +97,8 @@ class MiniGameApp {
     this.stage.cancelTouch(); this.stage.feedback.mixer.stop();
     this.leaveCurrent();
     this.activeName = 'lobby';
+    this.transitionAt = Date.now();
+    this.stage.bgm.setSceneContext('lobby');
     this.lobby.onEnter();
   }
 
@@ -101,6 +106,8 @@ class MiniGameApp {
     this.stage.cancelTouch(); this.stage.feedback.mixer.stop();
     this.leaveCurrent();
     this.activeName = 'rooms';
+    this.transitionAt = Date.now();
+    this.stage.bgm.setSceneContext('rooms');
     this.rooms.onEnter(initialCode);
   }
 
@@ -108,6 +115,10 @@ class MiniGameApp {
     this.stage.cancelTouch(); this.stage.feedback.mixer.stop();
     this.leaveCurrent();
     this.activeName = 'match';
+    this.transitionAt = Date.now();
+    this.stage.bgm.setSceneContext(
+      match.phase === 'combat' ? 'combat' : match.phase === 'finished' || match.phase === 'round_result' ? 'victory' : 'prep',
+    );
     this.match.onEnter(match, room);
     const ruleset = match.ruleset ?? 'standard';
     if (!this.catalogs.has(ruleset)) {
@@ -147,7 +158,7 @@ class MiniGameApp {
   private setupLifecycle(): void {
     wx.onWindowResize?.(() => this.stage.resize());
     wx.onShow(res => {
-      this.foreground = true; this.stage.feedback.setForeground(true);
+      this.foreground = true; this.stage.feedback.setForeground(true); this.stage.bgm.handleShow();
       this.stage.resize();
       if (this.activeName === 'rooms') this.rooms.setForeground(true);
       if (this.activeName === 'match') this.match.setForeground(true);
@@ -157,7 +168,7 @@ class MiniGameApp {
       }
     });
     wx.onHide(() => {
-      this.foreground = false; this.stage.cancelTouch(); this.stage.feedback.setForeground(false);
+      this.foreground = false; this.stage.cancelTouch(); this.stage.feedback.setForeground(false); this.stage.bgm.handleHide();
       if (this.activeName === 'rooms') this.rooms.setForeground(false);
       if (this.activeName === 'match') this.match.setForeground(false);
       if (this.activeName === 'classic') this.classic.setForeground(false);
@@ -186,8 +197,15 @@ class MiniGameApp {
   private startLoop(): void {
     let lastFrame = -Infinity;
     const tick = (time: number) => {
-      // Static menus do not need sixty complete Canvas redraws per second.
-      const interval = this.activeName === 'match' || this.activeName === 'classic' && this.classic.animating ? 0 : 1000 / 30;
+      // Run 60fps during active animations/interactions; ease to 30fps on calm menus/idle prep.
+      const minimal = this.stage.feedback.settings.quality === 'minimal';
+      const transitioning = !minimal && Date.now() - this.transitionAt < 240;
+      const needs60 =
+        transitioning ||
+        this.stage.needs60 ||
+        (this.activeName === 'match' && this.match.animating) ||
+        (this.activeName === 'classic' && this.classic.animating);
+      const interval = needs60 ? 0 : 1000 / 30;
       if (!this.foreground || time - lastFrame < interval) { requestAnimationFrame(tick); return; }
       lastFrame = time;
       this.stage.beginFrame();
@@ -195,6 +213,16 @@ class MiniGameApp {
       else if (this.activeName === 'rooms') this.rooms.render();
       else if (this.activeName === 'match') this.match.render();
       else if (this.activeName === 'classic') this.classic.render();
+      // Brief astral curtain fade-out on scene switches
+      const transElapsed = Date.now() - this.transitionAt;
+      if (transElapsed >= 0 && transElapsed < 180 && this.stage.feedback.settings.quality !== 'minimal') {
+        const ctx = this.stage.ctx;
+        ctx.save();
+        ctx.globalAlpha = (1 - transElapsed / 180) * 0.55;
+        ctx.fillStyle = '#0a0d1c';
+        ctx.fillRect(0, 0, 1280, 720);
+        ctx.restore();
+      }
       this.stage.endFrame();
       requestAnimationFrame(tick);
     };

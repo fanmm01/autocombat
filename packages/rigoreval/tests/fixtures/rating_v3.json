@@ -1,0 +1,155 @@
+{
+  "source_commit": "e3545552218b01a33d02c87d066e90454812d533",
+  "source_functions": [
+    "rating_inference.alpha_ledger",
+    "rating_inference.stratified_interval",
+    "rating_economy.decision"
+  ],
+  "plan": {
+    "schema": 1,
+    "claims": {
+      "quality": {
+        "weights": {
+          "short": 0.25,
+          "long": 0.75
+        },
+        "bounds": [
+          -1.0,
+          1.0
+        ],
+        "epsilon": 0.15
+      },
+      "efficiency": {
+        "weights": {
+          "short": 0.5,
+          "long": 0.5
+        },
+        "bounds": [
+          -0.5,
+          0.5
+        ],
+        "epsilon": 0.4
+      }
+    },
+    "checkpoints": [
+      {
+        "short": 2,
+        "long": 2
+      },
+      {
+        "short": 3,
+        "long": 4
+      },
+      {
+        "short": 4,
+        "long": 5
+      }
+    ],
+    "alpha": 0.05
+  },
+  "blocks": {
+    "short": [
+      {
+        "quality": 0.5,
+        "efficiency": 0.1
+      },
+      {
+        "quality": -0.25,
+        "efficiency": -0.2
+      },
+      {
+        "quality": 0.75,
+        "efficiency": 0.05
+      },
+      {
+        "quality": 0.875,
+        "efficiency": 0.25
+      }
+    ],
+    "long": [
+      {
+        "quality": 0.25,
+        "efficiency": -0.1
+      },
+      {
+        "quality": 0.5,
+        "efficiency": 0.15
+      },
+      {
+        "quality": 0.625,
+        "efficiency": -0.05
+      },
+      {
+        "quality": 1.0,
+        "efficiency": -0.25
+      },
+      {
+        "quality": 0.875,
+        "efficiency": -0.1
+      }
+    ]
+  },
+  "alpha_per_look": 0.00833333333333334,
+  "estimates_by_checkpoint": [
+    {
+      "quality": {
+        "mean": 0.3125,
+        "interval": [
+          -1.0,
+          1.0
+        ],
+        "status": "estimated",
+        "verdict": "unresolved"
+      },
+      "efficiency": {
+        "mean": -0.012500000000000004,
+        "interval": [
+          -0.5,
+          0.5
+        ],
+        "status": "estimated",
+        "verdict": "unresolved"
+      }
+    },
+    {
+      "quality": {
+        "mean": 0.5286458333333334,
+        "interval": [
+          -0.801688580387211,
+          1.0
+        ],
+        "status": "estimated",
+        "verdict": "unresolved"
+      },
+      "efficiency": {
+        "mean": -0.03958333333333333,
+        "interval": [
+          -0.5,
+          0.5
+        ],
+        "status": "estimated",
+        "verdict": "unresolved"
+      }
+    },
+    {
+      "quality": {
+        "mean": 0.6046875,
+        "interval": [
+          -0.5803921277492854,
+          1.0
+        ],
+        "status": "estimated",
+        "verdict": "unresolved"
+      },
+      "efficiency": {
+        "mean": -0.010000000000000002,
+        "interval": [
+          -0.5,
+          0.5
+        ],
+        "status": "estimated",
+        "verdict": "unresolved"
+      }
+    }
+  ]
+}

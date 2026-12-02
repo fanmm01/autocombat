@@ -4364,4 +4364,41 @@
 [data-ac-drop-cell].ac-drop-valid > rect:first-of-type { stroke: #587cae; stroke-width: 1.5; }
 [data-ac-drop-cell].ac-drop-hover > rect:first-of-type { stroke: #98712a; stroke-width: 3; }
 .ac-tel-bar { animation: ac-shop-enter .4s ease-out both; transform-origin: left; }
-@media(prefers-reduced-motion: reduce) { .ac-page-playing *, .ac-prep-motion-canvas { animation: none !important; transition: none !important; } }
+/* Menu-bar & topbar motion polish (gated by minimal / reduced motion). */
+.ac-topbar-actions .button,
+.ac-hud-group .button {
+  position: relative;
+  overflow: hidden;
+  transition: transform .18s cubic-bezier(.22,1,.36,1), background .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.ac-topbar-actions .button:hover:not(:disabled),
+.ac-hud-group .button:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(99, 82, 168, 0.14);
+}
+.ac-topbar-actions .button:active:not(:disabled),
+.ac-hud-group .button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.ac-topbar-bgm-next {
+  padding-left: 8px;
+  padding-right: 8px;
+}
+.ac-shell[data-ac-mobile-landscape="true"] .ac-topbar-bgm-btn span,
+.ac-shell[data-ac-mobile-landscape="true"] .ac-topbar-bgm-next {
+  display: none;
+}
+.ac-page-playing[data-motion="minimal"] *,
+:root[data-reduced="true"] .ac-shell *,
+:root[data-reduced="true"] .ac-topbar-actions .button {
+  animation: none !important;
+  transition: none !important;
+}
+@media(prefers-reduced-motion: reduce) {
+  .ac-shell *,
+  .ac-page-playing *,
+  .ac-prep-motion-canvas {
+    animation: none !important;
+    transition: none !important;
+  }
+}
