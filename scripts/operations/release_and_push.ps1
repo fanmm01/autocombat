@@ -103,7 +103,7 @@ try {
 
     if (-not $SkipGitee) {
         Write-Host "-> Pushing to gitee (Gitee)..." -ForegroundColor DarkCyan
-        & git push gitee @pushRefs
+        & git -c http.postBuffer=524288000 -c http.version=HTTP/1.1 push gitee @pushRefs
         if ($LASTEXITCODE -ne 0) {
             throw "git push gitee failed with exit code $LASTEXITCODE"
         }
