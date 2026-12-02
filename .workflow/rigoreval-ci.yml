@@ -1,0 +1,31 @@
+version: '1.0'
+name: rigoreval-ci
+displayName: rigoreval Linux CI (Python 3.10 & 3.12)
+triggers:
+  push:
+    branches:
+      precise:
+        - main
+  pr:
+    branches:
+      precise:
+        - main
+stages:
+  - stage: verify
+    displayName: Lint, Type-Check, Build & Verify (Linux)
+    strategy: fast
+    trigger: auto
+    steps:
+      - step: build@python
+        name: rigoreval_verify_linux
+        displayName: Verify rigoreval on Linux Python 3.10 & 3.12
+        pythonVersion: '3.9'
+        commands:
+          - set -euo pipefail
+          - pip3 install -i https://pypi.tuna.tsinghua.edu.cn/simple --upgrade uv
+          - export UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple"
+          - uv run --python 3.12 packages/rigoreval/scripts/verify_release.py --python 3.10 --python 3.12 --out-dir dist/rigoreval
+        artifacts:
+          - name: RIGOREVAL_DIST
+            path:
+              - dist/rigoreval

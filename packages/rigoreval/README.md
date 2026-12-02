@@ -134,8 +134,16 @@ without containment yields `unresolved`.
 ## Verify a source distribution
 
 From the source distribution directory, using an environment with the wheel
-installed, run the standard-library test suite.
+installed, run the standard-library test suite:
 
 ```console
 python -m unittest discover -s tests -v
+```
+
+To run the full release verification gate (ruff, `mypy --strict`, sdist/wheel
+build, `twine check`, isolated `--no-deps` installs, unit tests, example, and
+CLI parity) locally on Windows or Linux without relying on GitHub Actions:
+
+```console
+python scripts/verify_release.py --python 3.10 --python 3.12
 ```

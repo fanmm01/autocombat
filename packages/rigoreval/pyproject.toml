@@ -33,9 +33,9 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/fanmm01/autocombat/tree/main/packages/rigoreval"
-Repository = "https://github.com/fanmm01/autocombat"
-Issues = "https://github.com/fanmm01/autocombat/issues"
+Homepage = "https://gitee.com/fan-yixu/auto-combat/tree/main/packages/rigoreval"
+Repository = "https://gitee.com/fan-yixu/auto-combat"
+Issues = "https://gitee.com/fan-yixu/auto-combat/issues"
 
 [project.scripts]
 rigoreval = "rigoreval.__main__:main"
