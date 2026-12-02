@@ -37,7 +37,9 @@ import {
   resolveMeleeTeamVisual,
 } from '../rendering/meleePalette';
 import { ClassicPlayback } from '../rendering/classicPlayback';
-import { ClassicVfx, classicPoses } from '../rendering/classicVfx';
+import { ClassicVfx, classicPoses, classifyClassicCueImpact } from '../rendering/classicVfx';
+import { drawPortraitRounded, drawPortraitWithEmblem, portraitRegistry } from '../rendering/portraits';
+import { UltimateCutinPlayer } from '../rendering/ultimateCutin';
 import {
   classicBarWidth,
   classicSummonStackCount,
@@ -51,11 +53,13 @@ import {
 import { MotionQuality, type Quality } from '../rendering/combatMotion';
 import { ringHit, ringPage, ringPoints, type RingOption } from '../components/classicGesture';
 import { signatureFor, type SkillVfx } from '@shared/classic/skillVfx';
+import { pickRandomRoster } from '@shared/classic/randomSelection';
 import { resolveClassicSkillDetail, stripEncyclopediaMarkup } from '@shared/encyclopedia/skillDetail';
 import { renderSkillDetailView, wrapCanvasLines } from '../components/skillDetailView';
 import { LongPoller } from '../net/poller';
 import {
   PALETTE as P,
+  THEME,
   Stage,
   confirmAction,
   drawButton,
@@ -66,6 +70,7 @@ import {
   drawPill,
   drawProgressBar,
   fillRoundRect,
+  hexToRgba,
   promptInput,
   resolveFontSize,
   strokeRoundRect,
@@ -99,6 +104,7 @@ const REACTION_LABELS: Record<string, string> = { auto: '自动', dodge: '闪避
 export interface ClassicMeleeHost {
   stage: Stage;
   backToClassic(): void;
+  getBackLabel?(): string;
   getAccountId(): string | null;
   setShareMeleeRoomCode(code: string | null): void;
 }
@@ -156,12 +162,13 @@ export class ClassicMeleeScene {
   private readonly poller: LongPoller;
   private readonly playback = new ClassicPlayback();
   private readonly vfx = new ClassicVfx();
+  private readonly cutin = new UltimateCutinPlayer();
   private readonly motionQuality = new MotionQuality();
   private quality: Quality = 'standard';
   private resultSounded = true;
 
   get animating(): boolean {
-    return this.view === 'battle' && this.playback.animating;
+    return this.view === 'battle' && (this.playback.animating || this.cutin.hasActive);
   }
 
   constructor(host: ClassicMeleeHost) {
@@ -187,11 +194,13 @@ export class ClassicMeleeScene {
     this.roomSession++;
     this.playback.reset(null);
     this.vfx.clear();
+    this.cutin.clear();
     this.motionQuality.reset();
     this.cancelGesture();
     this.host.setShareMeleeRoomCode(null);
     this.host.stage.feedback.setCombat(false);
     this.host.stage.bgm.setSceneContext('setup');
+    void portraitRegistry.ensureSubpackage();
 
     void this.run(async () => {
       const epoch = this.epoch;
@@ -204,6 +213,7 @@ export class ClassicMeleeScene {
       if (epoch !== this.epoch || !this.active) return;
       this.profile = profile;
       this.catalog = catalog;
+      portraitRegistry.preload(catalog.map(c => c.serial));
       this.soloSaves = saves.matches;
       this.lobbyList = rooms.rooms;
       if (!this.soloTeams.Y.length && profile.unlocked.length) {
@@ -223,6 +233,7 @@ export class ClassicMeleeScene {
     this.cancelGesture();
     this.playback.reset(null);
     this.vfx.clear();
+    this.cutin.clear();
     this.host.setShareMeleeRoomCode(null);
     this.host.stage.feedback.setCombat(false);
     this.host.stage.cancelTouch();
@@ -285,16 +296,41 @@ export class ClassicMeleeScene {
       .map(x => x.c);
   }
 
+  private usableSoloSerials(tid: string): string[] {
+    const unlocked = new Set(this.profile?.unlocked ?? []);
+    const allowAll = this.sandbox || tid !== 'Y';
+    return this.sortedRoster()
+      .filter(c => allowAll || unlocked.has(c.serial))
+      .map(c => c.serial);
+  }
+
+  private randomizeSoloTeam(tid: string): void {
+    const pool = this.usableSoloSerials(tid);
+    if (!pool.length) {
+      this.host.stage.showToast('当前没有可选角色');
+      return;
+    }
+    const picked = pickRandomRoster(pool, this.teamSize, { current: this.soloTeams[tid] ?? [] });
+    this.soloTeams[tid] = picked;
+    const vis = resolveMeleeTeamVisual(tid);
+    const names = picked.map(s => this.charName(s)).join('、');
+    if (pool.length < this.teamSize) {
+      this.host.stage.showToast(`${vis.short}可选角色不足 ${this.teamSize} 人，已选全部 ${picked.length} 人：${names}`);
+      return;
+    }
+    this.host.stage.showToast(`已为${vis.short}随机选取：${names}`);
+  }
+
   private randomizeSoloAiTeams(): void {
     const all = this.catalog.map(c => c.serial);
-    if (all.length < this.teamSize) return;
+    if (!all.length) return;
     const ids = meleeTeamIdsFor(this.teamCount).filter(t => t !== 'Y');
     const used = new Set(this.soloTeams.Y);
     for (const tid of ids) {
-      const pool = all.filter(s => !used.has(s));
-      const src = pool.length >= this.teamSize ? pool : all;
-      const shuffled = [...src].sort(() => Math.random() - 0.5);
-      const picked = shuffled.slice(0, this.teamSize);
+      const picked = pickRandomRoster(all, this.teamSize, {
+        current: this.soloTeams[tid] ?? [],
+        avoid: Array.from(used),
+      });
       this.soloTeams[tid] = picked;
       picked.forEach(s => used.add(s));
     }
@@ -398,7 +434,16 @@ export class ClassicMeleeScene {
     this.inspected = ownUnit?.uid ?? room.snapshot.units[0]?.uid ?? '';
     this.playback.reset(room as unknown as ClassicRoom, true);
     this.vfx.clear();
+    this.cutin.clear();
     this.host.stage.bgm.setSceneContext('combat');
+    const teamTotal = room.classic_melee.team_count || 3;
+    this.host.stage.triggerBattleTransition({
+      kind: 'enter_match',
+      title: `${teamTotal} 队多队混战 · 进入战场`,
+      subtitle: room.classic_melee.sandbox ? '全角沙盒混战 · 阵营混斗' : '五色阵营混战 · 冲刺梯度金币',
+      accent: '#fb7185',
+      emblem: 'horn',
+    });
     if (this.humanTurn) void this.loadChoices();
     this.poller.start();
   }
@@ -410,6 +455,7 @@ export class ClassicMeleeScene {
     this.cancelGesture();
     this.playback.reset(null);
     this.vfx.clear();
+    this.cutin.clear();
     this.host.stage.feedback.setCombat(false);
     this.host.stage.bgm.setSceneContext('setup');
     if (room && !room.classic_melee.local && !this.ended) {
@@ -438,6 +484,7 @@ export class ClassicMeleeScene {
         this.battle = fresh;
         this.addLogs(fresh.history ?? []);
         this.playback.reset(fresh as unknown as ClassicRoom, true);
+        this.cutin.clear();
         if (this.humanTurn) void this.loadChoices();
       }
     } catch {
@@ -577,6 +624,7 @@ export class ClassicMeleeScene {
       this.playback.ingest(next as unknown as ClassicRoom, events);
     } else if (next.revision !== prevRev) {
       this.playback.reset(next as unknown as ClassicRoom, true);
+      this.cutin.clear();
     }
     if (next.revision !== prevRev) {
       this.choicesRevision = -1;
@@ -667,6 +715,58 @@ export class ClassicMeleeScene {
     if (this.view === 'battle' && this.battle) {
       const started = this.playback.update(now, this.quality === 'minimal', this.quality === 'standard');
       this.vfx.add(started, this.quality, this.battle.speed ?? 1);
+      if (started.length) {
+        const siblingSteps = started.map(c => c.step);
+        const liveUnits = this.battle.snapshot.units ?? [];
+        const round = this.battle.snapshot.state?.round ?? 0;
+        const myTeam = this.myParticipant()?.team || 'Y';
+        for (const cue of started) {
+          const impactTier = classifyClassicCueImpact(
+            cue.step,
+            this.battle.snapshot as unknown as import('@shared/shared/types').Snapshot,
+          );
+          if (impactTier) {
+            stage.feedback.triggerCombatImpact(impactTier, this.battle.speed ?? 1, stage.bgm);
+          }
+          const uid = cue.step.uid;
+          if (!uid) continue;
+          const unit = liveUnits.find(u => u.uid === uid) ?? cue.before.units.find(u => u.uid === uid);
+          if (!unit || unit.summon || !unit.serial) continue;
+          const ch = this.character(unit.serial);
+          const isFriendly = unit.team === myTeam;
+          const vis = resolveMeleeTeamVisual(unit.team, this.battle.snapshot);
+          const triggered = this.cutin.observeStep(
+            cue.step,
+            {
+              uid: unit.uid,
+              serial: unit.serial,
+              name: unit.name || ch?.name || unit.serial,
+              team: isFriendly ? 'Y' : 'X',
+              teamLabel: isFriendly ? '己方施放' : vis.short,
+              teamColor: vis.color,
+              color: ch?.color,
+              emblem: ch?.emblem,
+            },
+            `melee:${this.battle.code}:${cue.id}`,
+            now,
+            this.battle.speed ?? 1,
+            this.quality,
+            round,
+            siblingSteps,
+          );
+          if (triggered) {
+            this.vfx.motion.triggerUltimateImpact(
+              this.playback.time,
+              this.quality,
+              this.battle.speed ?? 1,
+              isFriendly ? 1 : -1,
+              this.boardPoints.get(unit.uid),
+              ch?.color ?? vis.color,
+            );
+            stage.feedback.triggerCombatImpact('ultimate', this.battle.speed ?? 1, stage.bgm);
+          }
+        }
+      }
       if (this.quality === 'minimal' || !this.playback.cues.length) this.vfx.clear();
       stage.feedback.setCombat(!this.ended || this.playback.blocked);
       if (this.ended && !this.playback.blocked && !this.resultSounded) {
@@ -686,19 +786,22 @@ export class ClassicMeleeScene {
       this.renderBattleTopHud(left, right);
       this.renderBattleBody(left, right);
       if (this.ring) this.renderRing();
+      if (this.cutin.hasActive) {
+        this.cutin.render(ctx, now, this.quality);
+      }
     } else {
       stage.menuBgmExpanded = true;
       stage.drawMenuBackdrop(ctx, '#493c9c');
-      fillRoundRect(ctx, 0, 0, 1280, 64, 0, 'rgba(18, 23, 44, 0.92)');
+      fillRoundRect(ctx, 0, 0, 1280, 64, 0, THEME.surfaces.topbarBg);
       stage.drawTopbarSheen(ctx, 64);
-      ctx.fillStyle = 'rgba(104, 124, 186, 0.32)';
+      ctx.fillStyle = THEME.surfaces.topbarBorder;
       ctx.fillRect(0, 63, 1280, 1);
 
       drawButton(
         stage,
         ctx,
         { x: left, y: 12, w: 120, h: 42 },
-        this.view === 'lobby' ? '← 离房' : '← 经典',
+        this.view === 'lobby' ? '← 离房' : (this.host.getBackLabel?.() ?? '← 经典'),
         () => {
           if (this.view === 'lobby') void this.run(() => this.leaveLobby());
           else this.host.backToClassic();
@@ -885,7 +988,14 @@ export class ClassicMeleeScene {
 
     // Bottom bar
     const desc = `${this.teamCount} 队混战 · 地图 ${this.defaultMapSizeFor(this.teamCount)} · 未手动配置的 AI 队开战时自动随机补齐 · 按最终名次发放金币`;
-    this.label(desc, left, 658, right - left - 210, P.textSub, 16);
+    this.label(desc, left, 658, right - left - 350, P.textSub, 16);
+    this.button(
+      { x: right - 332, y: 631, w: 130, h: 46 },
+      '随机当前队',
+      () => this.randomizeSoloTeam(this.editTeam),
+      false,
+      this.busy || this.usableSoloSerials(this.editTeam).length === 0,
+    );
     drawButton(
       this.host.stage,
       ctx,
@@ -930,7 +1040,7 @@ export class ClassicMeleeScene {
     }, false, this.busy);
 
     const listRect: Rect = { x: left, y: 204, w: right - left, h: box.h - 148 };
-    drawGlassPanel(ctx, listRect, { radius: 12, fill: 'rgba(13, 18, 34, 0.78)' });
+    drawGlassPanel(ctx, listRect, { radius: 12, fill: THEME.surfaces.glassFillMuted });
 
     if (!this.lobbyList.length) {
       drawClippedText(
@@ -993,7 +1103,7 @@ export class ClassicMeleeScene {
   private renderSavesList(box: Rect): void {
     const ctx = this.host.stage.ctx;
     const listRect: Rect = { x: box.x + 18, y: 146, w: box.w - 36, h: box.h - 90 };
-    drawGlassPanel(ctx, listRect, { radius: 12, fill: 'rgba(13, 18, 34, 0.78)' });
+    drawGlassPanel(ctx, listRect, { radius: 12, fill: THEME.surfaces.glassFillMuted });
 
     if (!this.soloSaves.length) {
       drawClippedText(
@@ -1340,6 +1450,30 @@ export class ClassicMeleeScene {
       const usable = owned || allowAll;
 
       fillRoundRect(ctx, x, y, width, 260, 12, picked ? P.violetDark : owned ? P.bgCard : '#161b2f');
+      const rosterPortrait = portraitRegistry.get(c.serial);
+      if (rosterPortrait) {
+        drawPortraitWithEmblem(
+          ctx,
+          rosterPortrait,
+          x + 2,
+          y + 2,
+          width - 4,
+          138,
+          10,
+          {
+            name: c.emblem || 'star',
+            accent: c.color || P.violet,
+            border: picked ? P.gold : owned ? P.borderBright : '#3b4466',
+            corner: 'top-left',
+            badgeRadius: 15,
+          },
+          {
+            focusY: 0.14,
+            alpha: usable ? 0.94 : 0.45,
+            bottomScrim: 0.88,
+          },
+        );
+      }
       strokeRoundRect(ctx, x, y, width, 260, 12, picked ? P.gold : owned ? P.borderBright : '#2c3452', picked ? 2 : 1);
       if (this.profile) {
         drawPill(
@@ -1348,14 +1482,16 @@ export class ClassicMeleeScene {
           y + 8,
           58,
           22,
-          owned ? 'rgba(72,214,141,0.14)' : 'rgba(245,158,11,0.12)',
-          owned ? 'rgba(72,214,141,0.55)' : 'rgba(245,158,11,0.45)',
+          owned ? 'rgba(20, 44, 38, 0.82)' : 'rgba(42, 30, 16, 0.82)',
+          owned ? 'rgba(72, 214, 141, 0.65)' : 'rgba(245, 158, 11, 0.55)',
           owned ? '已获取' : '未获取',
           owned ? P.emerald : P.amber,
           13,
         );
       }
-      drawEmblemBadge(ctx, x + width / 2, y + 66, 34, c.emblem, c.color, picked ? P.gold : owned ? P.borderBright : '#3b4466');
+      if (!rosterPortrait) {
+        drawEmblemBadge(ctx, x + width / 2, y + 66, 34, c.emblem, c.color, picked ? P.gold : owned ? P.borderBright : '#3b4466');
+      }
       drawClippedText(ctx, c.name, x + width / 2, y + 124, width - 16, usable ? P.textMain : P.textSub, '700 20px "PingFang SC", sans-serif', 'center');
       drawClippedText(ctx, c.role, x + width / 2, y + 152, width - 16, P.textSub, '16px "PingFang SC", sans-serif', 'center');
       drawClippedText(
@@ -1436,9 +1572,9 @@ export class ClassicMeleeScene {
     const aliveTeams = teams.filter(t => !t.eliminated).length;
     const totalTeams = teams.length || room.classic_melee.team_count;
 
-    fillRoundRect(ctx, 0, 0, 1280, 58, 0, 'rgba(15, 20, 38, 0.94)');
+    fillRoundRect(ctx, 0, 0, 1280, 58, 0, THEME.surfaces.topbarBg);
     this.host.stage.drawTopbarSheen(ctx, 58);
-    ctx.fillStyle = 'rgba(98, 118, 178, 0.34)';
+    ctx.fillStyle = THEME.surfaces.topbarBorder;
     ctx.fillRect(0, 57, 1280, 1);
 
     drawButton(
@@ -1447,7 +1583,7 @@ export class ClassicMeleeScene {
       { x: left, y: 11, w: 92, h: 36 },
       '← 退出',
       () => void this.run(() => this.leaveBattle()),
-      { fontSize: 16, radius: 18, bg: 'rgba(30,38,66,0.95)', border: P.borderBright },
+      { fontSize: 16, radius: 18, bg: P.bgCard, border: P.borderBright },
     );
 
     let lx = left + 98;
@@ -1608,9 +1744,29 @@ export class ClassicMeleeScene {
     const isActor = selected.uid === actor?.uid;
     const vis = resolveMeleeTeamVisual(selected.team, snapshot);
     const c = this.character(selected.serial);
+    const inspPortrait = !selected.summon ? portraitRegistry.get(selected.serial) : null;
+    if (inspPortrait) {
+      drawPortraitRounded(ctx, inspPortrait, rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, 11, {
+        focusY: 0.16,
+        alpha: 0.22,
+        bottomScrim: 0.82,
+      });
+    }
+    const inspVisual = selected.summon ? resolveSummonTokenVisual(selected.name, c?.color ?? vis.color) : null;
 
     fillRoundRect(ctx, rect.x + 12, rect.y + 1, rect.w - 24, 2.5, 1.5, isActor ? P.gold : vis.color);
-    drawClippedText(ctx, selected.name, rect.x + 12, rect.y + 22, rect.w - 92, P.textMain, '700 18px "PingFang SC", sans-serif', 'left', 'middle');
+    drawEmblemBadge(
+      ctx,
+      rect.x + 24,
+      rect.y + 22,
+      11,
+      inspVisual ? inspVisual.emblem : c?.emblem ?? 'star',
+      inspVisual ? inspVisual.accent : c?.color ?? vis.color,
+      isActor ? P.gold : vis.color,
+      undefined,
+      selected.summon,
+    );
+    drawClippedText(ctx, selected.name, rect.x + 40, rect.y + 22, rect.w - 122, P.textMain, '700 18px "PingFang SC", sans-serif', 'left', 'middle');
     drawPill(ctx, rect.x + rect.w - 82, rect.y + 9, 72, 24, vis.badgeBg, vis.color, vis.short, vis.color, 13);
 
     const bx = rect.x + 12;
@@ -1665,7 +1821,7 @@ export class ClassicMeleeScene {
     const now = this.playback.time;
     const wall = Date.now();
     this.boardPoints.clear();
-    drawGlassPanel(ctx, rect, { fill: 'rgba(15, 20, 38, 0.88)' });
+    drawGlassPanel(ctx, rect, { fill: THEME.surfaces.glassFillMuted });
     if (!map?.width || !map?.height) return;
 
     const actorControllerName =
@@ -1710,7 +1866,8 @@ export class ClassicMeleeScene {
     for (let y = 0; y < map.height; y++) {
       drawClippedText(ctx, String(y + 1), x0 - 14, y0 + (y + 0.5) * cell, 22, P.textMuted, '600 13px sans-serif', 'center', 'middle');
     }
-    strokeRoundRect(ctx, x0 - 2, y0 - 2, gridW + 4, gridH + 4, 6, 'rgba(98,118,178,0.45)', 1.4);
+    const bt = THEME.surfaces.board;
+    strokeRoundRect(ctx, x0 - 2, y0 - 2, gridW + 4, gridH + 4, 6, bt.frameBorder, 1.4);
 
     const center = (coord: string) => {
       const m = /^([A-Z])(\d+)$/.exec(coord);
@@ -1726,8 +1883,16 @@ export class ClassicMeleeScene {
     ctx.beginPath();
     ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h);
     ctx.clip();
-    const shake = this.vfx.motion.shake(now, this.host.stage.feedback.settings, this.quality);
-    ctx.translate(shake, 0);
+    const cam = this.vfx.motion.shake2d(now, this.host.stage.feedback.settings, this.quality);
+    if (cam.scale !== 1) {
+      const cx = bounds.x + bounds.w / 2;
+      const cy = bounds.y + bounds.h / 2;
+      ctx.translate(cx + cam.x, cy + cam.y);
+      ctx.scale(cam.scale, cam.scale);
+      ctx.translate(-cx, -cy);
+    } else if (cam.x !== 0 || cam.y !== 0) {
+      ctx.translate(cam.x, cam.y);
+    }
 
     const activeRing =
       this.ring &&
@@ -1770,7 +1935,7 @@ export class ClassicMeleeScene {
         const usable = this.cells.includes(coord);
         const obstacle = Boolean(map.obstacles?.[coord]);
 
-        ctx.fillStyle = obstacle ? '#2d3652' : (x + y) % 2 ? '#151c33' : '#1b2440';
+        ctx.fillStyle = obstacle ? bt.wall : (x + y) % 2 ? bt.cellDark : bt.cellLight;
         ctx.fillRect(px, py, cell, cell);
         for (const z of zones) {
           if (Math.max(Math.abs(z.x - x), Math.abs(z.y - y)) <= z.radius) {
@@ -1778,7 +1943,7 @@ export class ClassicMeleeScene {
             ctx.fillRect(px, py, cell, cell);
           }
         }
-        ctx.strokeStyle = 'rgba(54, 68, 108, 0.45)';
+        ctx.strokeStyle = bt.cellBorder;
         ctx.lineWidth = 1;
         ctx.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
 
@@ -1882,7 +2047,29 @@ export class ClassicMeleeScene {
         undefined,
         u.summon,
       );
+      if (deform.flashAlpha > 0.02) {
+        ctx.fillStyle = deform.flashColor || '#ffffff';
+        ctx.globalAlpha = pose.alpha * deform.flashAlpha;
+        if (u.summon) {
+          traceHexagonPath(ctx, 0, -2, badgeR * 1.06);
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, -2, badgeR, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
       ctx.restore();
+      if (deform.blockArc && !minimal) {
+        const ang = Math.atan2(deform.blockArc.dy, deform.blockArc.dx);
+        ctx.save();
+        ctx.globalAlpha = pose.alpha * deform.blockArc.alpha;
+        ctx.strokeStyle = '#8beeff';
+        ctx.lineWidth = u.summon ? 2.4 : 3.2;
+        ctx.beginPath();
+        ctx.arc(x, y - 2, badgeR + (u.summon ? 4 : 6), ang - 0.85, ang + 0.85);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       const hitSize = cell * (u.size === 2 ? 2 : 1);
       const matchTargetUid = (list: string[]) => (list.includes(u.uid) ? u.uid : memberUids.find(id => list.includes(id)));
@@ -1943,15 +2130,23 @@ export class ClassicMeleeScene {
       const y = y0 + (pose.y + 0.5) * cell;
       const badgeR = classicUnitRadius(cell, Boolean(u.summon), u.size ?? 1);
       const isActor = Boolean(actor && (u.uid === actor.uid || memberUids.includes(actor.uid)));
+      const deform = this.vfx.motion.deformation(u.uid, now, this.quality);
 
       ctx.save();
       ctx.globalAlpha = pose.alpha;
       const barWidth = classicBarWidth(cell, Boolean(u.summon), u.size ?? 1);
       const hpH = u.summon ? 3.5 : 4.5;
       const bottom = y + badgeR + 2;
-      fillRoundRect(ctx, x - barWidth / 2 - 1, bottom - 1, barWidth + 2, hpH + 4, 2, 'rgba(8,11,24,0.90)');
-      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, hpH, pose.lagHp / Math.max(1, u.hp_max), '#13182d', P.gold, 2);
-      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, hpH, u.hp / Math.max(1, u.hp_max), 'rgba(0,0,0,0)', vis.barColor, 2);
+      const barX = x - barWidth / 2 + deform.hpBarShake;
+      fillRoundRect(ctx, barX - 1, bottom - 1, barWidth + 2, hpH + 4, 2, 'rgba(8,11,24,0.90)');
+      drawProgressBar(ctx, barX, bottom, barWidth, hpH, pose.lagHp / Math.max(1, u.hp_max), '#13182d', deform.hpBarFlash > 0.2 ? '#ffffff' : P.gold, 2);
+      drawProgressBar(ctx, barX, bottom, barWidth, hpH, u.hp / Math.max(1, u.hp_max), 'rgba(0,0,0,0)', vis.barColor, 2);
+      if (deform.hpBarFlash > 0.05) {
+        ctx.save();
+        ctx.globalAlpha = pose.alpha * deform.hpBarFlash * 0.7;
+        fillRoundRect(ctx, barX, bottom, barWidth, hpH, 2, '#ffffff');
+        ctx.restore();
+      }
 
       const nameY = y - badgeR - (u.summon ? 7 : 9);
       const nameFs = resolveFontSize(cell >= 46 ? 13 : 11, { min: 10, max: 15 });
@@ -1986,6 +2181,7 @@ export class ClassicMeleeScene {
       }
     }
 
+    this.vfx.motion.renderVignette(ctx, bounds, now, this.quality);
     this.vfx.feedback(ctx, this.playback.cues, snapshot as unknown as MeleeBattleRoom['snapshot'], center, cell, now, this.quality, bounds);
     ctx.restore();
   }
@@ -2020,18 +2216,18 @@ export class ClassicMeleeScene {
       const vis = resolveMeleeTeamVisual(u.team, snapshot);
       const card: Rect = { x: body.x + 2, y: y + 2, w: body.w - (contentH > body.h ? 10 : 4), h: rowH - 5 };
 
-      fillRoundRect(ctx, card.x, card.y, card.w, card.h, 8, isActor ? '#2b2450' : dead ? '#131729' : 'rgba(26,33,58,0.92)');
-      strokeRoundRect(ctx, card.x, card.y, card.w, card.h, 8, isActor ? P.gold : isInspected ? vis.color : 'rgba(72,86,136,0.42)', isActor ? 1.5 : 1);
-      fillRoundRect(ctx, card.x + 1, card.y + 5, 3.5, card.h - 10, 2, dead ? '#3d4563' : vis.color);
+      fillRoundRect(ctx, card.x, card.y, card.w, card.h, 8, isActor ? hexToRgba(P.violet, THEME.isLight ? 0.16 : 0.30) : dead ? THEME.surfaces.disabledBg : P.bgCard);
+      strokeRoundRect(ctx, card.x, card.y, card.w, card.h, 8, isActor ? P.gold : isInspected ? vis.color : P.border, isActor ? 1.5 : 1);
+      fillRoundRect(ctx, card.x + 1, card.y + 5, 3.5, card.h - 10, 2, dead ? THEME.surfaces.disabledBorder : vis.color);
 
       const prefix = isActor ? '▶ ' : '';
       drawClippedText(ctx, `${prefix}[${u.team}] ${u.name}`, card.x + 10, card.y + 14, card.w - 64, dead ? P.textMuted : isActor ? P.gold : P.textMain, '700 15px "PingFang SC", sans-serif');
 
       const ctrlTag = u.controller === room.me ? '我' : u.controller === 'ai' ? 'AI' : '友';
       const ctrlColor = u.controller === room.me ? P.gold : u.controller === 'ai' ? P.textSub : P.violet;
-      drawPill(ctx, card.x + card.w - 42, card.y + 5, 34, 19, 'rgba(18,24,44,0.85)', ctrlColor, ctrlTag, ctrlColor, 13);
+      drawPill(ctx, card.x + card.w - 42, card.y + 5, 34, 19, P.bgPanel, ctrlColor, ctrlTag, ctrlColor, 13);
 
-      drawProgressBar(ctx, card.x + 10, card.y + card.h - 11, card.w - 60, 4, u.hp / Math.max(1, u.hp_max), '#0f1324', dead ? '#3a425e' : vis.barColor, 2);
+      drawProgressBar(ctx, card.x + 10, card.y + card.h - 11, card.w - 60, 4, u.hp / Math.max(1, u.hp_max), P.bgInput, dead ? THEME.surfaces.disabledBorder : vis.barColor, 2);
       drawClippedText(ctx, dead ? '阵亡' : `${u.hp}`, card.x + card.w - 8, card.y + card.h - 9, 44, dead ? P.rose : P.textSub, '600 13px sans-serif', 'right');
 
       if (card.y >= body.y - 4 && card.y + card.h <= body.y + body.h + 4) {
@@ -2061,7 +2257,7 @@ export class ClassicMeleeScene {
 
   private renderMeleeResult(rect: Rect, room: MeleeBattleRoom, snapshot: Effect): void {
     const ctx = this.host.stage.ctx;
-    drawGlassPanel(ctx, rect, { radius: 16, fill: 'rgba(15, 20, 40, 0.96)', border: P.gold });
+    drawGlassPanel(ctx, rect, { radius: 16, fill: THEME.surfaces.glassFillSolid, border: P.gold });
     const res = room.classic_melee.result ?? room.snapshot.result;
     const winnerVis = resolveMeleeTeamVisual(res?.winner ?? 'Y', snapshot);
     const aid = this.host.getAccountId();
@@ -2468,7 +2664,7 @@ export class ClassicMeleeScene {
     points.forEach((p, i) => {
       const opt = options[i];
       const isHover = i === hovered;
-      fillRoundRect(ctx, p.x - width / 2, p.y - height / 2, width, height, height / 2, isHover ? '#352766' : 'rgba(24,31,56,0.95)');
+      fillRoundRect(ctx, p.x - width / 2, p.y - height / 2, width, height, height / 2, isHover ? hexToRgba(P.violet, 0.28) : THEME.surfaces.glassFillSolid);
       strokeRoundRect(ctx, p.x - width / 2, p.y - height / 2, width, height, height / 2, isHover ? P.gold : P.borderBright, isHover ? 2 : 1.3);
       drawClippedText(ctx, opt.label, p.x, p.y, width - 14, isHover ? P.gold : P.textMain, '700 15px "PingFang SC", sans-serif', 'center', 'middle');
     });
@@ -2479,10 +2675,10 @@ export class ClassicMeleeScene {
 
   private renderOverlay(left: number, right: number): void {
     const ctx = this.host.stage.ctx;
-    ctx.fillStyle = 'rgba(7, 10, 20, 0.72)';
+    ctx.fillStyle = THEME.surfaces.scrim;
     ctx.fillRect(0, 0, 1280, 720);
     const box: Rect = { x: left + 120, y: 78, w: right - left - 240, h: 564 };
-    drawGlassPanel(ctx, box, { radius: 16, fill: 'rgba(18, 24, 46, 0.98)', border: P.borderBright });
+    drawGlassPanel(ctx, box, { radius: 16, fill: THEME.surfaces.glassFillSolid, border: P.borderBright });
 
     const titles: Record<OverlayKind, string> = {
       '': '',
@@ -2612,13 +2808,38 @@ export class ClassicMeleeScene {
         );
         return;
       }
-      this.label(`${ch.name}（${ch.serial}）· ${ch.role}`, body.x, body.y + 14, body.w, P.textMain, 19);
+      const headerH = 74;
+      const accent = ch.color || P.violet;
+      fillRoundRect(ctx, body.x, body.y, body.w, headerH, 10, P.bgCard);
+      strokeRoundRect(ctx, body.x, body.y, body.w, headerH, 10, accent, 1.3);
+      const wikiPortrait = portraitRegistry.get(ch.serial);
+      if (wikiPortrait) {
+        const ph = 60;
+        const pw = 45;
+        const px = body.x + 10;
+        const py = body.y + Math.round((headerH - ph) / 2);
+        drawPortraitWithEmblem(
+          ctx,
+          wikiPortrait,
+          px,
+          py,
+          pw,
+          ph,
+          7,
+          { name: ch.emblem || 'star', accent, border: accent, corner: 'bottom-right', badgeRadius: 10 },
+          { focusY: 0.16 },
+        );
+        strokeRoundRect(ctx, px, py, pw, ph, 7, accent, 1.2);
+      } else {
+        drawEmblemBadge(ctx, body.x + 34, body.y + headerH / 2, 22, ch.emblem || 'star', accent);
+      }
+      this.label(`${ch.name}（${ch.serial}）· ${ch.role}`, body.x + 68, body.y + 22, body.w - 80, P.gold, 19);
       const summary = stripEncyclopediaMarkup(
         ch.traits?.map(t => `${t.name}：${t.description}`).join(' · ') || ch.basic || '',
       );
-      this.label(summary, body.x, body.y + 42, body.w, P.textSub, 15);
-      const listTop = body.y + 68;
-      const listRect: Rect = { x: body.x, y: listTop, w: body.w, h: body.h - 68 };
+      this.label(summary, body.x + 68, body.y + 50, body.w - 80, P.textSub, 15);
+      const listTop = body.y + headerH + 10;
+      const listRect: Rect = { x: body.x, y: listTop, w: body.w, h: body.h - headerH - 10 };
       const rowH = 48;
       const contentH = skills.length * rowH;
       this.overlayScroll = Math.max(0, Math.min(this.overlayScroll, Math.max(0, contentH - listRect.h)));

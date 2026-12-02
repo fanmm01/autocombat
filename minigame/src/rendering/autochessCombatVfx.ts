@@ -14,6 +14,13 @@ import type { Point } from '@shared/autochess/playback/visuals';
 import type { SkillVfx } from '@shared/classic/skillVfx';
 import { isKeyMoment, motionShape, type MotionStep, type Quality } from './combatMotion';
 import {
+  ImpactDirector,
+  ballisticPopupOffset,
+  classifyDamageTier,
+  type CameraTransform,
+  type ImpactTier,
+} from './impactDirector';
+import {
   RingPool,
   SparkPool,
   SpringValue,
@@ -30,14 +37,6 @@ import { PALETTE, drawClippedText, fillRoundRect, resolveFontSize, strokeRoundRe
 import { autoChessUnitRadius } from './summonDisplay';
 
 type CenterFn = (coord: string) => Point | null;
-
-interface HitImpulse {
-  dx: number;
-  dy: number;
-  start: number;
-  duration: number;
-  crit: boolean;
-}
 
 interface ReactionFx {
   uid: string;
@@ -88,6 +87,10 @@ interface ActivePopup {
   width: number;
   numericVal?: number;
   lane: number;
+  dx: number;
+  dy: number;
+  combo: number;
+  tier: ImpactTier;
   start: number;
   duration: number;
 }
@@ -193,13 +196,13 @@ export function framePaceMultiplier(
 export class AutoChessCombatVfx {
   readonly sparks = new SparkPool();
   readonly rings = new RingPool();
+  readonly impact = new ImpactDirector();
   private lastTick = 0;
   private activeFrame: AutoChessCombatFrame | null = null;
   private emittedKeys = new Set<string>();
   private shapes: ActiveShapeCue[] = [];
   private callouts: ActiveCallout[] = [];
   private popups: ActivePopup[] = [];
-  private hits = new Map<string, HitImpulse>();
   private reactions = new Map<string, ReactionFx>();
   private afterimages: Afterimage[] = [];
   private chants = new Map<string, ActiveChant>();
@@ -292,6 +295,15 @@ export class AutoChessCombatVfx {
     }
 
     const fmt = formatPopup(popup);
+    const meta = this.impact.popupMeta(popup.uid, now);
+    const mag = parsed !== null ? Math.abs(parsed) : 0;
+    const tier: ImpactTier = popup.kill
+      ? 'ko'
+      : popup.crit
+        ? 'crit'
+        : popup.kind === 'dmg' && mag >= 18
+          ? 'heavy'
+          : 'light';
     this.popups.push({
       id: `${popup.uid}:${popup.kind}:${now}:${this.popups.length}`,
       popup,
@@ -299,6 +311,10 @@ export class AutoChessCombatVfx {
       width: fmt.width,
       numericVal: parsed ?? undefined,
       lane,
+      dx: meta.dx,
+      dy: meta.dy,
+      combo: meta.combo,
+      tier,
       start: now,
       duration,
     });
@@ -314,12 +330,12 @@ export class AutoChessCombatVfx {
   clear(now = Date.now()): void {
     this.sparks.clear();
     this.rings.clear();
+    this.impact.clear();
     this.activeFrame = null;
     this.emittedKeys.clear();
     this.shapes.length = 0;
     this.callouts.length = 0;
     this.popups.length = 0;
-    this.hits.clear();
     this.reactions.clear();
     this.afterimages.length = 0;
     this.chants.clear();
@@ -344,11 +360,39 @@ export class AutoChessCombatVfx {
     return (
       this.sparks.active > 0 ||
       this.rings.active > 0 ||
+      this.impact.hasActive ||
       this.shapes.length > 0 ||
       this.callouts.length > 0 ||
       this.popups.length > 0 ||
       this.afterimages.length > 0
     );
+  }
+
+  cameraOffset(now: number, settings: MotionSettings, quality: Quality): CameraTransform {
+    return this.impact.sampleCamera(now, settings, quality);
+  }
+
+  triggerUltimateImpact(
+    coord: string | undefined,
+    center: CenterFn,
+    cell: number,
+    team: 'Y' | 'X',
+    color: string,
+    now: number,
+    quality: Quality,
+    speed: number,
+  ): void {
+    const pt = coord ? center(coord) : null;
+    this.impact.triggerUltimate(now, quality, speed, team === 'Y' ? 1 : -1, pt, color, cell, this.rings);
+  }
+
+  renderVignette(
+    ctx: WxCanvasRenderingContext2D,
+    bounds: { x: number; y: number; w: number; h: number },
+    now: number,
+    quality: Quality,
+  ): void {
+    this.impact.renderVignette(ctx, bounds, now, quality);
   }
 
   enemyEntranceProgress(index: number, now: number, quality: Quality): { alpha: number; scale: number; dropY: number; beamAlpha: number } {
@@ -379,6 +423,13 @@ export class AutoChessCombatVfx {
     cell: number,
     settings: MotionSettings,
     speed: 1 | 2 | 4 = 1,
+    onStep?: (
+      step: AutoChessPresentationStep,
+      frame: AutoChessCombatFrame,
+      index: number,
+      siblingSteps: readonly AutoChessPresentationStep[],
+    ) => void,
+    onImpact?: (tier: ImpactTier) => void,
   ): void {
     this.lastSpeed = speed;
     const dt = this.lastTick ? Math.min(50, Math.max(0, now - this.lastTick)) : 16;
@@ -421,24 +472,22 @@ export class AutoChessCombatVfx {
     if (quality === 'minimal') {
       this.sparks.clear();
       this.rings.clear();
+      this.impact.clear();
       this.shapes.length = 0;
       this.afterimages.length = 0;
-      this.hits.clear();
       this.reactions.clear();
       this.flashPulse = null;
     } else {
       this.sparks.update(dt);
       this.rings.update(dt);
+      this.impact.prune(now, quality);
     }
 
     // Prune expired cues with tight caps to keep teamfights clean & fast
     this.shapes = this.shapes.filter(c => now < c.start + c.duration).slice(-14);
     this.callouts = this.callouts.filter(c => now < c.start + c.duration).slice(-1);
     this.popups = this.popups.filter(c => now < c.start + c.duration).slice(-6);
-    this.afterimages = this.afterimages.filter(a => now < a.start + a.duration).slice(-4);
-    for (const [k, h] of this.hits) {
-      if (now >= h.start + h.duration) this.hits.delete(k);
-    }
+    this.afterimages = this.afterimages.filter(a => now < a.start + a.duration).slice(-5);
     for (const [k, r] of this.reactions) {
       if (now >= r.start + r.duration) this.reactions.delete(k);
     }
@@ -456,9 +505,9 @@ export class AutoChessCombatVfx {
     if (!frame) return;
 
     if (frame.presentation !== undefined) {
-      this.observePresentation(frame, progress, slotMs, now, quality, center, cell, settings, speed);
+      this.observePresentation(frame, progress, slotMs, now, quality, center, cell, settings, speed, onStep, onImpact);
     } else {
-      this.observeLegacy(frame, previous, progress, slotMs, now, quality, center, cell, settings, speed);
+      this.observeLegacy(frame, previous, progress, slotMs, now, quality, center, cell, settings, speed, onStep, onImpact);
     }
   }
 
@@ -472,10 +521,31 @@ export class AutoChessCombatVfx {
     cell: number,
     settings: MotionSettings,
     speed: 1 | 2 | 4,
+    onStep?: (
+      step: AutoChessPresentationStep,
+      frame: AutoChessCombatFrame,
+      index: number,
+      siblingSteps: readonly AutoChessPresentationStep[],
+    ) => void,
+    onImpact?: (tier: ImpactTier) => void,
   ): void {
     const cues = combatCues(frame);
+    const siblingSteps = cues.map(c => c.step);
     const sources = new Map<string, AutoChessPresentationStep>();
     const segmentActions = new Set(cues.filter(c => c.step.kind === 'roll' && c.step.action_id).map(c => c.step.action_id));
+    // Pre-index HP damage per target & action so impact cues know whether a hit is heavy or lethal
+    const dmgByTarget = new Map<string, { dmg: number; lethal: boolean }>();
+    for (const { step } of cues) {
+      if (step.kind === 'resource' && step.resource === 'hp' && step.uid && (step.before ?? 0) > (step.after ?? 0)) {
+        const dmg = (step.before ?? 0) - (step.after ?? 0);
+        const lethal = (step.after ?? 0) <= 0;
+        const k1 = step.action_id ? `${step.action_id}:${step.uid}` : step.uid;
+        const prev = dmgByTarget.get(k1);
+        dmgByTarget.set(k1, { dmg: Math.max(prev?.dmg ?? 0, dmg), lethal: Boolean(prev?.lethal || lethal) });
+        const prevAny = dmgByTarget.get(step.uid);
+        dmgByTarget.set(step.uid, { dmg: Math.max(prevAny?.dmg ?? 0, dmg), lethal: Boolean(prevAny?.lethal || lethal) });
+      }
+    }
 
     for (let i = 0; i < cues.length; i += 1) {
       const cue = cues[i];
@@ -487,6 +557,8 @@ export class AutoChessCombatVfx {
       const key = `p:${frame.seq}:${i}`;
       if (this.emittedKeys.has(key)) continue;
       this.emittedKeys.add(key);
+
+      onStep?.(step, frame, i, siblingSteps);
 
       const action = step.action_id ? sources.get(step.action_id) : undefined;
       const enriched: MotionStep = action
@@ -587,7 +659,48 @@ export class AutoChessCombatVfx {
         }
       }
 
-      // Directional hit impulse & sparks
+      // Attack initiation lunge / ranged recoil + muzzle flash
+      if ((step.kind === 'action' || step.kind === 'release') && step.uid) {
+        const atkFrom = srcPt;
+        const atkTo = step.target_coord ? center(step.target_coord) : null;
+        const unit = frame.snapshot.units.find(u => u.uid === step.uid);
+        let adx = unit?.team === 'X' ? -1 : 1;
+        let ady = 0;
+        if (atkFrom && atkTo) {
+          const alen = Math.hypot(atkTo.x - atkFrom.x, atkTo.y - atkFrom.y) || 1;
+          adx = (atkTo.x - atkFrom.x) / alen;
+          ady = (atkTo.y - atkFrom.y) / alen;
+        }
+        const isRanged = Boolean(enriched.ranged || shape[3] === 'area' || shape[3] === 'fan');
+        this.impact.triggerAttack(
+          step.uid,
+          adx,
+          ady,
+          isRanged,
+          now,
+          quality,
+          speed,
+          atkFrom,
+          color,
+          cell,
+          step.kind === 'release' ? 'heavy' : 'light',
+        );
+        // Subtle melee dash afterimage on standard quality
+        if (!isRanged && atkFrom && unit && quality === 'standard' && speed < 4) {
+          this.afterimages.push({
+            serial: unit.serial,
+            x: atkFrom.x,
+            y: atkFrom.y,
+            team: unit.team,
+            start: now,
+            duration: 150,
+            isSummon: unit.is_summon,
+            size: unit.size,
+          });
+        }
+      }
+
+      // Directional hit impulse, hit-stop micro-jitter, impact cross, slash & high-velocity sparks
       if (step.kind === 'impact' && dstPt) {
         const targetUid = step.target ?? step.uid;
         let dx = 1;
@@ -597,33 +710,28 @@ export class AutoChessCombatVfx {
           dx = (dstPt.x - srcPt.x) / len;
           dy = (dstPt.y - srcPt.y) / len;
         }
-        if (targetUid) {
-          this.hits.set(targetUid, {
-            dx,
-            dy,
-            start: now,
-            duration: step.crit ? 260 : 190,
-            crit: Boolean(step.crit),
-          });
-        }
-        const hitR = cell * (step.crit ? 0.58 : 0.38);
-        this.rings.spawn(dstPt.x, dstPt.y, cell * 0.14, hitR, step.crit ? '#ffe081' : color, step.crit ? 280 : 200, step.crit ? 2.4 : 1.8, Boolean(step.crit && speed < 4));
-        const sparkN = this.scaledBurst(step.crit ? 7 : 3, step.crit ? 3 : 1, quality, speed);
-        if (sparkN > 0) {
-          this.sparks.burst(dstPt.x, dstPt.y, step.crit ? '#ffe699' : color, sparkN, {
-            speedMin: 0.05,
-            speedMax: step.crit ? 0.2 : 0.14,
-            sizeMin: 1.6,
-            sizeMax: step.crit ? 3.8 : 2.8,
-            lifeMin: 140,
-            lifeMax: step.crit ? 320 : 220,
-            shape: step.crit ? 'diamond' : 'streak',
-            baseAngle: Math.atan2(dy, dx),
-            spread: step.crit ? Math.PI * 2 : Math.PI * 1.1,
-          });
-        }
-        if (settings.flash && step.crit && speed < 4) {
-          this.flashPulse = { x: dstPt.x, y: dstPt.y, color: '#ffe8a8', start: now, duration: 130, radius: cell * 0.72 };
+        const targetUnit = targetUid ? frame.snapshot.units.find(u => u.uid === targetUid) : undefined;
+        const dmgInfo = targetUid
+          ? (step.action_id ? dmgByTarget.get(`${step.action_id}:${targetUid}`) : undefined) ?? dmgByTarget.get(targetUid)
+          : undefined;
+        const tier = classifyDamageTier(
+          Boolean(step.crit),
+          dmgInfo?.dmg ?? 0,
+          targetUnit?.max_hp ?? 0,
+          Boolean(dmgInfo?.lethal),
+        );
+        const isSlash = !enriched.ranged || shape[0] === 'slash' || shape[0] === 'blood' || shape[0] === 'moon';
+        this.impact.triggerHit(targetUid, dx, dy, tier, now, quality, speed, {
+          targetPt: dstPt,
+          color: tier === 'crit' ? '#ffe081' : color,
+          cell,
+          slash: isSlash,
+          sparks: this.sparks,
+          rings: this.rings,
+        });
+        onImpact?.(tier);
+        if (settings.flash && (tier === 'crit' || tier === 'ko') && speed < 4) {
+          this.flashPulse = { x: dstPt.x, y: dstPt.y, color: '#ffe8a8', start: now, duration: 140, radius: cell * 0.85 };
         }
       }
 
@@ -663,38 +771,21 @@ export class AutoChessCombatVfx {
               size: unit.size,
             });
           } else if (step.choice === 'block') {
-            this.rings.spawn(pt.x, pt.y, cell * 0.2, cell * 0.44, '#7ce8ff', 210, 2, false);
-            const bn = this.scaledBurst(3, 1, quality, speed);
-            if (bn > 0) {
-              this.sparks.burst(pt.x + dx * cell * 0.25, pt.y + dy * cell * 0.25, '#a8ecff', bn, {
-                shape: 'streak', baseAngle: Math.atan2(dy, dx), spread: Math.PI * 0.85, speedMax: 0.15,
-              });
-            }
+            this.impact.triggerBlock(step.uid, dx, dy, now, quality, speed, pt, cell, this.sparks, this.rings);
+            onImpact?.('block');
           } else if (step.choice === 'counter') {
-            this.rings.spawn(pt.x, pt.y, cell * 0.18, cell * 0.46, '#dfadff', 220, 2.2, false);
+            this.rings.spawn(pt.x, pt.y, cell * 0.18, cell * 0.52, '#dfadff', 220, 2.4, false);
+            this.impact.triggerAttack(step.uid, dx, dy, false, now, quality, speed, pt, '#dfadff', cell, 'heavy');
           }
         }
       }
 
-      // Death stardust scatter
+      // Death stardust scatter & lethal impact shockwave
       if (step.kind === 'defeat' && dstPt) {
         const unit = frame.snapshot.units.find(u => u.uid === step.uid);
         const deathColor = unit?.team === 'Y' ? PALETTE.cyan : PALETTE.rose;
-        this.rings.spawn(dstPt.x, dstPt.y, cell * 0.15, cell * 0.54, deathColor, 290, 1.8, false);
-        const dn = this.scaledBurst(6, 2, quality, speed);
-        if (dn > 0) {
-          this.sparks.burst(dstPt.x, dstPt.y, liftHex(deathColor, 0.2), dn, {
-            speedMin: 0.03,
-            speedMax: 0.12,
-            sizeMin: 1.8,
-            sizeMax: 3.6,
-            lifeMin: 220,
-            lifeMax: 420,
-            shape: 'diamond',
-            gravity: -0.00007,
-            drag: 0.95,
-          });
-        }
+        this.impact.triggerKo(unit?.team === 'Y' ? -1 : 1, -0.3, now, quality, speed, dstPt, deathColor, cell, this.sparks, this.rings);
+        onImpact?.('ko');
       }
 
       // Summon / Revive / Transform / Sunset bursts (restrained particle counts)
@@ -714,9 +805,8 @@ export class AutoChessCombatVfx {
         if (n > 0) this.sparks.burst(dstPt.x, dstPt.y, '#ffe081', n, { shape: 'diamond', speedMax: 0.18, lifeMax: 380 });
       }
       if (step.kind === 'sunset' && step.change === 'burst' && dstPt) {
-        this.rings.spawn(dstPt.x, dstPt.y, cell * 0.2, cell * 1.32, '#ff9f5a', 420, 2.8, true);
-        const n = this.scaledBurst(10, 4, quality, speed);
-        if (n > 0) this.sparks.burst(dstPt.x, dstPt.y, '#ffbe78', n, { shape: 'diamond', speedMax: 0.22, lifeMax: 440 });
+        this.impact.triggerKo(0, -1, now, quality, speed, dstPt, '#ff9f5a', cell * 1.25, this.sparks, this.rings);
+        onImpact?.('ko');
       }
     }
   }
@@ -732,6 +822,13 @@ export class AutoChessCombatVfx {
     cell: number,
     settings: MotionSettings,
     speed: 1 | 2 | 4,
+    _onStep?: (
+      step: AutoChessPresentationStep,
+      frame: AutoChessCombatFrame,
+      index: number,
+      siblingSteps: readonly AutoChessPresentationStep[],
+    ) => void,
+    onImpact?: (tier: ImpactTier) => void,
   ): void {
     const events: AutoChessVfxEvent[] = [...(frame.vfx_events ?? [])];
     if (previous) {
@@ -790,6 +887,16 @@ export class AutoChessCombatVfx {
               const pt = center(coord);
               if (!pt) continue;
               const crit = Boolean(ev.popups?.some(p => p.coord === coord && p.crit));
+              const kill = Boolean(ev.popups?.some(p => p.coord === coord && p.kill));
+              const targetUid = ev.target_uids?.[tIdx];
+              let dx = 1;
+              let dy = 0;
+              if (srcPt) {
+                const len = Math.hypot(pt.x - srcPt.x, pt.y - srcPt.y) || 1;
+                dx = (pt.x - srcPt.x) / len;
+                dy = (pt.y - srcPt.y) / len;
+              }
+              const tier: ImpactTier = kill ? 'ko' : crit ? 'crit' : 'light';
               this.shapes.push({
                 id: `${hitKey}:s:${tIdx}`,
                 step: { kind: 'impact', uid: ev.actor_uid, coord: ev.from_coord, target_coord: coord, crit },
@@ -799,20 +906,19 @@ export class AutoChessCombatVfx {
                 start: now,
                 duration: Math.max(200, slotMs * 0.44),
                 flight: false,
-                key: crit,
+                key: crit || kill,
               });
-              this.rings.spawn(pt.x, pt.y, cell * 0.14, cell * (crit ? 0.56 : 0.38), color, 230, crit ? 2.4 : 1.8, Boolean(crit && speed < 4));
-              const ln = this.scaledBurst(crit ? 7 : 3, crit ? 3 : 1, quality, speed);
-              if (ln > 0) {
-                this.sparks.burst(pt.x, pt.y, color, ln, { shape: 'diamond', speedMax: crit ? 0.18 : 0.13 });
-              }
-              const targetUid = ev.target_uids?.[tIdx];
-              if (targetUid && srcPt) {
-                const len = Math.hypot(pt.x - srcPt.x, pt.y - srcPt.y) || 1;
-                this.hits.set(targetUid, { dx: (pt.x - srcPt.x) / len, dy: (pt.y - srcPt.y) / len, start: now, duration: 180, crit });
-              }
-              if (settings.flash && crit && speed < 4) {
-                this.flashPulse = { x: pt.x, y: pt.y, color: '#ffe8a8', start: now, duration: 130, radius: cell * 0.7 };
+              this.impact.triggerHit(targetUid, dx, dy, tier, now, quality, speed, {
+                targetPt: pt,
+                color: crit ? '#ffe081' : color,
+                cell,
+                slash: ev.delivery === 'melee' || motif === 'slash' || motif === 'blood' || motif === 'moon',
+                sparks: this.sparks,
+                rings: this.rings,
+              });
+              onImpact?.(tier);
+              if (settings.flash && (crit || kill) && speed < 4) {
+                this.flashPulse = { x: pt.x, y: pt.y, color: '#ffe8a8', start: now, duration: 130, radius: cell * 0.8 };
               }
             }
           }
@@ -830,7 +936,17 @@ export class AutoChessCombatVfx {
     flying: boolean,
     now: number,
     quality: Quality,
-  ): { dx: number; dy: number; sx: number; sy: number; flashColor: string | null; flashAlpha: number; blockArc: { dx: number; dy: number; alpha: number } | null } {
+  ): {
+    dx: number;
+    dy: number;
+    sx: number;
+    sy: number;
+    flashColor: string | null;
+    flashAlpha: number;
+    blockArc: { dx: number; dy: number; alpha: number } | null;
+    hpBarShake: number;
+    hpBarFlash: number;
+  } {
     let dx = 0;
     let dy = 0;
     let sx = 1;
@@ -838,9 +954,11 @@ export class AutoChessCombatVfx {
     let flashColor: string | null = null;
     let flashAlpha = 0;
     let blockArc: { dx: number; dy: number; alpha: number } | null = null;
+    let hpBarShake = 0;
+    let hpBarFlash = 0;
 
     if (quality === 'minimal') {
-      return { dx, dy, sx, sy, flashColor, flashAlpha, blockArc };
+      return { dx, dy, sx, sy, flashColor, flashAlpha, blockArc, hpBarShake, hpBarFlash };
     }
 
     // Gentle idle breathing / flying hover
@@ -855,21 +973,16 @@ export class AutoChessCombatVfx {
       }
     }
 
-    // Directional hit recoil & squash-stretch
-    const hit = this.hits.get(uid);
-    if (hit) {
-      const t = clamp01((now - hit.start) / hit.duration);
-      const punch = Math.sin(t * Math.PI) * (1 - t);
-      const push = punch * (hit.crit ? 8.5 : 5.2);
-      dx += hit.dx * push;
-      dy += hit.dy * push - punch * 2.5;
-      sx += punch * (hit.crit ? 0.28 : 0.18);
-      sy -= punch * (hit.crit ? 0.22 : 0.14);
-      if (t < 0.45) {
-        flashColor = hit.crit ? '#ffe28c' : '#ffffff';
-        flashAlpha = (1 - t / 0.45) * (hit.crit ? 0.68 : 0.48);
-      }
-    }
+    // Two-phase hit-stop micro-jitter, directional knockback, attack lunge & HP bar shock
+    const imp = this.impact.sampleUnit(uid, now, quality);
+    dx += imp.dx;
+    dy += imp.dy;
+    sx *= imp.sx;
+    sy *= imp.sy;
+    flashColor = imp.flashColor;
+    flashAlpha = imp.flashAlpha;
+    hpBarShake = imp.hpBarShake;
+    hpBarFlash = imp.hpBarFlash;
 
     // Defensive reactions
     const rx = this.reactions.get(uid);
@@ -877,20 +990,20 @@ export class AutoChessCombatVfx {
       const t = clamp01((now - rx.start) / rx.duration);
       const arc = Math.sin(t * Math.PI);
       if (rx.choice === 'dodge') {
-        dx += -rx.dy * arc * 14;
-        dy += rx.dx * arc * 10 - arc * 3;
+        dx += -rx.dy * arc * 15;
+        dy += rx.dx * arc * 11 - arc * 3.5;
       } else if (rx.choice === 'block') {
-        sx *= 1 - arc * 0.12;
-        sy *= 1 + arc * 0.09;
-        blockArc = { dx: rx.dx, dy: rx.dy, alpha: (1 - t) * 0.92 };
+        sx *= 1 - arc * 0.14;
+        sy *= 1 + arc * 0.11;
+        blockArc = { dx: rx.dx, dy: rx.dy, alpha: (1 - t) * 0.96 };
       } else if (rx.choice === 'counter') {
-        dx += rx.dx * arc * 10;
-        dy += rx.dy * arc * 10;
-        sx += arc * 0.1;
+        dx += rx.dx * arc * 12;
+        dy += rx.dy * arc * 12;
+        sx += arc * 0.12;
       }
     }
 
-    return { dx, dy, sx, sy, flashColor, flashAlpha, blockArc };
+    return { dx, dy, sx, sy, flashColor, flashAlpha, blockArc, hpBarShake, hpBarFlash };
   }
 
   /** Layer 2: Ground zones, sunset anchors, chants, actor spotlight, dying rings, dodge afterimages. */
@@ -1230,6 +1343,7 @@ export class AutoChessCombatVfx {
     }
 
     ctx.restore();
+    this.impact.renderImpactLayer(ctx, now, quality);
     this.rings.render(ctx, quality);
     this.sparks.render(ctx, quality);
   }
@@ -1286,20 +1400,23 @@ export class AutoChessCombatVfx {
 
       const pop = item.popup;
       const isCrit = Boolean(pop.crit);
+      const isKill = Boolean(pop.kill);
       const isDmg = pop.kind === 'dmg';
       const isPill = PILL_POPUP_KINDS.has(pop.kind);
-      const lift = minimal ? 0 : easeOutCubic(t) * (isCrit ? 22 : 14);
-      const color = isCrit ? '#ffdc75' : (POPUP_COLORS[pop.kind] ?? '#ffffff');
+      const ballistic = isDmg
+        ? ballisticPopupOffset(item.dx, item.dy, t, item.tier, item.combo, minimal)
+        : { ox: 0, oy: minimal ? 0 : -easeOutCubic(t) * (isCrit ? 24 : 15), scale: minimal ? 1 : 1, tilt: 0 };
+      const color = isCrit || isKill ? '#ffdf78' : (POPUP_COLORS[pop.kind] ?? '#ffffff');
       const label = item.label;
-      const baseFs = isCrit ? 22 : isDmg || pop.kind === 'heal' ? 18 : 15;
-      const fontSize = resolveFontSize(baseFs, { min: 12, max: 26 });
-      const font = `700 ${fontSize}px "PingFang SC", sans-serif`;
+      const baseFs = isCrit || isKill ? 24 : item.tier === 'heavy' ? 20 : isDmg || pop.kind === 'heal' ? 18 : 15;
+      const fontSize = resolveFontSize(baseFs, { min: 12, max: 28 });
+      const font = `800 ${fontSize}px "PingFang SC", sans-serif`;
 
       const estW = item.width;
       const estH = isPill ? fontSize + 8 : fontSize + 6;
 
-      let x = Math.max(bounds.x + estW / 2 + 4, Math.min(bounds.x + bounds.w - estW / 2 - 4, pt.x));
-      let y = pt.y - cell * 0.56 - lift;
+      let x = Math.max(bounds.x + estW / 2 + 4, Math.min(bounds.x + bounds.w - estW / 2 - 4, pt.x + ballistic.ox));
+      let y = pt.y - cell * 0.56 + ballistic.oy;
 
       for (let attempt = 0; attempt < 4; attempt += 1) {
         const hit = placed.some(
@@ -1313,20 +1430,21 @@ export class AutoChessCombatVfx {
       }
       placed.push({ x, y, w: estW, h: estH });
 
-      const alpha = minimal ? 1 : clamp01((1 - t * t) * 1.15);
+      const alpha = minimal ? 1 : clamp01((1 - t * t) * 1.18);
       const scale = minimal
         ? 1
-        : isCrit
-          ? (t < 0.24 ? lerp(0.7, 1.28, easeOutBack(t / 0.24)) : lerp(1.28, 1.0, (t - 0.24) / 0.76))
-          : isDmg
-            ? (t < 0.2 ? lerp(0.84, 1.1, easeOutBack(t / 0.2)) : 1)
+        : isDmg
+          ? ballistic.scale
+          : isCrit
+            ? (t < 0.24 ? lerp(0.7, 1.32, easeOutBack(t / 0.24)) : lerp(1.32, 1.0, (t - 0.24) / 0.76))
             : 1;
 
       ctx.save();
       ctx.globalAlpha = alpha;
-      if (scale !== 1) {
+      if (scale !== 1 || ballistic.tilt !== 0) {
         ctx.translate(x, y);
-        ctx.scale(scale, scale);
+        if (ballistic.tilt !== 0) ctx.rotate(ballistic.tilt);
+        if (scale !== 1) ctx.scale(scale, scale);
         ctx.translate(-x, -y);
       }
       ctx.font = font;
@@ -1341,10 +1459,10 @@ export class AutoChessCombatVfx {
         ctx.fillStyle = color;
         ctx.fillText(label, x, y + 0.5, pw - 8);
       } else {
-        ctx.lineWidth = isCrit ? 4.2 : 3.0;
-        ctx.strokeStyle = isCrit ? '#4a1829' : 'rgba(10, 13, 28, 0.9)';
+        ctx.lineWidth = isCrit || isKill ? 5.2 : item.tier === 'heavy' ? 4.0 : 3.2;
+        ctx.strokeStyle = isCrit || isKill ? '#4c1426' : 'rgba(10, 13, 28, 0.94)';
         ctx.strokeText(label, x, y);
-        ctx.fillStyle = color;
+        ctx.fillStyle = isCrit && t < 0.14 ? '#ffffff' : color;
         ctx.fillText(label, x, y);
       }
       ctx.restore();

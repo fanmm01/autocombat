@@ -1,0 +1,497 @@
+#!/usr/bin/env node
+/**
+ * Record 3 standalone 1280x720 high-intensity fallback presentation videos (.webm)
+ * into `.tmpwork/demo-prep/videos/`:
+ *   1. 01_autochess_highlight.webm  — AutoChess merge, augment modal, combat VFX + Ultimate Cut-in + ranked victory
+ *   2. 02_classic_vfx_cutin.webm    — Classic battle projectiles, 2x2 summon, domain, transform, Ultimate Cut-in
+ *   3. 03_melee_5team_highlight.webm — 5-Team Classic Melee polar arena, multi-team skills & radial ring
+ */
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createRequire } = require('node:module');
+
+const root = path.resolve(__dirname, '../..');
+const requireFrontend = createRequire(path.join(root, 'frontend/package.json'));
+const { chromium } = requireFrontend('playwright');
+const esbuild = requireFrontend('esbuild');
+
+const outDir = path.resolve(process.env.DEMO_VIDEO_DIR || path.join(root, '.tmpwork/demo-prep/videos'));
+
+function loadPortraitDataUrls() {
+  const dir = path.join(root, 'minigame/static/subpkg-portraits');
+  const map = {};
+  if (!fs.existsSync(dir)) return map;
+  for (const name of fs.readdirSync(dir)) {
+    if (!/\.(jpg|jpeg|png|webp)$/i.test(name)) continue;
+    const ext = path.extname(name).slice(1).toLowerCase();
+    const mime = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+    const b64 = fs.readFileSync(path.join(dir, name)).toString('base64');
+    map[`subpkg-portraits/${name}`] = `data:${mime};base64,${b64}`;
+  }
+  return map;
+}
+
+function buildBundle() {
+  return esbuild.buildSync({
+    stdin: {
+      contents: `
+        export { Stage } from './minigame/src/rendering/ui';
+        export { MatchScene } from './minigame/src/scenes/MatchScene';
+        export { ClassicScene } from './minigame/src/scenes/ClassicScene';
+        export { ClassicMeleeScene } from './minigame/src/scenes/ClassicMeleeScene';
+        export { portraitRegistry } from './minigame/src/rendering/portraits';
+      `,
+      resolveDir: root,
+    },
+    bundle: true,
+    platform: 'browser',
+    format: 'iife',
+    globalName: 'DemoHarness',
+    write: false,
+    alias: { '@shared': path.join(root, 'frontend/src') },
+    define: { 'import.meta.env': '{}' },
+  }).outputFiles[0].text;
+}
+
+async function createCanvasPage(browser, bundleCode, portraits) {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 720 },
+    recordVideo: { dir: outDir, size: { width: 1280, height: 720 } },
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+
+  await page.setContent('<style>body{margin:0;background:#0e1120;overflow:hidden}canvas{display:block}</style>');
+  await page.evaluate(portraitMap => {
+    window.__portraits = portraitMap;
+    const storage = new Map();
+    let first = true;
+    window.wx = {
+      createCanvas() {
+        const canvas = document.createElement('canvas');
+        if (first) {
+          first = false;
+          document.body.appendChild(canvas);
+        }
+        return canvas;
+      },
+      createImage() {
+        const img = new Image();
+        let origSrc = '';
+        return new Proxy(img, {
+          set(target, prop, value) {
+            if (prop === 'src') {
+              origSrc = String(value || '');
+              const clean = origSrc.replace(/^\/+/, '');
+              target.src = window.__portraits[clean] || origSrc;
+              return true;
+            }
+            target[prop] = value;
+            return true;
+          },
+          get(target, prop) {
+            const val = target[prop];
+            return typeof val === 'function' ? val.bind(target) : val;
+          },
+        });
+      },
+      loadSubpackage(opts) {
+        opts?.success?.({});
+      },
+      getWindowInfo: () => ({ windowWidth: 1280, windowHeight: 720, pixelRatio: 1 }),
+      getStorageSync: k => storage.get(k) || '',
+      setStorageSync: (k, v) => storage.set(k, v),
+      onTouchStart() {},
+      onTouchMove() {},
+      onTouchEnd() {},
+      onTouchCancel() {},
+      showModal() {},
+      vibrateShort() {},
+      createInnerAudioContext() {
+        return { onCanplay() {}, onError() {}, onEnded() {}, stop() {}, pause() {}, play() {}, destroy() {} };
+      },
+      cloud: { init() {}, callContainer(o) { o.fail({ errMsg: 'offline demo fixture' }); } },
+    };
+  }, portraits);
+  await page.addScriptTag({ content: bundleCode });
+  await page.evaluate(async () => {
+    window.stage = new DemoHarness.Stage();
+    stage.feedback.settings.quality = 'standard';
+    stage.feedback.settings.shake = true;
+    stage.feedback.settings.flash = false;
+    await DemoHarness.portraitRegistry.ensureSubpackage();
+    DemoHarness.portraitRegistry.preload(['Y1', 'Y2', 'Y3', 'Y5', 'Y6', 'Y7', 'Y12', 'Y14', 'Y16', 'Y19']);
+  });
+  await page.waitForTimeout(250);
+  return { context, page, errors };
+}
+
+async function runRealtimeLoop(page, ms) {
+  await page.evaluate(durationMs => new Promise(resolve => {
+    const start = performance.now();
+    const tick = now => {
+      stage.beginFrame();
+      window.__renderScene();
+      stage.endFrame();
+      if (now - start >= durationMs) {
+        resolve();
+        return;
+      }
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }), ms);
+}
+
+async function recordAutoChess(browser, bundleCode, portraits) {
+  const { context, page, errors } = await createCanvasPage(browser, bundleCode, portraits);
+  try {
+    await page.evaluate(() => {
+      const catalog = {
+        ruleset: 'standard',
+        units: [
+          { serial: 'Y1', name: '炎焱', cost: 2, role: 'bruiser', traits: ['炎域', '武斗'], range: 1, emblem: 'flame', accent: '#ff7a45' },
+          { serial: 'Y6', name: '雪人', cost: 4, role: 'tank', traits: ['重盾', '灵召'], range: 3, emblem: 'snowflake', accent: '#62c4ff' },
+          { serial: 'Y12', name: '斯瑞提卡', cost: 6, role: 'summoner', traits: ['星祈', '灵召'], range: 4, emblem: 'star', accent: '#f4c86a' },
+          { serial: 'Y14', name: '余烬', cost: 4, role: 'assassin', traits: ['破空', '武斗'], range: 3, emblem: 'meteor', accent: '#d87ef0' },
+          { serial: 'Y19', name: '木落-焚秋', cost: 3, role: 'ranged', traits: ['炎域', '星祈'], range: 4, emblem: 'phoenixleaf', accent: '#ff9a52' },
+          { serial: 'Y5', name: '血天使', cost: 3, role: 'assassin', traits: ['血月', '破空'], range: 2, emblem: 'bat', accent: '#ff527a' },
+        ],
+        synergies: [],
+        augments: [],
+        arenas: [],
+        terrains: {},
+        levels: {},
+        pool_counts: {},
+      };
+      window.scene = new DemoHarness.MatchScene({
+        stage,
+        getAccount: () => null,
+        setAccount() {},
+        getCatalog: () => catalog,
+        backToLobby() {},
+      });
+      scene.scheduleCombatStep = () => {};
+      window.__renderScene = () => scene.render();
+
+      window.__baseMatch = () => ({
+        id: 'demo-ac',
+        motion_protocol: 1,
+        shop_drag_protocol: 1,
+        mode: 'ranked',
+        ruleset: 'standard',
+        arena_name: '双柱要塞盘',
+        arena_preset: 'autochess_citadel',
+        round_num: 8,
+        phase: 'prep',
+        watching_cid: 'p1',
+        lineup: null,
+        map: {
+          width: 10,
+          height: 7,
+          terrain: { D3: 'cover', D5: 'cover', G3: 'cover', G5: 'cover', E4: 'leyline', F4: 'leyline' },
+          deploy_cols: { Y: [0, 1, 2, 3], X: [6, 7, 8, 9] },
+        },
+        player: {
+          id: 'p1', name: '星序演示官', hp: 72, max_hp: 100, gold: 34, level: 6, xp: 10, xp_to_next: 24,
+          max_pop: 7, max_interest: 5, free_rerolls: 1, streak: 4, shop_locked: false, stance: 'balanced',
+          shop: [
+            { serial: 'Y12', name: '斯瑞提卡', cost: 6, purchased: false },
+            { serial: 'Y14', name: '余烬', cost: 4, purchased: false },
+            { serial: 'Y6', name: '雪人', cost: 4, purchased: false },
+            { serial: 'Y19', name: '木落-焚秋', cost: 3, purchased: false },
+            { serial: 'Y1', name: '炎焱', cost: 2, purchased: false },
+          ],
+          board: [
+            { id: 'u1', serial: 'Y1', name: '炎焱', star: 2, cost: 2, coord: 'C3' },
+            { id: 'u2', serial: 'Y6', name: '雪人', star: 2, cost: 4, coord: 'C5' },
+            { id: 'u3', serial: 'Y14', name: '余烬', star: 2, cost: 4, coord: 'B4' },
+            { id: 'u4', serial: 'Y19', name: '木落-焚秋', star: 2, cost: 3, coord: 'A2' },
+          ],
+          bench: [
+            { id: 'b1', serial: 'Y1', name: '炎焱', star: 2, cost: 2, coord: null },
+            { id: 'b2', serial: 'Y1', name: '炎焱', star: 2, cost: 2, coord: null },
+          ],
+          bench_capacity: 10,
+          synergies: [
+            { id: '炎域', name: '炎域', count: 2, active_tier: 1, next_tier: 4, tiers: [2, 4] },
+            { id: '武斗', name: '武斗', count: 2, active_tier: 1, next_tier: 4, tiers: [2, 4] },
+            { id: '星祈', name: '星祈', count: 2, active_tier: 1, next_tier: 4, tiers: [2, 4] },
+          ],
+          augments: [{ id: 'aug_execute', name: '绝地斩魄', tier: '输出', desc: '斩杀增伤' }],
+          pending_augments: [],
+        },
+        commanders: [
+          { id: 'p1', name: '星序演示官', hp: 72, level: 6, alive: true, streak: 4 },
+          { id: 'b1', name: '星穹统帅·绯月', hp: 66, level: 6, alive: true, streak: 2 },
+          { id: 'b2', name: '苍蓝咏者·霜语', hp: 54, level: 5, alive: true, streak: 0 },
+          { id: 'b3', name: '绯红契约·零露', hp: 41, level: 5, alive: true, streak: -2 },
+        ],
+        logs: ['第 8 回合备战开始 · 星序祝福生效'],
+        live_snapshot: null,
+        combat_frames: [],
+      });
+
+      const m = __baseMatch();
+      scene.onEnter(m);
+      scene.actionFeedback('buy', [
+        { type: 'merge', serial: 'Y1', to_star: 3, sources: [m.player.board[0], m.player.bench[0], m.player.bench[1]], target: m.player.board[0] },
+      ]);
+    });
+    await runRealtimeLoop(page, 2200);
+    await page.screenshot({ path: path.join(outDir, 'preview_01_autochess_merge.png') });
+
+    // Switch to combat with Ultimate Cut-in + VFX
+    await page.evaluate(() => {
+      const m = __baseMatch();
+      m.phase = 'combat';
+      const snap0 = {
+        round: 8, overtime_start_round: 15, width: 10, height: 7,
+        terrain: m.map.terrain, deploy_cols: m.map.deploy_cols,
+        zones: [{ center: 'E4', radius: 1, name: '极寒雪带', team: 'Y' }],
+        units: [
+          { uid: 'y1', serial: 'Y14', name: '余烬', team: 'Y', coord: 'D3', hp: 150, max_hp: 150, mp: 26, max_mp: 30, star: 2, shield: 18, flying: false, dying: false, is_summon: false, coord_history: [] },
+          { uid: 'y2', serial: 'Y6', name: '雪人', team: 'Y', coord: 'C5', hp: 175, max_hp: 180, mp: 22, max_mp: 30, star: 2, shield: 24, flying: false, dying: false, is_summon: false, coord_history: [] },
+          { uid: 'y3', serial: 'Y19', name: '木落-焚秋', team: 'Y', coord: 'B4', hp: 120, max_hp: 120, mp: 24, max_mp: 28, star: 2, shield: 0, flying: false, dying: false, is_summon: false, coord_history: [] },
+          { uid: 'x1', serial: 'Y5', name: '血天使', team: 'X', coord: 'G3', hp: 145, max_hp: 145, mp: 20, max_mp: 24, star: 2, shield: 12, flying: true, dying: false, is_summon: false, coord_history: [] },
+          { uid: 'x2', serial: 'Y12', name: '斯瑞提卡', team: 'X', coord: 'H5', hp: 160, max_hp: 160, mp: 30, max_mp: 34, star: 2, shield: 20, flying: false, dying: false, is_summon: false, coord_history: [] },
+        ],
+      };
+      const snap1 = structuredClone(snap0);
+      snap1.units[3].hp = 42;
+      snap1.units[4].hp = 78;
+      m.live_snapshot = snap0;
+      m.combat_frames = [{ seq: 0, round: 8, actor_uid: 'y1', actor_name: '余烬', team: 'Y', cmd: '', reason: '', lines: ['第 8 回合开战'], snapshot: snap0 }];
+      scene.onEnter(m);
+      const frame1 = {
+        seq: 1, round: 8, actor_uid: 'y1', actor_name: '余烬', team: 'Y', cmd: '', reason: '释放极限技·凶斩',
+        lines: ['余烬释放「极限技·凶斩」造成暴击重创！'], snapshot: snap1,
+        presentation: [
+          { kind: 'move', order: 0, uid: 'y1', origin: 'D3', coord: 'F3', path: ['D3', 'E3', 'F3'] },
+          { kind: 'action', order: 1, uid: 'y1', coord: 'F3', target: 'x1', target_coord: 'G3', action_id: 'ult1', skill_id: 'Y14-S016', label: '极限技·凶斩', ranged: false },
+          { kind: 'impact', order: 2, uid: 'y1', target: 'x1', coord: 'F3', target_coord: 'G3', action_id: 'ult1', skill_id: 'Y14-S016', crit: true },
+          { kind: 'resource', order: 3, uid: 'x1', coord: 'G3', action_id: 'ult1', resource: 'hp', before: 145, after: 42 },
+          { kind: 'action', order: 4, uid: 'y2', coord: 'C5', target: 'x2', target_coord: 'H5', action_id: 'ult2', skill_id: 'Y6-S001', label: '制造雪带', ranged: true },
+          { kind: 'impact', order: 5, uid: 'y2', target: 'x2', coord: 'C5', target_coord: 'H5', action_id: 'ult2', skill_id: 'Y6-S001', crit: false },
+          { kind: 'resource', order: 6, uid: 'x2', coord: 'H5', action_id: 'ult2', resource: 'hp', before: 160, after: 78 },
+        ],
+      };
+      scene.applyMatchUpdate({ ...m, combat_frames: [m.combat_frames[0], frame1], live_snapshot: snap1 });
+    });
+    await runRealtimeLoop(page, 4200);
+    await page.screenshot({ path: path.join(outDir, 'preview_01_autochess_combat.png') });
+
+    // Ranked victory summary
+    await page.evaluate(() => {
+      const m = __baseMatch();
+      m.phase = 'finished';
+      m.winner_id = 'p1';
+      m.player.placement = 1;
+      m.ranked_settlement = {
+        match_id: 'demo-ac', placement: 1, won: true, old_lp: 1840, new_lp: 1885, base_delta: 35, streak_bonus: 10, net_delta: 45, win_streak: 4,
+        old_rank: { total_lp: 1840, tier_id: 'diamond', tier_name: '钻石', tier_color: '#67d4ff', division_index: 1, division_label: 'II', full_label: '钻石 II', division_lp: 40, next_division_lp: 100, king_level: null, silver_floor_unlocked: true },
+        new_rank: { total_lp: 1885, tier_id: 'diamond', tier_name: '钻石', tier_color: '#67d4ff', division_index: 1, division_label: 'II', full_label: '钻石 II', division_lp: 85, next_division_lp: 100, king_level: null, silver_floor_unlocked: true },
+        promoted: false, demoted: false, tier_changed: false, silver_floor_triggered: false, shield_card_used: false, shield_card_earned: 1, shield_cards_after: 3, coins_earned: 65, coins_after: 1865,
+      };
+      scene.onEnter(m);
+    });
+    await runRealtimeLoop(page, 2200);
+
+    assert.deepEqual(errors, []);
+    await context.close();
+    await page.video().saveAs(path.join(outDir, '01_autochess_highlight.webm'));
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+async function recordClassic(browser, bundleCode, portraits) {
+  const { context, page, errors } = await createCanvasPage(browser, bundleCode, portraits);
+  try {
+    await page.evaluate(() => {
+      window.scene = new DemoHarness.ClassicScene(stage, () => {});
+      scene.active = true;
+      scene.view = 'room';
+      scene.loadChoices = async () => {};
+      scene.catalog = [
+        { serial: 'Y6', name: '雪人', emblem: 'snowflake', color: '#79d0f2' },
+        { serial: 'Y14', name: '余烬', emblem: 'meteor', color: '#d87ef0' },
+        { serial: 'Y7', name: '环花暖', emblem: 'flower', color: '#d87fb8' },
+        { serial: 'Y12', name: '斯瑞提卡', emblem: 'star', color: '#a83b4e' },
+      ];
+      window.__renderScene = () => scene.render();
+      window.__state = {
+        code: 'DEMO3V3', me: 'p', revision: 0, running: true, speed: 1, controls: {},
+        classic: { started: true, side: 'Y' }, history: [],
+        snapshot: {
+          state: { phase: 'active', round: 2 },
+          map: { width: 10, height: 8, obstacles: { E3: 'wall', E6: 'wall' }, occupants: {} },
+          units: [
+            { uid: 'u1', serial: 'Y14', name: '余烬', team: 'Y', coord: 'B3', hp: 110, hp_max: 110, mp: 42, mp_max: 50, san: 60, life_state: 'active', summon: false, representative: 'u1', group_count: 1, statuses: [], buffs: [], inventory: [], controller: 'ai', actions: {}, phase: 2, reaction_choices: ['dodge', 'counter'] },
+            { uid: 'u2', serial: 'Y6', name: '雪人', team: 'Y', coord: 'C5', hp: 120, hp_max: 120, mp: 48, mp_max: 60, san: 60, life_state: 'active', summon: false, representative: 'u2', group_count: 1, statuses: [], buffs: [], inventory: [], controller: 'ai', actions: {}, phase: 1, reaction_choices: ['dodge', 'block'] },
+            { uid: 'e1', serial: 'Y12', name: '斯瑞提卡', team: 'X', coord: 'H4', hp: 130, hp_max: 130, mp: 55, mp_max: 60, san: 60, life_state: 'active', summon: false, representative: 'e1', group_count: 1, statuses: [], buffs: [], inventory: [], controller: 'ai', actions: {}, phase: 1, reaction_choices: ['dodge', 'counter'] },
+          ],
+          initiative: [], turn: { uid: 'u1', controller: 'ai', skills: [] }, effects: [], graveyard: [], reaction: null, result: null,
+        },
+      };
+      scene.roomState(structuredClone(__state), [], true);
+
+      window.__pushSteps = steps => {
+        const next = structuredClone(__state.snapshot);
+        for (const s of steps) {
+          const u = next.units.find(x => x.uid === s.uid);
+          if (s.kind === 'move' && u) u.coord = s.coord;
+          if (s.kind === 'resource' && u) u[s.resource] = s.after;
+          if (s.kind === 'effect' && s.effect) next.effects.push(structuredClone(s.effect));
+          if (s.kind === 'summon') next.units.push({ ...structuredClone(next.units[2]), uid: 's_xw', name: '玄武', coord: 'F5', summon: true, size: 2 });
+        }
+        __state.snapshot = next;
+        __state.revision += 1;
+        const ev = { id: __state.revision, kind: 'ai', output: '经典战斗高燃演出', time: Date.now(), snapshot: structuredClone(next), presentation: steps };
+        __state.history = [ev];
+        __state.latest_event = ev;
+        scene.roomState(structuredClone(__state), [ev]);
+      };
+    });
+
+    await runRealtimeLoop(page, 600);
+    await page.evaluate(() => __pushSteps([
+      { kind: 'move', uid: 'u1', origin: 'B3', coord: 'D4', path: ['B3', 'C3', 'D4'] },
+      { kind: 'action', uid: 'u1', coord: 'D4', target: 'e1', target_coord: 'H4', action_id: 'a1', skill_id: 'Y14-S007', label: 'L型贯穿激光', ranged: true },
+      { kind: 'impact', uid: 'u1', target: 'e1', coord: 'D4', target_coord: 'H4', action_id: 'a1', skill_id: 'Y14-S007', crit: true },
+      { kind: 'resource', uid: 'e1', coord: 'H4', action_id: 'a1', resource: 'hp', before: 130, after: 72 },
+    ]));
+    await runRealtimeLoop(page, 2600);
+    await page.screenshot({ path: path.join(outDir, 'preview_02_classic_ult.png') });
+
+    await page.evaluate(() => __pushSteps([
+      { kind: 'action', uid: 'u2', coord: 'C5', target: 'e1', target_coord: 'H4', action_id: 'a2', skill_id: 'Y6-S001', label: '制造雪带', ranged: true },
+      { kind: 'effect', uid: 'u2', coord: 'C5', target_coord: 'G4', skill_id: 'Y6-S001', change: 'apply', radius: 2, effect: { type: 'zone', center: 'G4', radius: 2, spellName: '制造雪带' } },
+      { kind: 'summon', uid: 'e1', target: 's_xw', coord: 'H4', target_coord: 'F5', skill_id: 'Y12-S004', label: '玄武', size: 2 },
+    ]));
+    await runRealtimeLoop(page, 3000);
+    await page.screenshot({ path: path.join(outDir, 'preview_02_classic_summon.png') });
+
+    assert.deepEqual(errors, []);
+    await context.close();
+    await page.video().saveAs(path.join(outDir, '02_classic_vfx_cutin.webm'));
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+async function recordMelee(browser, bundleCode, portraits) {
+  const { context, page, errors } = await createCanvasPage(browser, bundleCode, portraits);
+  try {
+    await page.evaluate(() => {
+      window.scene = new DemoHarness.ClassicMeleeScene({
+        stage,
+        backToClassic() {},
+        getAccountId: () => 'demo',
+        setShareMeleeRoomCode() {},
+      });
+      scene.active = true;
+      scene.view = 'battle';
+      scene.catalog = [
+        { serial: 'Y14', name: '余烬', emblem: 'meteor', color: '#d87ef0' },
+        { serial: 'Y6', name: '雪人', emblem: 'snowflake', color: '#79d0f2' },
+        { serial: 'Y12', name: '斯瑞提卡', emblem: 'star', color: '#a83b4e' },
+        { serial: 'Y16', name: '罗杰', emblem: 'moon', color: '#84b7ff' },
+        { serial: 'Y1', name: '炎焱', emblem: 'flame', color: '#ff7a45' },
+      ];
+      window.__renderScene = () => scene.render();
+      window.__melee = {
+        code: 'MELEE5T', me: 'p', revision: 0, running: true, speed: 1, controls: {},
+        classic_melee: {
+          mode: 'solo', team_count: 5, team_size: 1, sandbox: true, started: true,
+          my_team: 'Y', overtime_round: 12,
+          teams: [
+            { id: 'Y', label: '星辉队', alive: true, placement: null, coins: 0 },
+            { id: 'X', label: '赤炎队', alive: true, placement: null, coins: 0 },
+            { id: 'Z', label: '苍穹队', alive: true, placement: null, coins: 0 },
+            { id: 'W', label: '翠影队', alive: true, placement: null, coins: 0 },
+            { id: 'V', label: '紫霄队', alive: true, placement: null, coins: 0 },
+          ],
+        },
+        history: [],
+        snapshot: {
+          state: { phase: 'active', round: 3 },
+          map: { width: 12, height: 10, obstacles: {}, occupants: {} },
+          units: [
+            { uid: 'm1', serial: 'Y14', name: '余烬', team: 'Y', coord: 'F2', hp: 108, hp_max: 110, mp: 40, mp_max: 50, san: 60, life_state: 'active', summon: false, representative: 'm1', group_count: 1, statuses: [], buffs: [], inventory: [], controller: 'p', actions: { main: 1, addi: 1 }, phase: 2, reaction_choices: ['dodge'] },
+            { uid: 'm2', serial: 'Y6', name: '雪人', team: 'X', coord: 'J4', hp: 112, hp_max: 120, mp: 45, mp_max: 60, san: 60, life_state: 'active', summon: false, representative: 'm2', group_count: 1, statuses: [], buffs: [], inventory: [], controller: 'ai', actions: {}, phase: 1, reaction_choices: ['dodge'] },
+            { uid: 'm3', serial: 'Y12', name: '斯瑞提卡', team: 'Z', coord: 'I8', hp: 124, hp_max: 130, mp: 52, mp_max: 60, san: 60, life_state: 'active', summon: false, representative: 'm3', group_count: 1, statuses: [], buffs: [], inventory: [], controller: 'ai', actions: {}, phase: 1, reaction_choices: ['dodge'] },
+            { uid: 'm4', serial: 'Y16', name: '罗杰', team: 'W', coord: 'C8', hp: 96, hp_max: 110, mp: 36, mp_max: 50, san: 60, life_state: 'active', summon: false, representative: 'm4', group_count: 1, statuses: [], buffs: [], inventory: [], controller: 'ai', actions: {}, phase: 1, reaction_choices: ['dodge'] },
+            { uid: 'm5', serial: 'Y1', name: '炎焱', team: 'V', coord: 'B4', hp: 92, hp_max: 100, mp: 32, mp_max: 45, san: 60, life_state: 'active', summon: false, representative: 'm5', group_count: 1, statuses: [], buffs: [], inventory: [], controller: 'ai', actions: {}, phase: 1, reaction_choices: ['dodge'] },
+          ],
+          initiative: [], turn: { uid: 'm1', controller: 'p', skills: [] }, effects: [], graveyard: [], reaction: null, result: null,
+        },
+      };
+      scene.applyBattleRoom(structuredClone(__melee), [], true);
+
+      window.__pushMelee = steps => {
+        const next = structuredClone(__melee.snapshot);
+        for (const s of steps) {
+          const u = next.units.find(x => x.uid === s.uid);
+          if (s.kind === 'move' && u) u.coord = s.coord;
+          if (s.kind === 'resource' && u) u[s.resource] = s.after;
+        }
+        __melee.snapshot = next;
+        __melee.revision += 1;
+        const ev = { id: __melee.revision, kind: 'ai', output: '5 队混战跨阵营技能', time: Date.now(), snapshot: structuredClone(next), presentation: steps };
+        __melee.history = [ev];
+        __melee.latest_event = ev;
+        scene.applyBattleRoom(structuredClone(__melee), [ev]);
+      };
+    });
+
+    await runRealtimeLoop(page, 900);
+    await page.evaluate(() => __pushMelee([
+      { kind: 'move', uid: 'm1', origin: 'F2', coord: 'F4', path: ['F2', 'F3', 'F4'] },
+      { kind: 'action', uid: 'm1', coord: 'F4', target: 'm2', target_coord: 'J4', action_id: 'ma1', skill_id: 'Y14-S016', label: '极限技·凶斩', ranged: true },
+      { kind: 'impact', uid: 'm1', target: 'm2', coord: 'F4', target_coord: 'J4', action_id: 'ma1', skill_id: 'Y14-S016', crit: true },
+      { kind: 'resource', uid: 'm2', coord: 'J4', action_id: 'ma1', resource: 'hp', before: 112, after: 48 },
+      { kind: 'impact', uid: 'm1', target: 'm3', coord: 'F4', target_coord: 'I8', action_id: 'ma1', skill_id: 'Y14-S016', crit: false },
+      { kind: 'resource', uid: 'm3', coord: 'I8', action_id: 'ma1', resource: 'hp', before: 124, after: 82 },
+    ]));
+    await runRealtimeLoop(page, 3000);
+    await page.screenshot({ path: path.join(outDir, 'preview_03_melee_5team.png') });
+
+    await page.evaluate(() => __pushMelee([
+      { kind: 'action', uid: 'm5', coord: 'B4', target: 'm4', target_coord: 'C8', action_id: 'ma2', skill_id: 'Y15-S006', label: '炎爆连击', ranged: true },
+      { kind: 'impact', uid: 'm5', target: 'm4', coord: 'B4', target_coord: 'C8', action_id: 'ma2', skill_id: 'Y15-S006', crit: true },
+      { kind: 'resource', uid: 'm4', coord: 'C8', action_id: 'ma2', resource: 'hp', before: 96, after: 34 },
+    ]));
+    await runRealtimeLoop(page, 2200);
+
+    assert.deepEqual(errors, []);
+    await context.close();
+    await page.video().saveAs(path.join(outDir, '03_melee_5team_highlight.webm'));
+  } finally {
+    await context.close().catch(() => {});
+  }
+}
+
+(async () => {
+  fs.mkdirSync(outDir, { recursive: true });
+  const portraits = loadPortraitDataUrls();
+  const bundleCode = buildBundle();
+  const browser = await chromium.launch({ channel: process.env.UI_BROWSER_CHANNEL || 'msedge', headless: true });
+  try {
+    console.log('[1/3] 录制自走棋高光兜底视频...');
+    await recordAutoChess(browser, bundleCode, portraits);
+    console.log('[2/3] 录制经典模式特效与大招兜底视频...');
+    await recordClassic(browser, bundleCode, portraits);
+    console.log('[3/3] 录制 5 队经典混战兜底视频...');
+    await recordMelee(browser, bundleCode, portraits);
+    console.log(`\n全部 3 段兜底录屏已保存至: ${outDir}`);
+  } finally {
+    await browser.close();
+  }
+})().catch(err => {
+  console.error(err);
+  process.exitCode = 1;
+});

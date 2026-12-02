@@ -1,4 +1,5 @@
 import { drawEmblemBadge } from './ui';
+import { getThemeId, onThemeChange } from './theme';
 
 interface CacheEntry {
   canvas: WxCanvas;
@@ -33,7 +34,7 @@ export class BadgeSpriteCache {
     isSummon: boolean,
   ): CacheEntry | null {
     const qRadius = Math.max(8, Math.round(radius * 2) / 2);
-    const key = `${qRadius}|${emblemName}|${accent}|${teamBorder ?? ''}|${isSummon ? 1 : 0}`;
+    const key = `${getThemeId()}|${qRadius}|${emblemName}|${accent}|${teamBorder ?? ''}|${isSummon ? 1 : 0}`;
     const existing = this.entries.get(key);
     if (existing) {
       // Refresh LRU recency
@@ -100,3 +101,7 @@ export class BadgeSpriteCache {
 }
 
 export const badgeSpriteCache = new BadgeSpriteCache();
+
+onThemeChange(() => {
+  badgeSpriteCache.clear();
+});

@@ -18,11 +18,13 @@ import {
 import { EncyclopediaProse } from '../encyclopedia/EncyclopediaProse';
 import { resolveAutoChessSkillDetail } from '../encyclopedia/skillDetail';
 import '../encyclopedia/encyclopedia.css';
+import { fetchAutoChessCatalog } from './api';
 import { AutoChessStoryReader } from './AutoChessStoryReader';
 import {
   AUTOCHESS_ROLE_LABELS,
   resolveUnitWiki,
   type AutoChessCatalog,
+  type AutoChessRuleset,
   type AutoChessWikiTab,
   type AutoChessWikiTarget,
 } from './types';
@@ -45,20 +47,77 @@ const WIDE_LORE_LABELS = new Set([
 
 export function AutoChessWikiModal({
   catalog,
+  catalogs,
+  initialRuleset,
+  onCatalogLoaded,
   initialTarget,
   onClose,
 }: {
   catalog: AutoChessCatalog | null;
+  catalogs?: Partial<Record<AutoChessRuleset, AutoChessCatalog>>;
+  initialRuleset?: AutoChessRuleset;
+  onCatalogLoaded?: (cat: AutoChessCatalog) => void;
   initialTarget?: AutoChessWikiTarget | null;
   onClose: () => void;
 }) {
-  const units = catalog?.units || [];
-  const synergies = catalog?.synergies || [];
-  const augments = catalog?.augments || [];
-  const arenas = catalog?.arenas || [];
-  const levels = catalog?.levels || {};
-  const terrains = catalog?.terrains || {};
-  const storyIndex = catalog?.story_index || [];
+  const defaultRuleset: AutoChessRuleset = initialRuleset ?? catalog?.ruleset ?? 'standard';
+  const [wikiRuleset, setWikiRuleset] = useState<AutoChessRuleset>(defaultRuleset);
+  const [localCatalogs, setLocalCatalogs] = useState<Partial<Record<AutoChessRuleset, AutoChessCatalog>>>(() => {
+    const seed: Partial<Record<AutoChessRuleset, AutoChessCatalog>> = { ...(catalogs || {}) };
+    if (catalog) seed[catalog.ruleset ?? 'standard'] = catalog;
+    return seed;
+  });
+  const [modeLoading, setModeLoading] = useState(false);
+  const [modeError, setModeError] = useState('');
+
+  useEffect(() => {
+    if (!catalog) return;
+    const key: AutoChessRuleset = catalog.ruleset ?? 'standard';
+    setLocalCatalogs(prev => (prev[key] === catalog ? prev : { ...prev, [key]: catalog }));
+  }, [catalog]);
+
+  const resolvedTargetCatalog =
+    catalogs?.[wikiRuleset] ??
+    localCatalogs[wikiRuleset] ??
+    (catalog && (catalog.ruleset ?? 'standard') === wikiRuleset ? catalog : null);
+  const activeCatalog = resolvedTargetCatalog ?? catalog ?? localCatalogs.standard ?? localCatalogs.half_hs ?? null;
+  const effectiveRuleset: AutoChessRuleset = activeCatalog?.ruleset ?? wikiRuleset;
+  const effectiveModeLabel = effectiveRuleset === 'half_hs' ? '觉醒' : '常规';
+
+  useEffect(() => {
+    if (resolvedTargetCatalog) {
+      setModeLoading(false);
+      setModeError('');
+      return;
+    }
+    let alive = true;
+    setModeLoading(true);
+    setModeError('');
+    fetchAutoChessCatalog(wikiRuleset)
+      .then(cat => {
+        if (!alive) return;
+        const key: AutoChessRuleset = cat.ruleset ?? wikiRuleset;
+        setLocalCatalogs(prev => ({ ...prev, [key]: cat }));
+        onCatalogLoaded?.(cat);
+        setModeLoading(false);
+      })
+      .catch(err => {
+        if (!alive) return;
+        setModeLoading(false);
+        setModeError(err instanceof Error ? err.message : '切换模式数据加载失败');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [wikiRuleset, resolvedTargetCatalog, onCatalogLoaded]);
+
+  const units = activeCatalog?.units || [];
+  const synergies = activeCatalog?.synergies || [];
+  const augments = activeCatalog?.augments || [];
+  const arenas = activeCatalog?.arenas || [];
+  const levels = activeCatalog?.levels || {};
+  const terrains = activeCatalog?.terrains || {};
+  const storyIndex = activeCatalog?.story_index || [];
 
   const [tab, setTab] = useState<AutoChessWikiTab>(initialTarget?.tab || 'units');
   const [activeSerial, setActiveSerial] = useState<string>(initialTarget?.serial || units[0]?.serial || 'Y1');
@@ -76,6 +135,41 @@ export function AutoChessWikiModal({
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLElement | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
+
+  const switchWikiRuleset = (next: AutoChessRuleset) => {
+    setWikiRuleset(next);
+    setModeError('');
+  };
+
+  const renderModeSwitcher = (compact = false) => (
+    <div
+      className={`ac-wiki-mode-switch${compact ? ' compact' : ''} ${wikiRuleset === 'half_hs' ? 'is-awakened' : 'is-standard'}`}
+      role="group"
+      aria-label="切换模式"
+    >
+      <span className="ac-wiki-mode-label">切换模式</span>
+      <div className="ac-wiki-mode-pills">
+        <button
+          type="button"
+          className={'ac-wiki-mode-btn' + (wikiRuleset === 'standard' ? ' active' : '')}
+          aria-pressed={wikiRuleset === 'standard'}
+          onClick={() => switchWikiRuleset('standard')}
+        >
+          常规
+        </button>
+        <button
+          type="button"
+          className={'ac-wiki-mode-btn' + (wikiRuleset === 'half_hs' ? ' active is-awakened' : '')}
+          aria-pressed={wikiRuleset === 'half_hs'}
+          onClick={() => switchWikiRuleset('half_hs')}
+        >
+          觉醒
+        </button>
+      </div>
+      {modeLoading && <span className="ac-wiki-mode-status">加载中…</span>}
+      {!modeLoading && modeError && <span className="ac-wiki-mode-status error">{modeError}</span>}
+    </div>
+  );
 
   const selectUnit = (serial: string) => {
     setSelectedSkillKey(null);
@@ -135,7 +229,7 @@ export function AutoChessWikiModal({
       if (costFilter && u.cost !== costFilter) return false;
       if (traitFilter && !u.traits.includes(traitFilter)) return false;
       if (!q) return true;
-      const wiki = resolveUnitWiki(catalog, u.serial);
+      const wiki = resolveUnitWiki(activeCatalog, u.serial);
       const hay = [
         u.serial,
         u.name,
@@ -150,7 +244,7 @@ export function AutoChessWikiModal({
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [units, costFilter, traitFilter, search, catalog]);
+  }, [units, costFilter, traitFilter, search, activeCatalog]);
 
   const currentUnit = useMemo(() => {
     const pick =
@@ -158,8 +252,8 @@ export function AutoChessWikiModal({
       units.find(u => u.serial === activeSerial) ||
       filteredUnits[0] ||
       units[0];
-    return pick ? resolveUnitWiki(catalog, pick.serial) : null;
-  }, [catalog, units, filteredUnits, activeSerial]);
+    return pick ? resolveUnitWiki(activeCatalog, pick.serial) : null;
+  }, [activeCatalog, units, filteredUnits, activeSerial]);
 
   const synById = useMemo(() => Object.fromEntries(synergies.map(s => [s.id, s])), [synergies]);
 
@@ -204,8 +298,8 @@ export function AutoChessWikiModal({
 
   const selectedSkillDetail = useMemo(() => {
     if (!selectedSkillEntry || !currentUnit) return null;
-    return resolveAutoChessSkillDetail(catalog, currentUnit, selectedSkillEntry.skill);
-  }, [catalog, currentUnit, selectedSkillEntry]);
+    return resolveAutoChessSkillDetail(activeCatalog, currentUnit, selectedSkillEntry.skill);
+  }, [activeCatalog, currentUnit, selectedSkillEntry]);
 
   const filteredAugments = useMemo(() => {
     const q = augFilter.trim().toLowerCase();
@@ -225,11 +319,16 @@ export function AutoChessWikiModal({
         <header className="ac-wiki-modal-head">
           <div>
             <h2><BookOpen size={18} /> 星序自走棋百科</h2>
-            <small className="muted">自走棋独立词典 · 全部数值、射程与星级成长均仅对应本模式（与本体百科不互通）</small>
+            <small className="muted">
+              自走棋独立词典 · 当前数据基于【{effectiveModeLabel}模式】，全部数值、技能与星级成长仅对应本模式（与本体百科不互通）
+            </small>
           </div>
-          <button type="button" className="icon-button" aria-label="关闭百科" onClick={onClose}>
-            <X size={18} />
-          </button>
+          <div className="ac-wiki-modal-head-right">
+            {renderModeSwitcher(true)}
+            <button type="button" className="icon-button" aria-label="关闭百科" onClick={onClose}>
+              <X size={18} />
+            </button>
+          </div>
         </header>
 
         <nav className="ac-wiki-tabs" aria-label="自走棋百科分类">
@@ -324,13 +423,16 @@ export function AutoChessWikiModal({
                           <h3>{currentUnit.name}</h3>
                           <span className={`ac-wiki-cost cost-${currentUnit.cost}`}>{currentUnit.cost}费</span>
                         </div>
-                        <div className="ac-wiki-info-meta">
-                          <span>{AUTOCHESS_ROLE_LABELS[currentUnit.role] || currentUnit.role}</span>
-                          <span>{currentUnit.tag}</span>
-                          <span>牌库 {currentUnit.pool_count} 张</span>
-                          {currentUnit.flying && <span><Wind size={12} /> 飞行越障</span>}
-                          {currentUnit.can_block && <span><Shield size={12} /> 格挡 {currentUnit.block_val}</span>}
+                        <div className="ac-wiki-info-actions">
+                          {renderModeSwitcher(false)}
                         </div>
+                      </div>
+                      <div className="ac-wiki-info-meta">
+                        <span>{AUTOCHESS_ROLE_LABELS[currentUnit.role] || currentUnit.role}</span>
+                        <span>{currentUnit.tag}</span>
+                        <span>牌库 {currentUnit.pool_count} 张</span>
+                        {currentUnit.flying && <span><Wind size={12} /> 飞行越障</span>}
+                        {currentUnit.can_block && <span><Shield size={12} /> 格挡 {currentUnit.block_val}</span>}
                       </div>
                       <p className="ac-wiki-lead">{currentUnit.blurb}</p>
                       <div className="ac-wiki-stat-pills">
@@ -385,7 +487,7 @@ export function AutoChessWikiModal({
                     </section>
 
                     <section className="ac-wiki-section">
-                      <h4>星级成长数值表（1★ → 2★ → 3★）</h4>
+                      <h4>星级成长数值表（1★ → 2★ → 3★ · {effectiveModeLabel}模式）</h4>
                       <div className="ac-wiki-table-wrap">
                         <table className="ac-wiki-table">
                           <thead>
@@ -569,6 +671,13 @@ export function AutoChessWikiModal({
                               </div>
                             </div>
                             <p>{sk.summary}</p>
+                            {sk.autochess_notes && sk.autochess_notes.length > 0 && (
+                              <div className="ac-wiki-skill-inline-notes">
+                                {sk.autochess_notes.map((note, nIdx) => (
+                                  <span key={nIdx} className="ac-wiki-skill-inline-note">{note}</span>
+                                ))}
+                              </div>
+                            )}
                           </button>
                         ))}
                       </div>
@@ -711,7 +820,9 @@ export function AutoChessWikiModal({
                 </table>
               </div>
               <p className="muted" style={{ margin: '6px 0 0', fontSize: '0.8rem' }}>
-                注：当前已开启 5–6 费体系，其中 5 费档位架构预留（刷新概率 0%），6 费为唯一彩卡档位（<code>Y12 斯瑞提卡</code>），于 Lv.5 起逐步出现、Lv.6–Lv.7 主力刷新。
+                {effectiveRuleset === 'half_hs'
+                  ? '注：当前为【觉醒模式】1–5 费独立卡池，5 费档位由 Y6 雪人 / Y12 斯瑞提卡构成，于 Lv.5 起逐步出现、Lv.6–Lv.7 主力刷新（6 费刷新概率 0%）。'
+                  : '注：当前为【常规模式】5–6 费体系，其中 5 费档位架构预留（刷新概率 0%），6 费为唯一彩卡档位（Y12 斯瑞提卡），于 Lv.5 起逐步出现、Lv.6–Lv.7 主力刷新。'}
               </p>
             </section>
 
@@ -720,13 +831,13 @@ export function AutoChessWikiModal({
               <p>
                 排位模式需登录自走棋账号后方可参与，每局共 8 名指挥官混战（1 名玩家 + 7 名随机命名且策略各异的同段位 AI），使用扩容版 8 人共享牌库（1–6 费分别为{' '}
                 <code>
-                  {catalog?.pool_counts_8p
-                    ? `${catalog.pool_counts_8p['1']}/${catalog.pool_counts_8p['2']}/${catalog.pool_counts_8p['3']}/${catalog.pool_counts_8p['4']}/${catalog.pool_counts_8p['5'] ?? 11}/${catalog.pool_counts_8p['6'] ?? 9}`
+                  {activeCatalog?.pool_counts_8p
+                    ? `${activeCatalog.pool_counts_8p['1']}/${activeCatalog.pool_counts_8p['2']}/${activeCatalog.pool_counts_8p['3']}/${activeCatalog.pool_counts_8p['4']}/${activeCatalog.pool_counts_8p['5'] ?? 11}/${activeCatalog.pool_counts_8p['6'] ?? 9}`
                     : '29/22/18/14/11/9'}
                 </code>{' '}
                 张）。前 4 名记为排位胜利并积累连胜与局外「金币」（暂未设兑换出口），第 5–8 名记为战败；每小段需 <b>100 分</b>，晋级白银后永久解锁<b>不会跌回青铜</b>硬保底；3 连胜必得 1 张<b>保段卡</b>（上限 5 张），掉段时自动消耗抵扣全部扣分。
               </p>
-              {catalog?.ranked_rules?.tiers && (
+              {activeCatalog?.ranked_rules?.tiers && (
                 <div className="ac-wiki-table-wrap" style={{ marginTop: 8 }}>
                   <table className="ac-wiki-table">
                     <thead>
@@ -743,7 +854,7 @@ export function AutoChessWikiModal({
                       </tr>
                     </thead>
                     <tbody>
-                      {catalog.ranked_rules.tiers.map(t => (
+                      {activeCatalog.ranked_rules.tiers.map(t => (
                         <tr key={t.id}>
                           <td>
                             <b>{t.name}</b> ({t.divisions ?? '无限'})
@@ -798,6 +909,9 @@ export function AutoChessWikiModal({
                   <span className="ac-wiki-serial">{currentUnit.serial}</span>
                   <span>{currentUnit.name}</span>
                   <span className={`ac-wiki-cost cost-${currentUnit.cost}`}>{currentUnit.cost}费</span>
+                  <span className={`ac-wiki-skill-modal-mode ${effectiveRuleset === 'half_hs' ? 'is-awakened' : ''}`}>
+                    {effectiveModeLabel}模式
+                  </span>
                   {selectedSkillDetail.phaseLabel && (
                     <span className="ac-wiki-skill-modal-phase">{selectedSkillDetail.phaseLabel}</span>
                   )}
@@ -806,6 +920,7 @@ export function AutoChessWikiModal({
                 <h3>{selectedSkillDetail.name}</h3>
               </div>
               <div className="ac-wiki-skill-modal-actions">
+                {renderModeSwitcher(true)}
                 {selectedSkillEntry.list.length > 1 && (
                   <div className="ac-wiki-skill-modal-nav" aria-label="切换技能">
                     <button

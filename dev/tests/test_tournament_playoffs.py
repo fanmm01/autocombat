@@ -5,7 +5,21 @@ import random
 import unittest
 
 from config.combat_defaults import DEFAULTS
-from simulation.tournament_playoffs import DEFAULT_CONFIG, FORMATS, build, finished, group_tables, participant, qualifiers, settle_reset, validate_config
+from simulation.tournament_playoffs import (
+    DEFAULT_CONFIG,
+    FORMATS,
+    active_wave,
+    build,
+    finished,
+    group_tables,
+    next_scheduled_series,
+    participant,
+    qualifiers,
+    schedule_wave,
+    series_progress,
+    settle_reset,
+    validate_config,
+)
 from web.ui_tournaments import bracket, ready
 
 
@@ -178,6 +192,85 @@ class PlayoffTests(unittest.TestCase):
         for fmt in FORMATS:
             self.assertEqual(fixture(fmt, 17, 'random'), fixture(fmt, 17, 'random'))
             self.assertNotEqual(fixture(fmt, 17, 'random')['series'], fixture(fmt, 18, 'random')['series'])
+
+    def test_interleaved_round_barrier_across_all_formats(self):
+        cases = [(fmt, FORMATS[fmt][1]) for fmt in FORMATS if fmt != 'nba16'] + [('nba16', n) for n in range(16, 23)]
+        for fmt, count in cases:
+            with self.subTest(fmt=fmt, teams=count):
+                config = dict(copy.deepcopy(DEFAULT_CONFIG), format=fmt, draw='ranked', reset_final=True)
+                ranked = list(range(count))
+                t = dict(seed=3, playoff=config, settings=copy.deepcopy(DEFAULTS),
+                         standings=[dict(id=i, points=count - i, wins=1) for i in ranked],
+                         **build(ranked, 3, DEFAULTS, config))
+                waves = list(dict.fromkeys(schedule_wave(s) for s in t['series']))
+                rng = random.Random(count + len(fmt))
+                seen_wave_idx = 0
+                order_log = []
+                while True:
+                    s = next_scheduled_series(t)
+                    if s is None:
+                        break
+                    w = schedule_wave(s)
+                    w_idx = waves.index(w)
+                    # Strict round barrier: wave index never decreases, and all earlier waves are finished.
+                    self.assertGreaterEqual(w_idx, seen_wave_idx)
+                    seen_wave_idx = w_idx
+                    for prev_wave in waves[:w_idx]:
+                        self.assertTrue(all(finished(x) for x in t['series'] if schedule_wave(x) == prev_wave))
+                    # Simultaneous game-by-game interleaving: chosen series has minimal progress in active wave.
+                    unfinished_in_wave = [x for x in t['series'] if schedule_wave(x) == w and not finished(x)]
+                    min_prog = min(series_progress(x) for x in unfinished_in_wave)
+                    self.assertEqual(series_progress(s), min_prog)
+                    a, b = participant(t, s['a']), participant(t, s['b'])
+                    self.assertIsNotNone(a)
+                    self.assertIsNotNone(b)
+                    side = rng.randrange(2)
+                    s['score'][side] += 1
+                    s['games'].append(dict(match=dict(a=a, b=b), result=dict(winner='Y' if side == 0 else 'X')))
+                    if s['score'][side] > s['best_of'] // 2:
+                        s.update(winner=(a, b)[side], loser=(b, a)[side])
+                    settle_reset(t)
+                    order_log.append((w, s['id'], len(s['games'])))
+                self.assertTrue(all(finished(s) for s in t['series']))
+                self.assertIsNone(active_wave(t))
+                if fmt == 'nba16' and count == 20:
+                    pi1_ids = [sid for w, sid, g in order_log if w == 'PI1' and g == 1]
+                    self.assertEqual(pi1_ids, ['PIA78', 'PIA910', 'PIB78', 'PIB910'])
+                    pi2_ids = [sid for w, sid, g in order_log if w == 'PI2' and g == 1]
+                    self.assertEqual(pi2_ids, ['PIAQ', 'PIBQ'])
+
+    def test_round_barrier_blocks_early_next_round_and_self_heals_manual_lead(self):
+        t = fixture('playin12', seed=2, draw='ranked')
+        # Finish PI1 completely (3-0) while PI2..PI4 have 0 games; in ranked draw W:PI1 feeds QF4.
+        pi1 = next(s for s in t['series'] if s['id'] == 'PI1')
+        win(pi1, pi1['a'], pi1['b'], 0)
+        qf4 = next(s for s in t['series'] if s['id'] == 'QF4')
+        self.assertIsNotNone(participant(t, qf4['a']))
+        self.assertIsNotNone(participant(t, qf4['b']))
+        # Strict barrier keeps scheduling PI2, not QF4.
+        self.assertEqual(next_scheduled_series(t)['id'], 'PI2')
+        # Even if user manually plays QF4 ahead by 2 games, PI still completes first.
+        qf4['score'] = [2, 0]
+        qf4['games'] = [{}, {}]
+        self.assertEqual(next_scheduled_series(t)['id'], 'PI2')
+        for sid in ('PI2', 'PI3', 'PI4'):
+            s = next(x for x in t['series'] if x['id'] == sid)
+            win(s, s['a'], s['b'], 0)
+        # Entering QF: QF4 already has 2 games, so QF1/QF2/QF3 catch up G1 and G2 before QF4 G3.
+        expected = ['QF1', 'QF2', 'QF3', 'QF1', 'QF2', 'QF3', 'QF1']
+        actual = []
+        for _ in range(len(expected)):
+            nxt = next_scheduled_series(t)
+            actual.append(nxt['id'])
+            nxt['score'][0] += 1
+            nxt['games'].append({})
+        self.assertEqual(actual, expected)
+        # Verify QF4 rejoins on G3 once QF1..QF3 reach 2 games and QF1..QF3 finish G3.
+        for expected_id in ('QF2', 'QF3', 'QF4'):
+            nxt = next_scheduled_series(t)
+            self.assertEqual(nxt['id'], expected_id)
+            nxt['score'][0] += 1
+            nxt['games'].append({})
 
 
 if __name__ == '__main__':

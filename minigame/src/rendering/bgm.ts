@@ -1,9 +1,15 @@
 import {
+  BGM_LOOP_MODE_LABELS,
+  BGM_LOOP_MODE_SHORT_LABELS,
   BGM_STORAGE_KEY,
+  BGM_TRACKS,
   getBgmTrack,
+  nextBgmLoopMode,
   nextBgmTrackId,
   normalizeBgmPreferences,
+  pickNextTrackOnEnd,
   resolveTrackForContext,
+  type BgmLoopMode,
   type BgmPlaybackMode,
   type BgmPreferences,
   type BgmSceneContext,
@@ -37,6 +43,7 @@ export class WxBgmPlayer {
   private readonly apiOrigin: string;
   private playSeq = 0;
   private fadeTimer: ReturnType<typeof setInterval> | null = null;
+  private duckTimer: ReturnType<typeof setTimeout> | null = null;
   private minimal = false;
 
   get isUnlocked(): boolean {
@@ -74,6 +81,35 @@ export class WxBgmPlayer {
       clearInterval(this.fadeTimer);
       this.fadeTimer = null;
     }
+    if (this.duckTimer !== null) {
+      clearTimeout(this.duckTimer);
+      this.duckTimer = null;
+    }
+  }
+
+  /**
+   * Momentarily ducks BGM volume during heavy KO / Ultimate bursts so impact SFX punch through.
+   */
+  duck(depth = 0.72, holdMs = 130): void {
+    if (this.minimal || !this.isPlaying || !this.context || this.fadeTimer !== null) return;
+    const targetVol = this.prefs.volume;
+    if (targetVol <= 0.02) return;
+    const ducked = Math.max(0.02, Math.min(targetVol, targetVol * depth));
+    const seq = this.playSeq;
+    if (this.duckTimer !== null) {
+      clearTimeout(this.duckTimer);
+      this.duckTimer = null;
+    }
+    try {
+      this.context.volume = ducked;
+    } catch {
+      return;
+    }
+    this.duckTimer = setTimeout(() => {
+      this.duckTimer = null;
+      if (seq !== this.playSeq || !this.context || !this.isPlaying) return;
+      this.rampVolume(this.context, ducked, this.prefs.volume, 170, seq);
+    }, Math.max(40, holdMs));
   }
 
   private rampVolume(
@@ -160,8 +196,11 @@ export class WxBgmPlayer {
     try {
       const ctx = wx.createInnerAudioContext();
       ctx.autoplay = false;
-      ctx.loop = true;
+      ctx.loop = this.prefs.loopMode === 'single';
       ctx.obeyMuteSwitch = true;
+      ctx.onEnded?.(() => {
+        this.handleTrackEnded();
+      });
       ctx.onError(() => {
         /* Audio decode/network failure must never crash or freeze the MiniGame loop. */
       });
@@ -170,6 +209,44 @@ export class WxBgmPlayer {
     } catch {
       return null;
     }
+  }
+
+  private handleTrackEnded(): void {
+    if (
+      !this.unlocked ||
+      !this.prefs.enabled ||
+      this.prefs.volume <= 0 ||
+      this.hidden ||
+      this.interrupted
+    ) {
+      return;
+    }
+    if (
+      this.fadeTimer !== null &&
+      this.loadedSrc &&
+      !this.loadedSrc.endsWith(getBgmTrack(this.activeTrackId).file)
+    ) {
+      return;
+    }
+    if (this.prefs.loopMode === 'single') {
+      if (this.context) {
+        try {
+          this.context.loop = true;
+          this.context.seek?.(0);
+          this.context.play();
+        } catch {
+          /* Ignore. */
+        }
+      }
+      return;
+    }
+    const nextId = pickNextTrackOnEnd(this.activeTrackId, this.prefs.loopMode);
+    this.activeTrackId = nextId;
+    if (this.prefs.mode === 'manual') {
+      this.prefs = normalizeBgmPreferences({ ...this.prefs, trackId: nextId });
+      this.persist();
+    }
+    void this.syncPlayback();
   }
 
   private ensureSubpackage(name: BgmSubpackageName): Promise<boolean> {
@@ -217,11 +294,23 @@ export class WxBgmPlayer {
   }
 
   setSceneContext(ctx: BgmSceneContext): void {
+    const needsInitialStart =
+      this.unlocked && !this.loadedSrc && this.prefs.enabled && this.prefs.volume > 0;
+    if (ctx === this.sceneContext) {
+      if (needsInitialStart) {
+        void this.syncPlayback();
+      }
+      return;
+    }
     this.sceneContext = ctx;
-    const nextTrack = resolveTrackForContext(ctx, this.prefs);
-    const changed = nextTrack !== this.activeTrackId;
-    this.activeTrackId = nextTrack;
-    if (changed || (this.unlocked && !this.loadedSrc && this.prefs.enabled && this.prefs.volume > 0)) {
+    if (this.prefs.mode === 'auto') {
+      const nextTrack = resolveTrackForContext(ctx, this.prefs);
+      const changed = nextTrack !== this.activeTrackId;
+      this.activeTrackId = nextTrack;
+      if (changed || needsInitialStart) {
+        void this.syncPlayback();
+      }
+    } else if (needsInitialStart) {
       void this.syncPlayback();
     }
   }
@@ -251,31 +340,65 @@ export class WxBgmPlayer {
   }
 
   setMode(mode: BgmPlaybackMode): void {
-    this.prefs = normalizeBgmPreferences({ ...this.prefs, mode });
+    const patch =
+      mode === 'manual' && this.prefs.mode !== 'manual'
+        ? { mode, trackId: this.activeTrackId }
+        : { mode };
+    this.prefs = normalizeBgmPreferences({ ...this.prefs, ...patch });
+    this.activeTrackId = resolveTrackForContext(this.sceneContext, this.prefs);
     this.persist();
     void this.syncPlayback();
   }
 
+  setLoopMode(loopMode: BgmLoopMode): void {
+    this.prefs = normalizeBgmPreferences({ ...this.prefs, loopMode });
+    this.persist();
+    if (this.context) {
+      try {
+        this.context.loop = this.prefs.loopMode === 'single';
+      } catch {
+        /* Ignore. */
+      }
+    }
+  }
+
+  cycleLoopMode(): void {
+    this.setLoopMode(nextBgmLoopMode(this.prefs.loopMode));
+  }
+
+  getLoopModeLabel(): string {
+    return BGM_LOOP_MODE_LABELS[this.prefs.loopMode];
+  }
+
+  getLoopModeShortLabel(): string {
+    return BGM_LOOP_MODE_SHORT_LABELS[this.prefs.loopMode];
+  }
+
   cycleTrack(): void {
+    const lastTrackId = BGM_TRACKS[BGM_TRACKS.length - 1]?.id ?? 'doomed_earth';
     if (this.prefs.mode === 'auto') {
       const nextId = nextBgmTrackId(this.activeTrackId);
       this.prefs = normalizeBgmPreferences({
         ...this.prefs,
+        enabled: true,
         mode: 'manual',
         trackId: nextId,
       });
-    } else if (this.prefs.trackId === 'doomed_earth') {
+    } else if (this.prefs.trackId === lastTrackId) {
       this.prefs = normalizeBgmPreferences({
         ...this.prefs,
+        enabled: true,
         mode: 'auto',
       });
     } else {
       this.prefs = normalizeBgmPreferences({
         ...this.prefs,
+        enabled: true,
         mode: 'manual',
         trackId: nextBgmTrackId(this.prefs.trackId),
       });
     }
+    this.activeTrackId = resolveTrackForContext(this.sceneContext, this.prefs);
     this.persist();
     void this.syncPlayback();
   }
@@ -322,14 +445,16 @@ export class WxBgmPlayer {
   }
 
   private async syncPlayback(): Promise<void> {
-    const targetId = resolveTrackForContext(this.sceneContext, this.prefs);
-    this.activeTrackId = targetId;
+    const targetId = this.activeTrackId;
 
     if (!this.prefs.enabled || this.prefs.volume <= 0 || this.hidden || this.interrupted) {
       this.playSeq += 1;
-      if (this.context && this.prefs.volume <= 0) {
+      if (this.context) {
         try {
-          this.context.volume = 0;
+          this.context.loop = this.prefs.loopMode === 'single';
+          if (this.prefs.volume <= 0) {
+            this.context.volume = 0;
+          }
         } catch {
           /* Ignore. */
         }
@@ -375,7 +500,7 @@ export class WxBgmPlayer {
       }
       try {
         const targetVol = this.prefs.volume;
-        ctx.loop = true;
+        ctx.loop = this.prefs.loopMode === 'single';
         if (this.loadedSrc !== resolvedSrc) {
           this.loadedSrc = resolvedSrc;
           ctx.src = resolvedSrc;

@@ -754,6 +754,7 @@ export interface AutoChessRoomSummary {
   code: string;
   name: string;
   status: 'waiting' | 'playing' | 'finished';
+  ruleset?: AutoChessRuleset;
   arena_preset: string;
   max_players: number;
   fill_bots: boolean;
@@ -768,6 +769,7 @@ export interface AutoChessRoomState {
   code: string;
   name: string;
   status: 'waiting' | 'playing' | 'finished';
+  ruleset?: AutoChessRuleset;
   arena_preset: string;
   max_players: number;
   fill_bots: boolean;

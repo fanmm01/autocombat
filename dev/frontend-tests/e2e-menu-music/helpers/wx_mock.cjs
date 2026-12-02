@@ -347,7 +347,20 @@ function buildWxMockRuntime(opts, spyFactory, virtualCtxFactory) {
       };
     }
     if (cleanPath === '/api/ui/autochess/catalog') return defaultCatalog;
-    if (cleanPath === '/api/ui/autochess/leaderboard') return { items: [], entries: [] };
+    if (cleanPath === '/api/ui/autochess/leaderboard' || cleanPath === '/api/ui/autochess/ranked/leaderboard') {
+      const entries = [
+        { rank: 1, account_id: 'acc_king', username: 'king_ace', display_name: '星穹王者', total_lp: 2560, peak_lp: 2560, rank_info: { tier_id: 'king', full_label: '王者 ★3', division_label: '', king_level: 3 }, games: 32, wins: 25, firsts: 14, win_rate: 78.1 },
+        { rank: 2, account_id: 'acc_dia', username: 'dia_mage', display_name: '幻月星使', total_lp: 1890, peak_lp: 1920, rank_info: { tier_id: 'diamond', full_label: '钻石 II', division_label: 'II', king_level: null }, games: 24, wins: 17, firsts: 7, win_rate: 70.8 },
+        { rank: 3, account_id: 'acc_plat', username: 'plat_tact', display_name: '绯樱棋手', total_lp: 1380, peak_lp: 1410, rank_info: { tier_id: 'platinum', full_label: '铂金 II', division_label: 'II', king_level: null }, games: 20, wins: 13, firsts: 5, win_rate: 65.0 },
+        { rank: 4, account_id: 'acc_e2e_1', username: 'e2e_commander', display_name: '星序测试官', total_lp: 920, peak_lp: 960, rank_info: { tier_id: 'gold', full_label: '黄金 III', division_label: 'III', king_level: null }, games: 12, wins: 7, firsts: 3, win_rate: 58.3 },
+        { rank: 5, account_id: 'acc_sil', username: 'silver_wing', display_name: '晨曦翼卫', total_lp: 540, peak_lp: 580, rank_info: { tier_id: 'silver', full_label: '白银 III', division_label: 'III', king_level: null }, games: 10, wins: 5, firsts: 1, win_rate: 50.0 },
+      ];
+      return { items: entries, entries, total_players: 42, filtered_total: entries.length, my_rank: 4, my_entry: entries[3], tier_distribution: {} };
+    }
+    if (cleanPath === '/api/ui/autochess/ranked/matches' && method === 'POST') {
+      state.activeMatch = makeMatch('ranked', data?.ruleset || 'standard');
+      return { ok: true, resumed: false, match: state.activeMatch };
+    }
     if (cleanPath === '/api/ui/autochess/matches' && method === 'GET') {
       return { matches: [] };
     }
@@ -673,6 +686,19 @@ function buildWxMockRuntime(opts, spyFactory, virtualCtxFactory) {
           if (i >= 0) errorCbs.splice(i, 1);
         },
         onEnded: (fn) => endedCbs.push(fn),
+        triggerEnded() {
+          if (this.destroyed) return;
+          this.paused = true;
+          state.audioEvents.push({
+            type: 'ended',
+            id: this.id,
+            src: this._src,
+            volume: this._volume,
+            loop: this.loop,
+            t: Date.now(),
+          });
+          for (const fn of endedCbs) fn();
+        },
         onPlay: (fn) => playCbs.push(fn),
         onPause: (fn) => pauseCbs.push(fn),
         onStop: (fn) => stopCbs.push(fn),
@@ -815,6 +841,28 @@ function buildWxMockRuntime(opts, spyFactory, virtualCtxFactory) {
       for (const fn of state.handlers.touchStart) fn(evt);
       for (const fn of state.handlers.touchEnd) fn(evt);
     },
+    hold(x, y, durationMs = 500) {
+      const id = nextTouchId++;
+      const evt = makeTouch(id, x, y);
+      for (const fn of state.handlers.touchStart) fn(evt);
+      return new Promise((resolve) => {
+        setTimeout(() => {
+          for (const fn of state.handlers.touchEnd) fn(evt);
+          resolve();
+        }, durationMs);
+      });
+    },
+    async holdText(matcher, durationMs = 500) {
+      const spy = state.mainCanvasSpy;
+      if (!spy) throw new Error('No mainCanvasSpy attached');
+      const hit = spy.findText(matcher);
+      if (!hit) {
+        const available = spy.getFrameTexts().map((t) => t.text).slice(-40);
+        throw new Error(`Label ${String(matcher)} not rendered on canvas. Sample: ${JSON.stringify(available)}`);
+      }
+      await controller.hold(hit.clientX, hit.clientY, durationMs);
+      return hit;
+    },
     drag(x0, y0, x1, y1, steps = 4) {
       const id = nextTouchId++;
       const startEvt = makeTouch(id, x0, y0);
@@ -874,6 +922,12 @@ function buildWxMockRuntime(opts, spyFactory, virtualCtxFactory) {
     },
     emitAudioInterruptEnd() {
       for (const fn of state.handlers.audioInterruptEnd) fn();
+    },
+    emitBgmEnded() {
+      const bgm = state.audioContexts.find((c) => c.src.includes('.mp3'));
+      if (bgm && typeof bgm.triggerEnded === 'function') {
+        bgm.triggerEnded();
+      }
     },
     emitResize(w, h) {
       for (const fn of state.handlers.resize) fn({ windowWidth: w, windowHeight: h });

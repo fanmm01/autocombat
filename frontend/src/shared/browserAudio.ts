@@ -11,9 +11,12 @@ import {
 import {
   BGM_STORAGE_KEY,
   getBgmTrack,
+  nextBgmLoopMode,
   nextBgmTrackId,
   normalizeBgmPreferences,
+  pickNextTrackOnEnd,
   resolveTrackForContext,
+  type BgmLoopMode,
   type BgmPlaybackMode,
   type BgmPreferences,
   type BgmSceneContext,
@@ -162,13 +165,44 @@ export class BrowserAudioManager {
     if (typeof Audio === 'undefined') return null;
     if (!this.bgmEl) {
       const el = new Audio();
-      el.loop = true;
+      el.loop = this.prefs.loopMode === 'single';
       el.preload = 'auto';
       el.volume = this.prefs.volume;
+      if (typeof el.addEventListener === 'function') {
+        el.addEventListener('ended', this.onBgmEnded);
+      } else {
+        el.onended = this.onBgmEnded;
+      }
       this.bgmEl = el;
     }
     return this.bgmEl;
   }
+
+  private onBgmEnded = (): void => {
+    if (!this.unlocked || !this.prefs.enabled || this.prefs.volume <= 0 || !this.foreground) {
+      return;
+    }
+    if (this.loadedTrackId && this.loadedTrackId !== this.activeTrackId) {
+      return;
+    }
+    if (this.prefs.loopMode === 'single') {
+      if (this.bgmEl) {
+        this.bgmEl.loop = true;
+        this.bgmEl.currentTime = 0;
+        this.startTrackOnElement(this.bgmEl, this.activeTrackId, false);
+        this.emit();
+      }
+      return;
+    }
+    const nextId = pickNextTrackOnEnd(this.activeTrackId, this.prefs.loopMode);
+    this.activeTrackId = nextId;
+    if (this.prefs.mode === 'manual') {
+      this.prefs = normalizeBgmPreferences({ ...this.prefs, trackId: nextId });
+      this.persistPrefs();
+    }
+    this.syncBgm(true);
+    this.emit();
+  };
 
   private resolveWebTrackUrl(trackId: BgmTrackId): string {
     const meta = getBgmTrack(trackId);
@@ -233,33 +267,41 @@ export class BrowserAudioManager {
   }
 
   setSceneContext(ctx: BgmSceneContext): void {
-    if (this.sceneContext === ctx && this.activeTrackId === resolveTrackForContext(ctx, this.prefs)) {
+    if (this.sceneContext === ctx) {
       return;
     }
     this.sceneContext = ctx;
-    this.activeTrackId = resolveTrackForContext(ctx, this.prefs);
-    this.syncBgm(false);
+    if (this.prefs.mode === 'auto') {
+      this.activeTrackId = resolveTrackForContext(ctx, this.prefs);
+      this.syncBgm(false);
+    }
     this.emit();
   }
 
   updatePrefs(patch: Partial<BgmPreferences>, fromUserAction = true): void {
     const prev = this.prefs;
-    const next = normalizeBgmPreferences({ ...prev, ...patch });
+    const mergedPatch =
+      patch.mode === 'manual' && prev.mode !== 'manual' && patch.trackId === undefined
+        ? { ...patch, trackId: this.activeTrackId }
+        : patch;
+    const next = normalizeBgmPreferences({ ...prev, ...mergedPatch });
     this.prefs = next;
-    this.activeTrackId = resolveTrackForContext(this.sceneContext, this.prefs);
+    if (mergedPatch.mode !== undefined || mergedPatch.trackId !== undefined) {
+      this.activeTrackId = resolveTrackForContext(this.sceneContext, this.prefs);
+    }
     this.persistPrefs();
 
     if (fromUserAction && !this.unlocked && next.enabled && next.volume > 0) {
       this.unlocked = true;
     }
 
-    const volumeOnlyChange =
+    const immediateChange =
       prev.enabled === next.enabled &&
       prev.mode === next.mode &&
       prev.trackId === next.trackId &&
-      prev.volume !== next.volume;
+      (prev.volume !== next.volume || prev.loopMode !== next.loopMode);
 
-    this.syncBgm(volumeOnlyChange);
+    this.syncBgm(immediateChange);
     this.emit();
   }
 
@@ -277,6 +319,14 @@ export class BrowserAudioManager {
 
   setMode(mode: BgmPlaybackMode): void {
     this.updatePrefs({ mode }, true);
+  }
+
+  setLoopMode(loopMode: BgmLoopMode): void {
+    this.updatePrefs({ loopMode }, true);
+  }
+
+  cycleLoopMode(): void {
+    this.updatePrefs({ loopMode: nextBgmLoopMode(this.prefs.loopMode) }, true);
   }
 
   setTrackId(trackId: BgmTrackId): void {
@@ -338,10 +388,12 @@ export class BrowserAudioManager {
     const url = this.resolveWebTrackUrl(trackId);
     const needSrcChange = this.loadedTrackId !== trackId || !el.src.endsWith(getBgmTrack(trackId).file);
 
-    el.loop = true;
+    el.loop = this.prefs.loopMode === 'single';
     if (needSrcChange) {
       el.src = url;
       this.loadedTrackId = trackId;
+    } else if (el.ended) {
+      el.currentTime = 0;
     }
 
     if (!fadeIn || isReducedMotionActive() || targetVolume <= 0) {
@@ -374,14 +426,14 @@ export class BrowserAudioManager {
   }
 
   private syncBgm(immediate: boolean): void {
-    const targetTrackId = resolveTrackForContext(this.sceneContext, this.prefs);
-    this.activeTrackId = targetTrackId;
+    const targetTrackId = this.activeTrackId;
 
     if (!this.prefs.enabled || this.prefs.volume <= 0 || !this.foreground) {
       this.transitionSeq += 1;
       this.clearFade();
       this.playing = false;
       if (this.bgmEl) {
+        this.bgmEl.loop = this.prefs.loopMode === 'single';
         if (this.prefs.volume <= 0) {
           this.bgmEl.volume = 0;
         }
@@ -402,6 +454,7 @@ export class BrowserAudioManager {
       this.loadedTrackId === targetTrackId && el.src.endsWith(getBgmTrack(targetTrackId).file);
 
     if (sameTrackLoaded) {
+      el.loop = this.prefs.loopMode === 'single';
       if (el.paused) {
         this.startTrackOnElement(el, targetTrackId, !immediate);
       } else {
@@ -486,6 +539,10 @@ export class BrowserAudioManager {
     this.clearFade();
     this.playing = false;
     if (this.bgmEl) {
+      if (typeof this.bgmEl.removeEventListener === 'function') {
+        this.bgmEl.removeEventListener('ended', this.onBgmEnded);
+      }
+      this.bgmEl.onended = null;
       this.bgmEl.pause();
       this.bgmEl.removeAttribute('src');
       this.bgmEl.load();
@@ -515,6 +572,8 @@ export interface AppAudioContextValue {
   toggleEnabled: () => void;
   setVolume: (volume: number) => void;
   setMode: (mode: BgmPlaybackMode) => void;
+  setLoopMode: (loopMode: BgmLoopMode) => void;
+  cycleLoopMode: () => void;
   setAutoMode: () => void;
   setTrackId: (trackId: BgmTrackId) => void;
   cycleTrack: () => void;
@@ -539,6 +598,8 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const toggleEnabled = useCallback(() => browserAudio.toggleEnabled(), []);
   const setVolume = useCallback((volume: number) => browserAudio.setVolume(volume), []);
   const setMode = useCallback((mode: BgmPlaybackMode) => browserAudio.setMode(mode), []);
+  const setLoopMode = useCallback((loopMode: BgmLoopMode) => browserAudio.setLoopMode(loopMode), []);
+  const cycleLoopMode = useCallback(() => browserAudio.cycleLoopMode(), []);
   const setAutoMode = useCallback(() => browserAudio.setAutoMode(), []);
   const setTrackId = useCallback((trackId: BgmTrackId) => browserAudio.setTrackId(trackId), []);
   const cycleTrack = useCallback(() => browserAudio.cycleTrack(), []);
@@ -558,6 +619,8 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       toggleEnabled,
       setVolume,
       setMode,
+      setLoopMode,
+      cycleLoopMode,
       setAutoMode,
       setTrackId,
       cycleTrack,
@@ -572,6 +635,8 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       toggleEnabled,
       setVolume,
       setMode,
+      setLoopMode,
+      cycleLoopMode,
       setAutoMode,
       setTrackId,
       cycleTrack,
@@ -599,6 +664,8 @@ export function useAppAudio(): AppAudioContextValue {
     toggleEnabled: () => browserAudio.toggleEnabled(),
     setVolume: (v) => browserAudio.setVolume(v),
     setMode: (m) => browserAudio.setMode(m),
+    setLoopMode: (lm) => browserAudio.setLoopMode(lm),
+    cycleLoopMode: () => browserAudio.cycleLoopMode(),
     setAutoMode: () => browserAudio.setAutoMode(),
     setTrackId: (t) => browserAudio.setTrackId(t),
     cycleTrack: () => browserAudio.cycleTrack(),

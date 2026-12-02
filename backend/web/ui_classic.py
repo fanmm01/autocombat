@@ -539,24 +539,10 @@ class ClassicUI:
         return 9
 
     def follow_candidates(self, t, available):
-        """Prefer simulating the opposing branch needed for the registered team's next series."""
-        series = {s['id']: s for s in t['series']}
-
-        def blockers(source):
-            if not isinstance(source, str) or not source.startswith(('W:', 'L:')):
-                return set()
-            previous = series[source[2:]]
-            if playoffs.finished(previous):
-                return set()
-            return {previous['id']} | blockers(previous['a']) | blockers(previous['b'])
-
-        for s in t['series']:
-            if playoffs.finished(s) or 0 not in (playoffs.participant(t, s['a']), playoffs.participant(t, s['b'])):
-                continue
-            needed = blockers(s['a']) | blockers(s['b'])
-            ready_blockers = [candidate for candidate in available if candidate['id'] in needed]
-            if ready_blockers:
-                return ready_blockers
+        """Advance all corners in strict round-barrier interleaved order until the registered team's turn."""
+        scheduled = playoffs.next_scheduled_series(t)
+        if scheduled and any(candidate['id'] == scheduled['id'] for candidate in available):
+            return [scheduled]
         return available
 
     def tournament_view(self, t):
@@ -640,7 +626,8 @@ class ClassicUI:
             if t['status'] != 'paused' or tid in tour.threads or t['phase'] != 'playoffs':
                 raise Conflict('请先完成常规赛并暂停模拟')
             available = ready(t)
-            own = next((s for s in available if 0 in (participant(t, s['a']), participant(t, s['b']))), None)
+            scheduled = playoffs.next_scheduled_series(t)
+            own_next = scheduled if (scheduled and 0 in (participant(t, scheduled['a']), participant(t, scheduled['b']))) else None
             requested = data.get('series') or t['classic'].get('retry_series') or (t.get('current') or {}).get('series')
             selected = next((s for s in available if s['id'] == requested), None)
             interrupted = t.get('current') or {}
@@ -649,9 +636,9 @@ class ClassicUI:
                 if doc and doc.get('result'):
                     self.finish_tournament_room(t, interrupted, doc)
                     return jsonify(tournament=tour.public(t))
-            if selected or own:
+            if selected or own_next:
                 t['classic'].pop('retry_series', None)
-                return tour.open_watch(t, selected or own)
+                return tour.open_watch(t, selected or own_next)
             if not available:
                 return jsonify(tournament=tour.public(t))
             if self.placement(t) is not None and not t['classic']['sandbox']:

@@ -966,15 +966,45 @@ def _build_autochess_skill_spell(sp, eff_range, ruleset):
 
 
 def _build_autochess_skill_notes(serial, sp, eff_range, ruleset):
+    from catalog.characters_data import SUMMON_TEMPLATES
+
     notes = []
     sp_name = sp.get('name', '')
     effs = sp.get('effects', ()) or ()
     if sp_name in AUTOCHESS_RANGE_OVERRIDES and eff_range is not None:
         notes.append(f'自走棋射程适配为 {eff_range} 格。')
     if ruleset == 'half_hs' and sp.get('_mp_formula_transformed'):
-        notes.append(f"半变身模式魔力消耗调整为 {sp['_mp_formula_transformed']} MP。")
-    if ruleset == 'half_hs' and any(e.get('召唤物模板') and e.get('召唤物模板') != '虚假之月' for e in effs):
+        notes.append(f"觉醒（半变身）模式魔力消耗调整为 {sp['_mp_formula_transformed']} MP。")
+    summon_names = [
+        e.get('召唤物模板') for e in effs
+        if e.get('召唤物模板') and e.get('召唤物模板') != '虚假之月'
+    ]
+    if serial in ('Y18', 'Y19') and summon_names:
+        sname = summon_names[0]
+        base_tmpl = SUMMON_TEMPLATES.get(sname) or {}
+        base_hp = int(base_tmpl.get('HP', 0) or 0)
+        base_mp = int(base_tmpl.get('MP', 0) or 0)
+        if base_hp > 0:
+            if ruleset == 'half_hs':
+                half_hp = max(1, round(base_hp * 0.5))
+                if base_mp > 0:
+                    half_mp = max(1, round(base_mp * 0.5))
+                    notes.append(f'半变身模式召唤物采用半量模板属性：{sname} 生命 {half_hp} / 魔力 {half_mp}（常规 {base_hp} / {base_mp}）。')
+                else:
+                    notes.append(f'半变身模式召唤物采用半量模板属性：{sname} 生命 {half_hp}（常规 {base_hp}）。')
+            else:
+                if base_mp > 0:
+                    notes.append(f'常规模式召唤物模板：{sname} 生命 {base_hp} / 魔力 {base_mp}。')
+                else:
+                    notes.append(f'常规模式召唤物模板：{sname} 生命 {base_hp}。')
+    elif ruleset == 'half_hs' and summon_names:
         notes.append('半变身模式召唤物采用半量模板属性（见上方召唤物参数）。')
+
+    if serial == 'Y12' and sp_name == '空间引入':
+        if ruleset == 'half_hs':
+            notes.append('觉醒模式取消常规 ×0.55 召唤物折减（1★/2★/3★ 召唤物生命倍率 ×1 / ×1.5 / ×2.65）。')
+        else:
+            notes.append('常规模式召唤物生命与盾牌耐久折减 ×0.55（1★/2★/3★ 召唤物生命倍率 ×0.55 / ×0.825 / ×1.4575）。')
 
     if serial == 'Y6' and sp_name in ('雪之法杖', '雪幕'):
         for star in (1, 2, 3):

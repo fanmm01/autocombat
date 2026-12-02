@@ -860,17 +860,15 @@ class BrowserUITests(unittest.TestCase):
             self.assertEqual(response.status_code, 200, response.get_json())
             next_room = response.get_json()['room']
             self.assertNotEqual(next_room['code'], code)
-            self.assertEqual(next_room['tournament']['series'], 'SF1')
+            # Simultaneous interleaving: after SF1 G1, Next opens SF2 G1!
+            self.assertEqual(next_room['tournament']['series'], 'SF2')
             self.assertEqual(self.client.post(next_url, json={'room': code}).get_json()['room']['code'], next_room['code'])
             self.assertEqual(self.client.post(next_url, json={'room': next_room['code']}).status_code, 409)
             outsider = self.app.test_client()
             outsider.post('/api/ui/session', json={'name': '访客'})
             # Tournaments are shared; the watched room still denies non-members.
             self.assertEqual(outsider.post(next_url, json={'room': code}).status_code, 404)
-            # The deciding game ends SF1; Next must open SF2's first game.
-            saved = self.ext['store'].get('tournament', t['id'])
-            saved['series'][0]['score'] = [3, 0]
-            service.save(saved)
+            # Finishing SF2 G1 returns to SF1 G2; finishing SF1 (4-0) while SF2 is unfinished stays on SF2 before BRONZE.
             next_internal = self.ext['rooms'][next_room['code']]
             next_eng = self.srv._battles[next_internal['battle_id']]
             next_eng._battle_result = dict(winner='Y', rounds=1)
@@ -881,9 +879,51 @@ class BrowserUITests(unittest.TestCase):
             response = self.client.post(next_url, json={'room': next_room['code']})
             self.assertEqual(response.status_code, 200, response.get_json())
             following = response.get_json()
-            self.assertEqual(following['room']['tournament']['series'], 'SF2')
-            self.assertEqual(following['tournament']['series'][0]['score'], [4, 0])
-            self.assertEqual(following['tournament']['series'][1]['games'], [])
+            self.assertEqual(following['room']['tournament']['series'], 'SF1')
+            self.assertEqual(following['tournament']['series'][0]['score'], [1, 0])
+            self.assertEqual(following['tournament']['series'][1]['score'], [1, 0])
+            # Decide SF1 (4-0); strict round barrier keeps Next on SF2 until SF2 also finishes.
+            saved = self.ext['store'].get('tournament', t['id'])
+            saved['series'][0]['score'] = [3, 0]
+            service.save(saved)
+            third_internal = self.ext['rooms'][following['room']['code']]
+            third_eng = self.srv._battles[third_internal['battle_id']]
+            third_eng._battle_result = dict(winner='Y', rounds=1)
+            st = third_eng._get_state()
+            st['phase'] = 'ended'
+            third_eng._set_state(st)
+            service.room_event(third_internal, third_eng)
+            response = self.client.post(next_url, json={'room': following['room']['code']})
+            self.assertEqual(response.status_code, 200, response.get_json())
+            after_sf1 = response.get_json()
+            self.assertEqual(after_sf1['room']['tournament']['series'], 'SF2')
+            self.assertEqual(after_sf1['tournament']['series'][0]['score'], [4, 0])
+            self.assertEqual(len(after_sf1['tournament']['series'][1]['games']), 1)
+            # Close watched room and verify op='round' succeeds even when selecting a finished (SF1) or future (FINAL) series.
+            sf2_internal = self.ext['rooms'][after_sf1['room']['code']]
+            sf2_eng = self.srv._battles[sf2_internal['battle_id']]
+            sf2_eng._battle_result = dict(winner='Y', rounds=1)
+            st = sf2_eng._get_state()
+            st['phase'] = 'ended'
+            sf2_eng._set_state(st)
+            service.room_event(sf2_internal, sf2_eng)
+            cur_t = self.ext['store'].get('tournament', t['id'])
+            with patch('web.ui_tournaments.threading.Thread.start'):
+                r1 = self.client.post(f'/api/ui/tournaments/{t["id"]}/advance', json={
+                    'op': 'round', 'series': 'SF1', 'revision': cur_t['revision'], 'request_id': 'round-finished',
+                })
+                self.assertEqual(r1.status_code, 200, r1.get_json())
+                self.assertEqual(r1.get_json()['operation'], 'round')
+                service.threads.discard(t['id'])
+                cur_t = self.ext['store'].get('tournament', t['id'])
+                cur_t['status'] = 'paused'
+                service.save(cur_t)
+                r2 = self.client.post(f'/api/ui/tournaments/{t["id"]}/advance', json={
+                    'op': 'round', 'series': 'FINAL', 'revision': cur_t['revision'], 'request_id': 'round-future',
+                })
+                self.assertEqual(r2.status_code, 200, r2.get_json())
+                self.assertEqual(r2.get_json()['operation'], 'round')
+                service.threads.discard(t['id'])
 
 
 class DetachedConsoleTests(unittest.TestCase):

@@ -144,7 +144,9 @@ export class ClassicPlayback {
       this.cues.push(cue); this.cues = this.cues.slice(-24); started.push(cue);
       this.remaining = duration;
       if (cinematic && !reduced && speed < 4 && wall - this.lastHold >= 300 &&
-        (step.kind === 'impact' && step.crit || ['revive', 'transform'].includes(step.kind) || step.kind === 'sunset' && step.change === 'burst')) {
+        (step.kind === 'impact' && step.crit || ['revive', 'transform'].includes(step.kind) ||
+          step.kind === 'defeat' && step.change !== 'expire' ||
+          step.kind === 'sunset' && step.change === 'burst')) {
         this.hold = 50; this.lastHold = wall;
       }
     }

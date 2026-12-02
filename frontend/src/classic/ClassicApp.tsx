@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
-import { Activity, ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, CakeSlice, Check, ChevronDown, ChevronRight, CircleHelp, CirclePause, CirclePlay, Clock3, Compass, Copy, Diamond, Eye, Feather, Flame, Flower2, Gem, Heart, Home, Leaf, Link, LoaderCircle, MapPin, Moon, MoreHorizontal, MousePointer2, Music, Plus, Radio, RotateCcw, Settings2, Shield, SkipForward, Snowflake, Sparkles, Star, StepForward, Sun, Sword, Swords, UserCheck, UserPlus, Users, Volume2, Waves, Wifi, X, Zap, BarChart3, VolumeX } from 'lucide-react';
+import { Activity, ArrowDownToLine, ArrowLeft, ArrowRight, BookOpen, CakeSlice, Check, ChevronDown, ChevronRight, CircleHelp, CirclePause, CirclePlay, Clock3, Compass, Copy, Diamond, Dices, Eye, Feather, Flame, Flower2, Gem, Heart, Home, Leaf, Link, LoaderCircle, MapPin, Moon, MoreHorizontal, MousePointer2, Music, Plus, Radio, RotateCcw, Settings2, Shield, Shuffle, SkipForward, Snowflake, Sparkles, Star, StepForward, Sun, Sword, Swords, UserCheck, UserPlus, Users, Volume2, Waves, Wifi, X, Zap, BarChart3, VolumeX } from 'lucide-react';
 import { api, requestId, sortBySerial, type BattleEvent, type CakeChoice, type Character, type Effect, type Room, type Skill, type Snapshot, type Unit } from '../shared/types';
 import { type BgmSceneContext } from '../shared/bgm';
 import { useAppAudio } from '../shared/browserAudio';
@@ -32,6 +32,7 @@ import { ClassicVfxLayer, TokenMotion } from './ClassicVfxLayer';
 import { useClassicPlayback } from './useClassicPlayback';
 import './classicVfx.css';
 import { MobileBattlePanel, useCompactBattle } from './MobileBattlePanel';
+import { pickRandomAddition, pickRandomRoster } from './randomSelection';
 import './classicMobile.css';
 
 
@@ -453,7 +454,48 @@ export function ClassicApp({
   const copyLink = async()=>{if(['127.0.0.1','localhost'].includes(location.hostname)){setDialog('invite');return;}try{await navigator.clipboard.writeText(location.href);notice('邀请链接已复制');}catch{setDialog('invite');}};
   const leave = ()=>act(async()=>{if(room)await api(`/rooms/${room.code}/control`,{op:'leave'});setRoom(null);setHistory([]);navigate('home');setDialog('');localStorage.removeItem('combat-room');const u=new URL(location.href);u.search='';window.history.replaceState(window.history.state,'',u);});
 
-  function TeamEditor({ sim = false }: {sim?:boolean}) {return <div className="team-editor"><div className="section-heading"><div><span className="eyebrow">{pageCopy.setup.formationEyebrow}</span><h2>{sim?'模拟阵容':pageCopy.setup.formationTitle}</h2></div><span className="muted">每队 1–6 人 · 支持镜像对决</span></div><div className="preset-bar"><label>预设小队<select aria-label="预设小队" value="" onChange={e=>{const p=presets[Number(e.target.value)];if(p)(editTeam==='Y'?setTeamA:setTeamB)(p.team);}}><option value="">选择预设，替换当前编队</option>{presets.map((p,i)=><option key={i} value={i} disabled={!p.valid}>{p.format} · {p.team.map((s:string)=>ch(s)?.name||s).join(' + ')}{!p.valid?'（角色已禁用或已删除）':''}</option>)}</select></label></div><div className="formation-teams">{[['Y',teamA],['X',teamB]].map(([team,raw])=>{const list=raw as string[];return <section key={team as string} className={'formation-team '+(editTeam===team?'editing':'')}><button className="team-title" onClick={()=>setEditTeam(team as string)}><span className={'team-dot '+(team==='X'?'orange':'')}/><strong>{team==='Y'?'星辉小队':'晨曦小队'}</strong><Tag>{list.length} / 6</Tag>{editTeam===team&&<span className="selecting">正在编队</span>}</button><div className="formation-slots">{list.map(serial=>{const c=ch(serial);return c&&<div className="formation-slot" key={serial} style={styleColor(c.color)}><span className="mini-avatar"><Emblem name={c.emblem} size={24}/></span><div><strong>{c.name}</strong><small>{c.role}</small></div><IconButton title={'移除'+c.name} onClick={()=>{(team==='Y'?setTeamA:setTeamB)(list.filter(s=>s!==serial));}}><X size={14}/></IconButton>{!sim&&mode!=='watch'&&<AiCheckbox checked={aiSlots.includes(team+':'+serial)} label={`${team} ? ${c.name} AI`} onChange={checked=>setAiSlots(old=>checked?[...old,team+':'+serial]:old.filter(x=>x!==team+':'+serial))}/>}</div>;})}<button className="empty-slot" onClick={()=>setEditTeam(team as string)}><Plus size={20}/><span>选择角色加入</span></button></div></section>;})}</div><div className="pool-heading"><div className="tabs"><button className={!filter?'active':''} onClick={()=>setFilter('')}>全部角色 <span>{catalog.length}</span></button><button className={filter==='支援'?'active':''} onClick={()=>setFilter('支援')}>治疗与支援</button><button className={filter==='召唤'?'active':''} onClick={()=>setFilter('召唤')}>召唤与策略</button></div><span className="muted">点击卡牌，加入{editTeam==='Y'?'星辉':'晨曦'}小队</span></div><div className="character-grid selection-grid">{catalog.filter(c=>!filter||c.role.includes(filter)||(filter==='支援'&&/治疗|增益|辅助/.test(c.role))).map(c=><CharacterCard key={c.serial} character={c} selected={(editTeam==='Y'?teamA:teamB).includes(c.serial)} onClick={()=>toggleTeam(c.serial)} small/>)}</div></div>;}
+  function TeamEditor({ sim = false }: {sim?:boolean}) {
+    const selectableCatalog = catalog.filter(c=>!filter||c.role.includes(filter)||(filter==='支援'&&/治疗|增益|辅助/.test(c.role)));
+    const poolSerials = selectableCatalog.map(c=>c.serial);
+    const activeSide: 'Y' | 'X' = editTeam === 'X' ? 'X' : 'Y';
+    const currentTeam = activeSide === 'Y' ? teamA : teamB;
+    const otherTeam = activeSide === 'Y' ? teamB : teamA;
+    const teamLabel = (side: 'Y' | 'X') => side === 'Y' ? '星辉小队' : '晨曦小队';
+    const pruneAiSlots = (nextY: string[], nextX: string[]) => {
+      const keepY = new Set(nextY), keepX = new Set(nextX);
+      setAiSlots(old => old.filter(slot => slot.startsWith('Y:') ? keepY.has(slot.slice(2)) : slot.startsWith('X:') ? keepX.has(slot.slice(2)) : true));
+    };
+    const randomizeCurrentTeam = () => {
+      if (!poolSerials.length) { notice('当前筛选下没有可选角色'); return; }
+      const targetCount = Math.min(6, Math.max(1, currentTeam.length || otherTeam.length || Math.min(2, poolSerials.length)));
+      const picked = pickRandomRoster(poolSerials, targetCount, { current: currentTeam });
+      if (activeSide === 'Y') { setTeamA(picked); pruneAiSlots(picked, teamB); }
+      else { setTeamB(picked); pruneAiSlots(teamA, picked); }
+      audio.playMenuCue('menu_tab');
+      notice(`已为${teamLabel(activeSide)}随机选取：${picked.map(s => ch(s)?.name || s).join('、')}`);
+    };
+    const addRandomMember = () => {
+      if (currentTeam.length >= 6) { notice('每队最多 6 名角色'); return; }
+      const picked = pickRandomAddition(poolSerials, currentTeam);
+      if (!picked) { notice('当前可选角色已全部在编队中'); return; }
+      const next = [...currentTeam, picked];
+      if (activeSide === 'Y') setTeamA(next); else setTeamB(next);
+      audio.playMenuCue('menu_tab');
+      notice(`已为${teamLabel(activeSide)}随机加入：${ch(picked)?.name || picked}`);
+    };
+    const randomizeBothTeams = () => {
+      if (!poolSerials.length) { notice('当前筛选下没有可选角色'); return; }
+      const countA = Math.min(6, Math.max(1, teamA.length || teamB.length || Math.min(2, poolSerials.length)));
+      const countB = Math.min(6, Math.max(1, teamB.length || teamA.length || Math.min(2, poolSerials.length)));
+      const nextA = pickRandomRoster(poolSerials, countA, { current: teamA });
+      const nextB = pickRandomRoster(poolSerials, countB, { current: teamB, avoid: nextA });
+      setTeamA(nextA); setTeamB(nextB); pruneAiSlots(nextA, nextB);
+      audio.playMenuCue('menu_tab');
+      notice(`已随机选取双方阵容：星辉 ${nextA.length} 人 vs 晨曦 ${nextB.length} 人`);
+    };
+    const canAddRandom = currentTeam.length < 6 && poolSerials.some(s => !currentTeam.includes(s));
+    return <div className="team-editor"><div className="section-heading"><div><span className="eyebrow">{pageCopy.setup.formationEyebrow}</span><h2>{sim?'模拟阵容':pageCopy.setup.formationTitle}</h2></div><span className="muted">每队 1–6 人 · 支持镜像对决</span></div><div className="preset-bar"><label>预设小队<select aria-label="预设小队" value="" onChange={e=>{const p=presets[Number(e.target.value)];if(p){if(activeSide==='Y'){setTeamA(p.team);pruneAiSlots(p.team,teamB);}else{setTeamB(p.team);pruneAiSlots(teamA,p.team);}}}}><option value="">选择预设，替换当前编队</option>{presets.map((p,i)=><option key={i} value={i} disabled={!p.valid}>{p.format} · {p.team.map((s:string)=>ch(s)?.name||s).join(' + ')}{!p.valid?'（角色已禁用或已删除）':''}</option>)}</select></label><div className="team-random-actions"><button type="button" className="button compact-button" disabled={!poolSerials.length} onMouseEnter={()=>audio.playMenuCue('menu_hover')} onClick={randomizeCurrentTeam}><Dices size={15}/>随机当前队</button><button type="button" className="button compact-button" disabled={!canAddRandom} onMouseEnter={()=>audio.playMenuCue('menu_hover')} onClick={addRandomMember}><Plus size={15}/>随机 +1 人</button><button type="button" className="button compact-button" disabled={!poolSerials.length} onMouseEnter={()=>audio.playMenuCue('menu_hover')} onClick={randomizeBothTeams}><Shuffle size={15}/>随机双方</button></div></div><div className="formation-teams">{[['Y',teamA],['X',teamB]].map(([team,raw])=>{const list=raw as string[];return <section key={team as string} className={'formation-team '+(editTeam===team?'editing':'')}><button className="team-title" onClick={()=>setEditTeam(team as string)}><span className={'team-dot '+(team==='X'?'orange':'')}/><strong>{team==='Y'?'星辉小队':'晨曦小队'}</strong><Tag>{list.length} / 6</Tag>{editTeam===team&&<span className="selecting">正在编队</span>}</button><div className="formation-slots">{list.map(serial=>{const c=ch(serial);return c&&<div className="formation-slot" key={serial} style={styleColor(c.color)}><span className="mini-avatar"><Emblem name={c.emblem} size={24}/></span><div><strong>{c.name}</strong><small>{c.role}</small></div><IconButton title={'移除'+c.name} onClick={()=>{(team==='Y'?setTeamA:setTeamB)(list.filter(s=>s!==serial));}}><X size={14}/></IconButton>{!sim&&mode!=='watch'&&<AiCheckbox checked={aiSlots.includes(team+':'+serial)} label={`${team} ? ${c.name} AI`} onChange={checked=>setAiSlots(old=>checked?[...old,team+':'+serial]:old.filter(x=>x!==team+':'+serial))}/>}</div>;})}<button className="empty-slot" onClick={()=>setEditTeam(team as string)}><Plus size={20}/><span>选择角色加入</span></button></div></section>;})}</div><div className="pool-heading"><div className="tabs"><button className={!filter?'active':''} onClick={()=>setFilter('')}>全部角色 <span>{catalog.length}</span></button><button className={filter==='支援'?'active':''} onClick={()=>setFilter('支援')}>治疗与支援</button><button className={filter==='召唤'?'active':''} onClick={()=>setFilter('召唤')}>召唤与策略</button></div><span className="muted">点击卡牌或使用随机选取，加入{editTeam==='Y'?'星辉':'晨曦'}小队</span></div><div className="character-grid selection-grid">{selectableCatalog.map(c=><CharacterCard key={c.serial} character={c} selected={(editTeam==='Y'?teamA:teamB).includes(c.serial)} onClick={()=>toggleTeam(c.serial)} small/>)}</div></div>;
+  }
 
   function renderBoard(s: Snapshot) {
     const w=s.map.width,h=s.map.height,cell=60,pad=34;

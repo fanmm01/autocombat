@@ -6,10 +6,12 @@ import {
 } from '@shared/encyclopedia/skillDetail';
 import {
   PALETTE,
+  THEME,
   Stage,
   drawClippedText,
   drawPill,
   fillRoundRect,
+  hexToRgba,
   resolveFontSize,
   strokeRoundRect,
   type Rect,
@@ -172,7 +174,7 @@ function renderMeasuredBlocks(
         PALETTE.gold,
         `700 17px ${FONT_FAMILY}`,
       );
-      ctx.fillStyle = 'rgba(130, 146, 206, 0.28)';
+      ctx.fillStyle = THEME.surfaces.divider;
       ctx.fillRect(x, y + 25, maxWidth, 1);
       y += block.height;
     } else if (block.kind === 'paragraph') {
@@ -180,7 +182,7 @@ function renderMeasuredBlocks(
       y += block.height;
     } else if (block.kind === 'quote') {
       const boxH = block.height - 6;
-      fillRoundRect(ctx, x, y, maxWidth, boxH, 8, 'rgba(124, 92, 255, 0.12)');
+      fillRoundRect(ctx, x, y, maxWidth, boxH, 8, hexToRgba(PALETTE.violet, 0.12));
       ctx.fillStyle = accent;
       ctx.fillRect(x, y + 3, 4, boxH - 6);
       drawTextLines(ctx, block.lines, x + 14, y + 6, lh, PALETTE.textSub, bodyFont);
@@ -189,7 +191,7 @@ function renderMeasuredBlocks(
       if (block.style === 'levels') {
         let ly = y;
         block.items.forEach((it, idx) => {
-          const rowBg = idx % 2 === 0 ? 'rgba(255, 255, 255, 0.04)' : 'rgba(255, 255, 255, 0.015)';
+          const rowBg = idx % 2 === 0 ? THEME.surfaces.subtleFillAlt : THEME.surfaces.subtleFill;
           fillRoundRect(ctx, x, ly, maxWidth, it.height - 2, 6, rowBg);
           ctx.fillStyle = accent;
           ctx.fillRect(x, ly + 2, 3, it.height - 6);
@@ -206,11 +208,11 @@ function renderMeasuredBlocks(
       y += block.height;
     } else if (block.kind === 'table') {
       const tableH = block.height - 8;
-      fillRoundRect(ctx, x, y, maxWidth, tableH, 8, '#131930');
+      fillRoundRect(ctx, x, y, maxWidth, tableH, 8, PALETTE.bgInput);
       strokeRoundRect(ctx, x, y, maxWidth, tableH, 8, PALETTE.border, 1);
       let ry = y;
       if (block.headers && block.headerH > 0) {
-        fillRoundRect(ctx, x + 1, ry + 1, maxWidth - 2, block.headerH - 1, 7, '#1f284a');
+        fillRoundRect(ctx, x + 1, ry + 1, maxWidth - 2, block.headerH - 1, 7, PALETTE.bgCard);
         drawClippedText(ctx, block.headers[0], x + 10, ry + block.headerH / 2, block.keyW - 16, PALETTE.goldSoft, boldSmallFont);
         drawClippedText(ctx, block.headers[1], x + block.keyW + 10, ry + block.headerH / 2, block.valW - 16, PALETTE.goldSoft, boldSmallFont);
         ry += block.headerH;
@@ -219,19 +221,19 @@ function renderMeasuredBlocks(
       }
       block.rows.forEach((row, rIdx) => {
         if (rIdx % 2 === 1) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.028)';
+          ctx.fillStyle = THEME.surfaces.subtleFill;
           ctx.fillRect(x + 1, ry, maxWidth - 2, row.height);
         }
-        drawTextLines(ctx, row.keyLines, x + 10, ry + 7, smallLh, '#c9c2ea', boldSmallFont);
+        drawTextLines(ctx, row.keyLines, x + 10, ry + 7, smallLh, THEME.surfaces.accentSoftText, boldSmallFont);
         drawTextLines(ctx, row.valLines, x + block.keyW + 10, ry + 7, smallLh, PALETTE.textMain, smallFont);
         ry += row.height;
         if (rIdx < block.rows.length - 1) {
-          ctx.fillStyle = 'rgba(130, 146, 206, 0.22)';
+          ctx.fillStyle = THEME.surfaces.divider;
           ctx.fillRect(x, ry, maxWidth, 1);
         }
       });
       // Vertical divider
-      ctx.fillStyle = 'rgba(130, 146, 206, 0.24)';
+      ctx.fillStyle = THEME.surfaces.divider;
       ctx.fillRect(x + block.keyW, y + 1, 1, tableH - 2);
       y += block.height;
     }
@@ -374,12 +376,12 @@ export function renderSkillDetailView(
     let pillRight = rect.x + contentW - 14;
     if (detail.timing) {
       const tw = Math.min(120, Math.max(66, detail.timing.length * 14 + 22));
-      drawPill(ctx, pillRight - tw, curY + 14, tw, 24, '#242d52', '#4c5a92', detail.timing, '#c8c0f4', 13);
+      drawPill(ctx, pillRight - tw, curY + 14, tw, 24, PALETTE.bgPanel, PALETTE.borderBright, detail.timing, THEME.surfaces.accentSoftText, 13);
       pillRight -= tw + 8;
     }
     if (detail.phaseLabel) {
       const pw = Math.min(140, Math.max(66, detail.phaseLabel.length * 14 + 22));
-      drawPill(ctx, pillRight - pw, curY + 14, pw, 24, '#342466', '#8d74e6', detail.phaseLabel, '#e0d6ff', 13);
+      drawPill(ctx, pillRight - pw, curY + 14, pw, 24, hexToRgba(PALETTE.violet, 0.16), PALETTE.violet, detail.phaseLabel, PALETTE.violet, 13);
     }
 
     if (detail.ownerLabel) {
@@ -440,13 +442,13 @@ export function renderSkillDetailView(
       const gridY = curY + 38;
       const gridW = contentW - 24;
       const gridH = paramRows.reduce((s, r) => s + r.height, 0);
-      fillRoundRect(ctx, gridX, gridY, gridW, gridH, 8, '#141a32');
+      fillRoundRect(ctx, gridX, gridY, gridW, gridH, 8, PALETTE.bgInput);
       strokeRoundRect(ctx, gridX, gridY, gridW, gridH, 8, PALETTE.border, 1);
 
       let py = gridY;
       paramRows.forEach((row, rIdx) => {
         if (rIdx % 2 === 1) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.025)';
+          ctx.fillStyle = THEME.surfaces.subtleFill;
           ctx.fillRect(gridX + 1, py, gridW - 2, row.height);
         }
         row.items.forEach((cell, cIdx) => {
@@ -457,18 +459,18 @@ export function renderSkillDetailView(
             cx + 10,
             py + 15,
             labelW - 8,
-            '#a8a3ce',
+            PALETTE.textSub,
             boldSmallFont,
           );
           drawTextLines(ctx, cell.valLines, cx + labelW + 4, py + 7, smallLh, PALETTE.textMain, smallFont);
           if (paramCols === 2 && cIdx === 0) {
-            ctx.fillStyle = 'rgba(130, 146, 206, 0.22)';
+            ctx.fillStyle = THEME.surfaces.divider;
             ctx.fillRect(gridX + cellW, py, 1, row.height);
           }
         });
         py += row.height;
         if (rIdx < paramRows.length - 1) {
-          ctx.fillStyle = 'rgba(130, 146, 206, 0.22)';
+          ctx.fillStyle = THEME.surfaces.divider;
           ctx.fillRect(gridX, py, gridW, 1);
         }
       });
@@ -506,8 +508,8 @@ export function renderSkillDetailView(
 
     // 5. Mode adaptation notes card
     if (modeCardH > 0) {
-      fillRoundRect(ctx, rect.x, curY, contentW, modeCardH, 11, 'rgba(244, 200, 106, 0.09)');
-      strokeRoundRect(ctx, rect.x, curY, contentW, modeCardH, 11, 'rgba(244, 200, 106, 0.45)', 1.2);
+      fillRoundRect(ctx, rect.x, curY, contentW, modeCardH, 11, hexToRgba(PALETTE.gold, 0.10));
+      strokeRoundRect(ctx, rect.x, curY, contentW, modeCardH, 11, hexToRgba(PALETTE.gold, 0.45), 1.2);
       drawClippedText(
         ctx,
         detail.modeNotesTitle || '模式适配说明',
@@ -519,7 +521,7 @@ export function renderSkillDetailView(
       );
       let ny = curY + 38;
       for (const ls of modeNoteBlocks) {
-        drawTextLines(ctx, ls, rect.x + 16, ny, smallLh, '#f6dfb0', smallFont);
+        drawTextLines(ctx, ls, rect.x + 16, ny, smallLh, PALETTE.textMain, smallFont);
         ny += Math.max(1, ls.length) * smallLh + 6;
       }
     }
@@ -531,7 +533,7 @@ export function renderSkillDetailView(
   if (totalH > rect.h) {
     const thumbH = Math.max(28, (rect.h * rect.h) / totalH);
     const trackX = rect.x + rect.w - 6;
-    fillRoundRect(ctx, trackX, rect.y, 4, rect.h, 2, 'rgba(130, 146, 206, 0.25)');
+    fillRoundRect(ctx, trackX, rect.y, 4, rect.h, 2, THEME.surfaces.scrollTrack);
     fillRoundRect(
       ctx,
       trackX,

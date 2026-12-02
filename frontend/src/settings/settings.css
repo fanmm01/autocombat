@@ -38,6 +38,9 @@
 .settings-bgm-head h3 { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:600; color:#5e4f7d; }
 .settings-bgm-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
 .settings-bgm-grid .field { margin:8px 0; max-width:none; }
+.settings-bgm-loop { flex-wrap:wrap; gap:12px; }
+.settings-bgm-loop-group { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.settings-bgm-loop-btn.active { background:#eae3f4; border-color:#c6b2ea; color:#5d4795; font-weight:600; }
 .settings-bgm-volume { border-bottom:0; padding-bottom:4px; }
 .settings-bgm-volume input[type=range] { width:200px; max-width:100%; }
 @media(max-width:1000px) { .settings-layout { grid-template-columns:1fr; gap:16px; }.settings-nav { flex-direction:row; overflow-x:auto; position:static; }.settings-nav button { white-space:nowrap; }.settings-content { padding:20px; } }

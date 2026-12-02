@@ -331,3 +331,72 @@ def settle_reset(t):
 
 def finished(s):
     return s['winner'] is not None or s.get('skipped', False)
+
+
+def schedule_wave(s):
+    """Scheduling wave key enforcing strict round barriers across all formats.
+
+    NBA play-in preserves per-conference round IDs ('PIA'/'PIB') for per-round
+    BO overrides, while scheduling both conferences simultaneously in two waves:
+    PI1 (opening games) -> PI2 (elimination/qualifier games) -> R16.
+    """
+    if s.get('conference'):
+        has_dep = any(isinstance(s.get(k), str) and s[k].startswith(('W:', 'L:')) for k in ('a', 'b'))
+        return 'PI2' if has_dep else 'PI1'
+    return s.get('round') or s.get('stage')
+
+
+def series_progress(s):
+    """Number of games completed in a series (works even when tests set score directly)."""
+    games = len(s.get('games') or ())
+    score = s.get('score') or (0, 0)
+    return max(games, int(score[0]) + int(score[1]))
+
+
+def playable_series(t):
+    """All unfinished series whose participants are both determined."""
+    series = t.get('series') or []
+    if not series:
+        return []
+    if t.get('playoff', {}).get('format') == 'nba16':
+        pending = [s for s in series if s.get('conference') and not finished(s)]
+        if pending:
+            return [s for s in pending if participant(t, s['a']) is not None and participant(t, s['b']) is not None]
+    return [s for s in series if not finished(s)
+            and participant(t, s['a']) is not None and participant(t, s['b']) is not None]
+
+
+def active_wave(t):
+    """Earliest wave (by first appearance in series order) that still has unfinished series."""
+    series = t.get('series') or []
+    seen = {}
+    for s in series:
+        wave = schedule_wave(s)
+        if wave not in seen:
+            seen[wave] = False
+        if not finished(s):
+            seen[wave] = True
+    for wave, has_unfinished in seen.items():
+        if has_unfinished:
+            return wave
+    return None
+
+
+def pick_interleaved(t, candidates):
+    """Pick the least-progressed series (game-by-game interleaving), breaking ties by bracket order."""
+    if not candidates:
+        return None
+    index = {s['id']: i for i, s in enumerate(t.get('series') or ())}
+    return min(candidates, key=lambda s: (series_progress(s), index.get(s['id'], len(index))))
+
+
+def next_scheduled_series(t, wave=None):
+    """Next game's series under strict round barriers and simultaneous game-by-game interleaving."""
+    playable = playable_series(t)
+    if not playable:
+        return None
+    target_wave = wave if wave is not None else active_wave(t)
+    pool = [s for s in playable if schedule_wave(s) == target_wave]
+    if not pool and wave is None:
+        pool = playable
+    return pick_interleaved(t, pool)

@@ -18,8 +18,8 @@ export function sourceLabel(source: number | string, team: (id: number) => strin
   return source.slice(2) + (source.startsWith('W:') ? ' 胜者' : ' 负者');
 }
 
-export function PlayoffGraph({ series, display, team, preview = false, selected = '', onSelect }: {
-  series: Effect[]; display: string; team: (id: number) => string; preview?: boolean; selected?: string; onSelect: (s: Effect) => void;
+export function PlayoffGraph({ series, display, team, preview = false, selected = '', nextSeries = '', onSelect }: {
+  series: Effect[]; display: string; team: (id: number) => string; preview?: boolean; selected?: string; nextSeries?: string; onSelect: (s: Effect) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [paths, setPaths] = useState<{ id: string; d: string }[]>([]);
@@ -52,7 +52,7 @@ export function PlayoffGraph({ series, display, team, preview = false, selected 
       {series.filter(s => (s.round || s.stage) === round).map(s => <button type="button" key={s.id} data-series={s.id} className={'series-card ' + (selected === (preview ? s.round : s.id) ? 'selected' : '')} onClick={() => onSelect(s)}>
         <strong>{s.id} · BO{s.best_of}</strong>
         {(['a', 'b'] as const).map((key, i) => <span key={key}>{!preview && s['team_' + key] != null ? team(s['team_' + key]) : sourceLabel(s[key], team)} {!preview && <b>{s.score[i]}</b>}</span>)}
-        <small>{preview ? '点击设置本轮 BO' : s.skipped ? '无需重置，已跳过' : s.winner != null ? `${team(s.winner)} 晋级` : s.conditional ? '败者组冠军赢下总决赛后进行' : s.team_a != null && s.team_b != null ? '可进行' : '等待前序比赛'}</small>
+        <small>{preview ? '点击设置本轮 BO' : s.skipped ? '无需重置，已跳过' : s.winner != null ? `${team(s.winner)} 晋级` : s.conditional ? '败者组冠军赢下总决赛后进行' : s.team_a != null && s.team_b != null ? (nextSeries === s.id ? '下一场 · 可进行' : '可进行') : '等待前序比赛'}</small>
         {s.games?.some((g: Effect) => g.manual) && <small>含人工接管场次</small>}
       </button>)}
     </div>)}

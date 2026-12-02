@@ -1,8 +1,8 @@
 import pageCopy from '../data/pageCopy.json';
 import { useEffect, useState } from 'react';
-import { Check, Music, Plus, RotateCcw, Save, Settings2, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
+import { Check, Music, Plus, Repeat, Repeat1, RotateCcw, Save, Settings2, Shuffle, Trash2, ArrowUp, ArrowDown } from 'lucide-react';
 import { api, type Character, type Effect } from '../shared/types';
-import { BGM_TRACKS, getBgmTrack, type BgmPlaybackMode, type BgmTrackId } from '../shared/bgm';
+import { BGM_LOOP_MODES, BGM_LOOP_MODE_LABELS, BGM_TRACKS, getBgmTrack, type BgmLoopMode, type BgmPlaybackMode, type BgmTrackId } from '../shared/bgm';
 import { useAppAudio } from '../shared/browserAudio';
 import { useConfirm } from '../shared/ConfirmDialog';
 import { type Preferences, type SettingsResponse, type SettingsValues, type SettingField } from './settings';
@@ -133,9 +133,9 @@ export function SettingsPage({ preferences, onPreferences, onSaved, onDirty, cat
           </label>
           <div className="settings-bgm-grid">
             <label className="field">
-              播放模式
+              切歌模式
               <select
-                aria-label="播放模式"
+                aria-label="切歌模式"
                 value={audio.prefs.mode}
                 onChange={e => {
                   audio.playMenuCue('menu_tab');
@@ -164,6 +164,33 @@ export function SettingsPage({ preferences, onPreferences, onSaved, onDirty, cat
                 ))}
               </select>
             </label>
+          </div>
+          <div className="settings-row settings-bgm-loop">
+            <span>
+              <strong>循环方式</strong>
+              <small>无切歌指令时，当前曲目播完后的续播策略（默认顺序播放）</small>
+            </span>
+            <div className="settings-bgm-loop-group" role="group" aria-label="背景音乐循环方式">
+              {BGM_LOOP_MODES.map((lm: BgmLoopMode) => {
+                const active = audio.prefs.loopMode === lm;
+                return (
+                  <button
+                    key={lm}
+                    type="button"
+                    className={`button subtle compact-button settings-bgm-loop-btn ${active ? 'active' : ''}`}
+                    aria-pressed={active}
+                    onMouseEnter={() => audio.playMenuCue('menu_hover')}
+                    onClick={() => {
+                      audio.playMenuCue('menu_tab');
+                      audio.setLoopMode(lm);
+                    }}
+                  >
+                    {lm === 'single' ? <Repeat1 size={14} /> : lm === 'shuffle' ? <Shuffle size={14} /> : <Repeat size={14} />}
+                    <span>{BGM_LOOP_MODE_LABELS[lm]}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
           <label className="settings-row settings-bgm-volume">
             <span>

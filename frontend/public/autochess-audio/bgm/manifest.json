@@ -100,6 +100,22 @@
       "rms_dbfs": -16.23,
       "peak_dbfs": -1.13,
       "initial_silence_ms": 14.9
+    },
+    {
+      "id": "wonderland_capriccio",
+      "title": "梦游仙境绮想曲",
+      "albumTrack": "17. 梦游仙境绮想曲",
+      "style": "迷幻重编纯音乐",
+      "file": "17_wonderland_capriccio.mp3",
+      "url": "/ui/autochess-audio/bgm/17_wonderland_capriccio.mp3",
+      "defaultContexts": [],
+      "duration_s": 428.3,
+      "bitrate_kbps": 128,
+      "sample_rate": 44100,
+      "bytes": 6853737,
+      "rms_dbfs": -19.97,
+      "peak_dbfs": -1.55,
+      "initial_silence_ms": 0.54
     }
   ]
 }

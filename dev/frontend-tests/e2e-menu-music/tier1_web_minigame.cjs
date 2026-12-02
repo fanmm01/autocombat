@@ -26,6 +26,7 @@ const CANONICAL_BGM_FILES = [
   '10_birds_fish_scherzo.mp3',
   '11_life_development.mp3',
   '16_doomed_earth.mp3',
+  '17_wonderland_capriccio.mp3',
 ];
 
 const CORE_SFX_FILES = [
@@ -292,7 +293,20 @@ async function run({ baseUrl } = {}) {
             `Expected AutoChess shop SFX play events after menu SFX (${menuSfxPlays.length} -> ${summary.sfxPlays.length})`
           );
           assert.ok(summary.bgmPlays.length >= 1, 'Expected AutoChess BGM play event with /bgm/ source');
-          assert.ok(summary.bgmPlays.some((e) => e.loop === true), 'Expected BGM audio element to set loop=true');
+          assert.ok(summary.bgmPlays.some((e) => e.loop === false), 'Expected default BGM sequential playback to set loop=false');
+          const modeBtn = page.locator('.ac-topbar-bgm-mode').first();
+          if ((await modeBtn.count()) > 0 && (await modeBtn.isVisible().catch(() => false))) {
+            await modeBtn.click();
+            await page.waitForTimeout(120);
+            const singleLoop = await page.evaluate(() => {
+              const bgmEl = window.__audioElements.find((el) => (el.currentSrc || el.src || '').includes('/bgm/'));
+              return Boolean(bgmEl && bgmEl.loop === true);
+            });
+            assert.equal(singleLoop, true, 'Expected clicking BGM mode button to enable single-track loop (loop=true)');
+            await modeBtn.click();
+            await modeBtn.click();
+            await page.waitForTimeout(80);
+          }
           await waitForAudioSpyIdle(collector);
           assertCleanRuntime(collector);
           return {
@@ -534,8 +548,16 @@ async function run({ baseUrl } = {}) {
             `Expected single dedicated BGM InnerAudioContext, got ${JSON.stringify(bgmInfo.bgmContexts)}`
           );
           assert.ok(bgmInfo.bgmPlays.length >= 1, 'Expected BGM InnerAudioContext.play() after unlock');
-          assert.equal(bgmInfo.bgmContexts[0].loop, true, 'Expected BGM InnerAudioContext.loop === true');
-          return bgmInfo;
+          assert.equal(bgmInfo.bgmContexts[0].loop, false, 'Expected default sequential BGM InnerAudioContext.loop === false');
+          const firstSrc = bgmInfo.bgmContexts[0].src;
+          await page.evaluate(() => window.__wxMock.emitBgmEnded());
+          await page.waitForTimeout(250);
+          const afterEndedSrc = await page.evaluate(() => {
+            const bgm = window.__wxMock.state.audioContexts.find((c) => c.src.includes('.mp3'));
+            return bgm ? bgm.src : '';
+          });
+          assert.notEqual(afterEndedSrc, firstSrc, 'Expected sequential BGM playback to advance track when current track ends');
+          return { ...bgmInfo, afterEndedSrc };
         } finally {
           await ctx.close();
         }

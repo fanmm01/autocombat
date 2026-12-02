@@ -465,11 +465,23 @@ async function run({ baseUrl } = {}) {
           const { errors } = await bootMiniGameDistInPage(page, REPO_ROOT);
           await page.evaluate(() => window.__wxMock.tapText('星序棋盘 · 常态局'));
           await page.waitForFunction(
-            () => Boolean(window.__wxMock?.state?.mainCanvasSpy?.findText('4人常态演习')),
+            () => Boolean(window.__wxMock?.state?.mainCanvasSpy?.findText('常态演习局')),
             null,
             { timeout: 5000 }
           );
-          await page.evaluate(() => window.__wxMock.tapText('4人常态演习'));
+          await page.evaluate(() => window.__wxMock.tapText('常态演习局'));
+          await page.waitForFunction(
+            () => Boolean(window.__wxMock?.state?.mainCanvasSpy?.findText('4 人局')),
+            null,
+            { timeout: 5000 }
+          );
+          await page.evaluate(() => window.__wxMock.tapText('4 人局'));
+          await page.waitForFunction(
+            () => Boolean(window.__wxMock?.state?.mainCanvasSpy?.findText('开启 4 人演习')),
+            null,
+            { timeout: 5000 }
+          );
+          await page.evaluate(() => window.__wxMock.tapText('开启 4 人演习'));
           await page.waitForFunction(
             () => Boolean(window.__wxMock?.state?.mainCanvasSpy?.findText('开始战斗')),
             null,
@@ -594,7 +606,8 @@ async function run({ baseUrl } = {}) {
           await page.evaluate(() => window.__wxMock.tapText('← 返回体系'));
           await waitLabel('经典战术对决');
           await page.evaluate(() => window.__wxMock.tapText('经典战术对决'));
-          await waitLabel('自由对战');
+          await waitLabel('← 返回体系');
+          await waitLabel('手动对决');
           await page.evaluate(() => window.__wxMock.tapText('自由对战'));
           await waitLabel('← 大厅');
           await page.evaluate(() => window.__wxMock.tapText('← 大厅'));

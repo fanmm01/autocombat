@@ -10,6 +10,8 @@
   "subpackages": [
     { "name": "bgm1", "root": "subpkg-bgm-1/" },
     { "name": "bgm2", "root": "subpkg-bgm-2/" },
-    { "name": "bgm3", "root": "subpkg-bgm-3/" }
+    { "name": "bgm3", "root": "subpkg-bgm-3/" },
+    { "name": "bgm4", "root": "subpkg-bgm-4/" },
+    { "name": "portraits", "root": "subpkg-portraits/" }
   ]
 }

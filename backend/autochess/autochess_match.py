@@ -101,7 +101,7 @@ class AutoChessMatch:
     ):
         self.id = match_id or f'ac_{uuid.uuid4().hex[:10]}'
         self.mode = mode if mode in ('lobby4', 'pve12', 'pvp_room', 'ranked') else 'lobby4'
-        self.ruleset = normalize_ruleset(ruleset) if self.mode in ('lobby4', 'ranked') else 'standard'
+        self.ruleset = normalize_ruleset(ruleset) if self.mode in ('lobby4', 'ranked', 'pvp_room') else 'standard'
         self.ranked_tier = ranked_tier if ranked_tier in RANK_TIER_BY_ID else 'bronze'
         if self.mode == 'lobby4':
             if player_count is None:
@@ -2366,7 +2366,7 @@ class AutoChessMatch:
             8 if obj.mode == 'ranked' else (1 if obj.mode == 'pve12' else 4)
         )
         obj.player_count = int(data.get('player_count') or inferred_pc)
-        obj.ruleset = normalize_ruleset(data.get('ruleset')) if obj.mode in ('lobby4', 'ranked') else 'standard'
+        obj.ruleset = normalize_ruleset(data.get('ruleset')) if obj.mode in ('lobby4', 'ranked', 'pvp_room') else 'standard'
         obj.ranked_tier = data.get('ranked_tier', 'bronze')
         obj.ranked_settlement = copy.deepcopy(data.get('ranked_settlement'))
         raw_pc = data.get('pool_counts')

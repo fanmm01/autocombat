@@ -693,6 +693,7 @@ class AutoChessUI:
             'code': code,
             'name': room.get('name', f'房间 {code}'),
             'status': room.get('status', 'waiting'),
+            'ruleset': normalize_ruleset(room.get('ruleset')),
             'arena_preset': room.get('arena_preset', 'autochess_standard'),
             'max_players': int(room.get('max_players', 4)),
             'fill_bots': bool(room.get('fill_bots', True)),
@@ -762,7 +763,9 @@ class AutoChessUI:
             acc = self._require_account()
         except AuthError as exc:
             return self._auth_err(exc)
-        records, cursor = self._summary_page(_ROOM_KIND, member=acc['id'])
+        raw_ruleset = request.args.get('ruleset')
+        ruleset_filter = raw_ruleset if raw_ruleset in ('standard', 'half_hs') else None
+        records, cursor = self._summary_page(_ROOM_KIND, member=acc['id'], ruleset=ruleset_filter)
         items = []
         for rec in records:
             code = rec.get('code') or rec.get('id')
@@ -774,6 +777,7 @@ class AutoChessUI:
                     'code': code,
                     'name': room.get('name', f'房间 {code}'),
                     'status': room.get('status', 'waiting'),
+                    'ruleset': normalize_ruleset(room.get('ruleset')),
                     'arena_preset': room.get('arena_preset', 'autochess_standard'),
                     'max_players': int(room.get('max_players', 4)),
                     'fill_bots': bool(room.get('fill_bots', True)),
@@ -793,6 +797,7 @@ class AutoChessUI:
         except AuthError as exc:
             return self._auth_err(exc)
         payload = self.c['body']() or {}
+        ruleset = normalize_ruleset(payload.get('ruleset'))
         arena = str(payload.get('arena_preset') or 'autochess_standard')
         if arena not in ARENA_PRESETS:
             arena = 'autochess_standard'
@@ -812,6 +817,7 @@ class AutoChessUI:
                 'name': name,
                 'host_account_id': acc['id'],
                 'status': 'waiting',
+                'ruleset': ruleset,
                 'arena_preset': arena,
                 'max_players': max_players,
                 'fill_bots': fill_bots,
@@ -934,6 +940,8 @@ class AutoChessUI:
                         room['name'] = cleaned_name
                 if 'arena_preset' in payload and payload['arena_preset'] in ARENA_PRESETS:
                     room['arena_preset'] = payload['arena_preset']
+                if 'ruleset' in payload:
+                    room['ruleset'] = normalize_ruleset(payload.get('ruleset'))
                 if 'max_players' in payload:
                     mp = max(2, min(4, int(payload['max_players'] or 4)))
                     if mp < len(room['members']):
@@ -990,6 +998,7 @@ class AutoChessUI:
                 new_match = AutoChessMatch(
                     match_id=f"room_{room['code']}_{secrets.token_hex(2)}",
                     mode='pvp_room',
+                    ruleset=normalize_ruleset(room.get('ruleset')),
                     arena_preset=room.get('arena_preset', 'autochess_standard'),
                     seed=payload.get('seed'),
                     human_players=human_players,

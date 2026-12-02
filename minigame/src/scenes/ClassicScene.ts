@@ -1,7 +1,13 @@
 import { classicCatalog, classicRequest as api, classicRequestId, getClassicProfile, getClassicRoom,
   type BattleEvent, type Character, type ClassicChoice, type ClassicPoll, type ClassicProfile, type ClassicRoom, type Effect } from '../net/classicApi';
 import { ClassicPlayback } from '../rendering/classicPlayback';
-import { ClassicVfx, classicPoses } from '../rendering/classicVfx';
+import { ClassicVfx, classicPoses, classifyClassicCueImpact } from '../rendering/classicVfx';
+import {
+  drawPortraitCircleWithEmblem,
+  drawPortraitWithEmblem,
+  portraitRegistry,
+} from '../rendering/portraits';
+import { UltimateCutinPlayer } from '../rendering/ultimateCutin';
 import {
   classicBarWidth,
   classicSummonStackCount,
@@ -15,15 +21,30 @@ import {
 import { MotionQuality, type Quality } from '../rendering/combatMotion';
 import { ringHit, ringPage, ringPoints, type RingOption } from '../components/classicGesture';
 import { classicSaveKey, recentClassicSaves, type ClassicSave } from '../components/classicSaves';
+import {
+  buildTournamentResults,
+  extractPodium,
+  filterSeriesList,
+  findFocusRoundOffset,
+  findFocusSeries,
+  groupAdvancementSet,
+  isSeriesFinished,
+  isSeriesPlayable,
+  qualificationZone,
+  traceSeriesPath,
+  type TournamentResultFilter,
+  type TournamentSeriesFilter,
+} from '../components/classicTournament';
 import { DEFAULT_COMBAT_SPEED, PLAYBACK_SPEEDS, TOURNAMENT_SIMULATION_MODES, type PlaybackSpeed,
   type TournamentSimulationMode } from '@shared/shared/playbackSettings';
 import { signatureFor, type SkillVfx } from '@shared/classic/skillVfx';
+import { pickRandomRoster } from '@shared/classic/randomSelection';
 import { resolveClassicSkillDetail, stripEncyclopediaMarkup } from '@shared/encyclopedia/skillDetail';
 import { renderSkillDetailView, wrapCanvasLines } from '../components/skillDetailView';
 import { readStorage, writeStorage } from '../platform/wechat/storage';
 import { LongPoller } from '../net/poller';
-import { PALETTE as P, Stage, drawButton, drawCircleButton, drawClippedText, drawEmblemBadge,
-  drawGlassPanel, drawPill, drawProgressBar, fillRoundRect, resolveFontSize, strokeRoundRect, type Circle, type Rect } from '../rendering/ui';
+import { PALETTE as P, THEME, Stage, drawButton, drawCircleButton, drawClippedText, drawEmblemBadge,
+  drawGlassPanel, drawPill, drawProgressBar, fillRoundRect, hexToRgba, resolveFontSize, strokeRoundRect, type Circle, type Rect } from '../rendering/ui';
 import { ApiError, getSavedPlayerName } from '../platform/wechat/transport';
 
 type Side = 'Y' | 'X' | 'spectator';
@@ -162,10 +183,15 @@ export class ClassicScene {
   private tournamentSimulationMode: TournamentSimulationMode = 'direct';
   private series = '';
   private bracketOffset = 0;
+  private groupFilter = 'ALL';
+  private seriesFilter: TournamentSeriesFilter = 'all';
+  private resultFilter: TournamentResultFilter = 'all';
+  private replayModal: { title: string; lines: string[]; logs: string[]; tab: 'hp' | 'logs'; live: boolean } | null = null;
   private advanceAfterFollow = false;
   private readonly poller: LongPoller;
   private readonly playback = new ClassicPlayback();
   private readonly vfx = new ClassicVfx();
+  private readonly cutin = new UltimateCutinPlayer();
   private readonly motionQuality = new MotionQuality();
   private quality: Quality = 'standard';
   private baselineNext = false;
@@ -174,7 +200,7 @@ export class ClassicScene {
   private resultSounded = true;
   private openingAt = 0;
 
-  get animating(): boolean { return this.view === 'room' && this.playback.animating; }
+  get animating(): boolean { return this.view === 'room' && (this.playback.animating || this.cutin.hasActive); }
 
   constructor(
     private stage: Stage,
@@ -201,7 +227,8 @@ export class ClassicScene {
       this.mode = initialMode;
     }
     this.room = null;
-    this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.motionQuality.reset();
+    this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.cutin.clear(); this.motionQuality.reset();
+    void portraitRegistry.ensureSubpackage();
     this.stage.feedback.setCombat(false);
     this.stage.bgm.setSceneContext('setup');
     this.tournament = null;
@@ -223,6 +250,7 @@ export class ClassicScene {
       if (epoch !== this.epoch || account !== this.getAccountId()) return;
       this.profile = profile;
       this.catalog = catalog;
+      portraitRegistry.preload(catalog.map(c => c.serial));
       this.matches = matches.matches;
       this.tournaments = tournaments;
       const defaults = settings.values?.PLAYOFF_CONFIG ?? settings.effective?.PLAYOFF_CONFIG ?? settings.PLAYOFF_CONFIG;
@@ -235,13 +263,13 @@ export class ClassicScene {
   onLeave(): void {
     this.navigation++;
     this.active = false; this.epoch++; this.roomSession++; this.poller.stop(); this.cancelGesture();
-    this.playback.reset(null); this.vfx.clear(); this.recovery = null; this.stage.feedback.setCombat(false); this.stage.cancelTouch();
+    this.playback.reset(null); this.vfx.clear(); this.cutin.clear(); this.recovery = null; this.stage.feedback.setCombat(false); this.stage.cancelTouch();
   }
   setForeground(value: boolean): void {
     this.foreground = value;
     this.roomSession++; this.baselineNext = true; this.recovery = null;
     this.choicesLoading = -1; this.choicesRevision = -1;
-    this.playback.reset(this.room); this.vfx.clear(); this.motionQuality.reset(); this.cancelGesture();
+    this.playback.reset(this.room); this.vfx.clear(); this.cutin.clear(); this.motionQuality.reset(); this.cancelGesture();
     this.stage.cancelTouch(); this.busy = false;
     this.poller.setForeground(value);
     if (value && this.room) void this.recoverHistory(true);
@@ -288,6 +316,12 @@ export class ClassicScene {
       if (outcome === 'gap' && !this.recovery) void this.recoverHistory();
       if (previous && !previous.classic.started && room.classic.started && room.snapshot.state.phase === 'active') {
         this.openingAt = Date.now(); this.stage.feedback.setCombat(true); this.stage.feedback.play('augment', true);
+        this.stage.triggerBattleTransition({
+          kind: 'round_combat',
+          title: '经典对决 · 正式开战',
+          subtitle: `${this.sideTeamName('Y', room)} VS ${this.sideTeamName('X', room)}`,
+          accent: P.gold,
+        });
       }
       if (room.snapshot.state.phase === 'ended' && previous?.snapshot.state.phase !== 'ended') this.resultSounded = false;
     }
@@ -515,6 +549,13 @@ export class ClassicScene {
     this.initiativeScroll = 0;
     this.prepScroll = 0;
     this.roomState(room, [], true);
+    this.stage.triggerBattleTransition({
+      kind: 'enter_match',
+      title: room.classic.tournament_id ? '星光锦标赛 · 进入战场' : '经典对决 · 进入战场',
+      subtitle: `${this.sideTeamName('Y', room)} VS ${this.sideTeamName('X', room)}`,
+      accent: P.gold,
+      emblem: room.classic.tournament_id ? 'giant' : 'scythe',
+    });
     const tournamentId = room.classic.tournament_id;
     const id = tournamentId ?? room.classic.id;
     if (typeof id === 'string') this.rememberSave({ kind: tournamentId ? 'tournament' : 'match', id, view: 'room', roomCode: room.code, openedAt: Date.now() });
@@ -663,7 +704,12 @@ export class ClassicScene {
     this.roomSession++; this.playback.reset(null); this.vfx.clear(); this.stage.feedback.setCombat(false);
     this.room = null;
     this.overlay = '';
+    this.replayModal = null;
     this.series = '';
+    this.groupFilter = 'ALL';
+    this.seriesFilter = 'all';
+    this.resultFilter = 'all';
+    this.bracketOffset = 0;
     this.tournamentTab = t.phase === 'regular' ? '排名' : '赛图';
     this.scroll = 0;
     this.poller.stop();
@@ -714,9 +760,9 @@ export class ClassicScene {
   private returnToSetup(): void {
     this.navigation++; this.runToken++; this.busy = false; this.poller.stop(); this.roomSession++;
     this.advanceAfterFollow = false;
-    this.playback.reset(null); this.vfx.clear(); this.stage.cancelTouch(); this.stage.feedback.setCombat(false);
+    this.playback.reset(null); this.vfx.clear(); this.cutin.clear(); this.stage.cancelTouch(); this.stage.feedback.setCombat(false);
     this.stage.bgm.setSceneContext('setup');
-    this.view = 'setup'; this.room = null; this.tournament = null; this.scroll = 0; this.overlay = '';
+    this.view = 'setup'; this.room = null; this.tournament = null; this.scroll = 0; this.overlay = ''; this.replayModal = null;
   }
 
   private async fetchClassicTournaments(): Promise<Effect[]> {
@@ -870,6 +916,7 @@ export class ClassicScene {
 
   private async advance(op: string): Promise<void> {
     if (!this.tournament) return;
+    if (op === 'pause') this.advanceAfterFollow = false;
     const id = this.tournament.id, navigation = this.navigation;
     try {
       const updated = await this.post<Effect>(`${this.tourPath}/advance`, { op, revision: this.tournament.revision,
@@ -984,6 +1031,7 @@ export class ClassicScene {
       return;
     }
     const wasFallen = this.overlay === 'fallen';
+    if (this.overlay === 'log') this.replayModal = null;
     this.wikiReturnOverlay = '';
     this.show('');
     if (wasFallen) {
@@ -1015,6 +1063,50 @@ export class ClassicScene {
     this.quality = this.motionQuality.sample(now, this.animating, this.stage.feedback.settings.quality);
     const started = this.playback.update(now, this.quality === 'minimal', this.quality === 'standard');
     this.vfx.add(started, this.quality, this.room?.speed ?? 1);
+    if (this.view === 'room' && this.room && started.length) {
+      const siblingSteps = started.map(c => c.step);
+      const liveUnits = this.room.snapshot.units;
+      const round = this.room.snapshot.state.round;
+      for (const cue of started) {
+        const impactTier = classifyClassicCueImpact(cue.step, this.room.snapshot);
+        if (impactTier) {
+          this.stage.feedback.triggerCombatImpact(impactTier, this.room.speed ?? 1, this.stage.bgm);
+        }
+        const uid = cue.step.uid;
+        if (!uid) continue;
+        const unit = liveUnits.find(u => u.uid === uid) ?? cue.before.units.find(u => u.uid === uid);
+        if (!unit || unit.summon || !unit.serial) continue;
+        const ch = this.character(unit.serial);
+        const triggered = this.cutin.observeStep(
+          cue.step,
+          {
+            uid: unit.uid,
+            serial: unit.serial,
+            name: unit.name || ch?.name || unit.serial,
+            team: unit.team === 'X' ? 'X' : 'Y',
+            color: ch?.color,
+            emblem: ch?.emblem,
+          },
+          `classic:${this.room.code}:${cue.id}`,
+          now,
+          this.room.speed ?? 1,
+          this.quality,
+          round,
+          siblingSteps,
+        );
+        if (triggered) {
+          this.vfx.motion.triggerUltimateImpact(
+            this.playback.time,
+            this.quality,
+            this.room.speed ?? 1,
+            unit.team === 'X' ? -1 : 1,
+            this.boardPoints.get(unit.uid),
+            ch?.color ?? '#f4c86a',
+          );
+          this.stage.feedback.triggerCombatImpact('ultimate', this.room.speed ?? 1, this.stage.bgm);
+        }
+      }
+    }
     if (this.quality === 'minimal' || !this.playback.cues.length) this.vfx.clear();
     if (this.view === 'room' && this.room) {
       this.stage.feedback.setCombat(this.room.snapshot.state.phase === 'active' || this.playback.blocked);
@@ -1029,18 +1121,20 @@ export class ClassicScene {
     const left = Math.max(22, this.stage.safeLeft), right = 1280 - Math.max(22, this.stage.safeRight);
     if (this.view === 'room') {
       ctx.fillStyle = P.bgDeep; ctx.fillRect(0, 0, 1280, 720);
-      const glow = ctx.createRadialGradient(640, 380, 40, 640, 380, 560);
-      glow.addColorStop(0, 'rgba(42, 54, 96, 0.36)');
-      glow.addColorStop(0.65, 'rgba(20, 26, 52, 0.16)');
-      glow.addColorStop(1, 'rgba(14, 17, 32, 0)');
-      ctx.fillStyle = glow; ctx.fillRect(0, 0, 1280, 720);
+      if (THEME.surfaces.showBackdropStars) {
+        const glow = ctx.createRadialGradient(640, 380, 40, 640, 380, 560);
+        glow.addColorStop(0, 'rgba(42, 54, 96, 0.36)');
+        glow.addColorStop(0.65, 'rgba(20, 26, 52, 0.16)');
+        glow.addColorStop(1, 'rgba(14, 17, 32, 0)');
+        ctx.fillStyle = glow; ctx.fillRect(0, 0, 1280, 720);
+      }
       this.renderBattleTopHud(left, right);
     } else {
       this.stage.menuBgmExpanded = true;
       this.stage.drawMenuBackdrop(ctx, '#4f3fa2');
-      fillRoundRect(ctx, 0, 0, 1280, 64, 0, 'rgba(18, 23, 44, 0.92)');
+      fillRoundRect(ctx, 0, 0, 1280, 64, 0, THEME.surfaces.topbarBg);
       this.stage.drawTopbarSheen(ctx, 64);
-      ctx.fillStyle = 'rgba(104, 124, 186, 0.32)';
+      ctx.fillStyle = THEME.surfaces.topbarBorder;
       ctx.fillRect(0, 63, 1280, 1);
       drawButton(this.stage, ctx, { x: left, y: 12, w: 114, h: 42 }, this.view === 'setup' ? '← 大厅' : '← 返回', () => {
         if (this.view === 'setup') this.back();
@@ -1053,6 +1147,9 @@ export class ClassicScene {
     if (this.view === 'tournament') this.renderTournament(left, right);
     if (this.view === 'room') this.renderRoom(left, right);
     if (this.ring) this.renderRing();
+    if (this.view === 'room' && this.cutin.hasActive) {
+      this.cutin.render(ctx, now, this.quality);
+    }
     const overlayT = this.stage.stepModalSpring('classic-overlay', Boolean(this.overlay));
     const overlayKind = this.overlay || this.lastOverlay;
     if ((this.overlay || overlayT > 0.02) && overlayKind) {
@@ -1061,21 +1158,7 @@ export class ClassicScene {
       this.stage.menuFeedback = false;
     }
     if (this.playback.caughtUpUntil > now) {
-      drawPill(ctx, 540, 664, 200, 30, 'rgba(18, 24, 46, 0.90)', P.borderBright, '已同步最新战况', P.textSub, 16);
-    }
-    if (this.view === 'room' && this.openingAt && now - this.openingAt < 650 && this.quality !== 'minimal') {
-      const alpha = Math.sin((now - this.openingAt) / 650 * Math.PI);
-      ctx.save(); ctx.globalAlpha = alpha;
-      const band = ctx.createLinearGradient(260, 294, 1020, 294);
-      band.addColorStop(0, 'rgba(38, 28, 72, 0)');
-      band.addColorStop(0.22, 'rgba(38, 28, 72, 0.92)');
-      band.addColorStop(0.78, 'rgba(38, 28, 72, 0.92)');
-      band.addColorStop(1, 'rgba(38, 28, 72, 0)');
-      ctx.fillStyle = band; ctx.fillRect(260, 258, 760, 72);
-      ctx.fillStyle = 'rgba(244, 200, 106, 0.72)';
-      ctx.fillRect(360, 258, 560, 1.5); ctx.fillRect(360, 328.5, 560, 1.5);
-      drawClippedText(ctx, '经典对决 · 开战', 640, 295, 420, P.gold, '700 26px "PingFang SC", sans-serif', 'center', 'middle');
-      ctx.restore();
+      drawPill(ctx, 540, 664, 200, 30, THEME.surfaces.toastBg, P.borderBright, '已同步最新战况', P.textSub, 16);
     }
   }
 
@@ -1105,14 +1188,22 @@ export class ClassicScene {
     [1, 2, 3, 4].forEach((size, i) => this.button({ x: left + 121 + i * 87, y: 150, w: 80, h: 40 }, `${size} 人`, () => {
       this.size = size; this.teams.Y = this.teams.Y.slice(0, size); this.teams.X = this.teams.X.slice(0, size);
     }, this.size === size));
-    if (this.mode === 'tournament') this.button({ x: right - 177, y: 150, w: 156, h: 40 }, '季后赛设置', () => {
-      this.show('settings'); void this.run(() => this.settingsPreview());
-    });
+    const canRandomCurrent = !this.busy && this.usableRoster(this.rosterSide).length > 0;
+    const canRandomBoth = !this.busy && (this.usableRoster('Y').length > 0 || this.usableRoster('X').length > 0);
+    if (this.mode === 'tournament') {
+      this.button({ x: right - 317, y: 150, w: 128, h: 40 }, '随机选人', () => this.randomizeCurrentRoster(), false, !canRandomCurrent);
+      this.button({ x: right - 177, y: 150, w: 156, h: 40 }, '季后赛设置', () => {
+        this.show('settings'); void this.run(() => this.settingsPreview());
+      });
+    } else {
+      this.button({ x: right - 294, y: 150, w: 132, h: 40 }, '随机当前队', () => this.randomizeCurrentRoster(), false, !canRandomCurrent);
+      this.button({ x: right - 151, y: 150, w: 132, h: 40 }, '随机双方', () => this.randomizeBothRosters(), false, !canRandomBoth);
+    }
     const width = (box.w - 55) / 2;
     this.button({ x: left + 20, y: 206, w: width, h: 46 }, `报名队  ${this.teams.Y.map(s => this.name(s)).join('、') || '请选择'}`, () => { this.rosterSide = 'Y'; }, this.rosterSide === 'Y');
     if (this.mode !== 'tournament') this.button({ x: left + width + 35, y: 206, w: width, h: 46 }, `对方队  ${this.teams.X.map(s => this.name(s)).join('、') || '请选择'}`, () => { this.rosterSide = 'X'; }, this.rosterSide === 'X');
     this.renderRoster({ x: left + 18, y: 266, w: box.w - 36, h: 353 });
-    this.label(this.mode === 'tournament' ? notice : '点击角色选人。沙盒可使用全部角色。', left + 22, 664, box.w - 245, P.textSub);
+    this.label('点击角色或随机选人。沙盒可使用全部角色。', left + 22, 664, box.w - 245, P.textSub);
     this.button({ x: right - 196, y: 635, w: 176, h: 48 }, this.mode === 'tournament' ? '创建锦标赛' : '进入战斗', () => void this.run(() => this.create()),
       true, this.busy || this.teams.Y.length !== this.size || (this.mode !== 'tournament' && this.teams.X.length !== this.size));
   }
@@ -1123,6 +1214,53 @@ export class ClassicScene {
       .map((c, i) => ({ c, i, owned: unlocked.has(c.serial) ? 0 : 1 }))
       .sort((a, b) => a.owned - b.owned || a.i - b.i)
       .map(item => item.c);
+  }
+
+  private usableRoster(side: 'Y' | 'X' = this.rosterSide): Character[] {
+    const unlocked = new Set(this.profile?.unlocked ?? []);
+    return this.sortedRoster().filter(c => this.mode === 'sandbox' || side === 'X' || unlocked.has(c.serial));
+  }
+
+  private randomizeSide(side: 'Y' | 'X', avoid?: readonly string[]): { picked: string[]; available: number } {
+    const pool = this.usableRoster(side).map(c => c.serial);
+    if (!pool.length) return { picked: [], available: 0 };
+    const picked = pickRandomRoster(pool, this.size, { current: this.teams[side], avoid });
+    this.teams[side] = picked;
+    return { picked, available: pool.length };
+  }
+
+  private randomizeCurrentRoster(): void {
+    const side = this.rosterSide;
+    const label = side === 'Y' ? '报名队' : '对方队';
+    const { picked, available } = this.randomizeSide(side);
+    if (!available) {
+      this.stage.showToast('当前没有可选角色');
+      return;
+    }
+    const names = picked.map(s => this.name(s)).join('、');
+    if (available < this.size) {
+      this.stage.showToast(`${label}可选角色不足 ${this.size} 人，已选全部 ${picked.length} 人：${names}`);
+      return;
+    }
+    this.stage.showToast(`已为${label}随机选取：${names}`);
+  }
+
+  private randomizeBothRosters(): void {
+    const resY = this.randomizeSide('Y');
+    const resX = this.randomizeSide('X', resY.picked);
+    if (!resY.available && !resX.available) {
+      this.stage.showToast('当前没有可选角色');
+      return;
+    }
+    if (resY.available < this.size) {
+      this.stage.showToast(`报名队可选角色不足 ${this.size} 人（已选 ${resY.picked.length} 人），对方队已随机选取`);
+      return;
+    }
+    if (resX.available < this.size) {
+      this.stage.showToast(`对方队可选角色不足 ${this.size} 人（已选 ${resX.picked.length} 人），报名队已随机选取`);
+      return;
+    }
+    this.stage.showToast('已为双方随机选取可选角色');
   }
 
   private renderRoster(rect: Rect): void {
@@ -1149,6 +1287,30 @@ export class ClassicScene {
           ctx.translate(-(x + width / 2), -(y + 133));
         }
         fillRoundRect(ctx, x, y, width, 266, 12, selected ? P.violetDark : owned ? P.bgCard : '#161b2f');
+        const rosterPortrait = portraitRegistry.get(c.serial);
+        if (rosterPortrait) {
+          drawPortraitWithEmblem(
+            ctx,
+            rosterPortrait,
+            x + 2,
+            y + 2,
+            width - 4,
+            142,
+            10,
+            {
+              name: c.emblem || 'star',
+              accent: c.color || P.violet,
+              border: selected ? P.gold : owned ? P.borderBright : '#3b4466',
+              corner: 'top-left',
+              badgeRadius: 15,
+            },
+            {
+              focusY: 0.14,
+              alpha: owned || usable ? 0.94 : 0.45,
+              bottomScrim: 0.88,
+            },
+          );
+        }
         if (selected && !minimal) {
           const glowAlpha = 0.25 + 0.2 * Math.sin(Date.now() * 0.004 + index);
           strokeRoundRect(ctx, x - 1.5, y - 1.5, width + 3, 269, 13, `rgba(244, 200, 106, ${glowAlpha.toFixed(2)})`, 2.5);
@@ -1156,11 +1318,13 @@ export class ClassicScene {
         strokeRoundRect(ctx, x, y, width, 266, 12, selected ? P.gold : owned ? P.borderBright : '#2c3452', selected ? 2 : 1);
         if (this.profile) {
           drawPill(ctx, x + width - 68, y + 8, 60, 22,
-            owned ? 'rgba(72, 214, 141, 0.14)' : 'rgba(245, 158, 11, 0.12)',
-            owned ? 'rgba(72, 214, 141, 0.55)' : 'rgba(245, 158, 11, 0.45)',
+            owned ? 'rgba(20, 44, 38, 0.82)' : 'rgba(42, 30, 16, 0.82)',
+            owned ? 'rgba(72, 214, 141, 0.65)' : 'rgba(245, 158, 11, 0.55)',
             owned ? '已获取' : '未获取', owned ? P.emerald : P.amber, 14);
         }
-        drawEmblemBadge(ctx, x + width / 2, y + 68, 36, c.emblem, c.color, selected ? P.gold : owned ? P.borderBright : '#3b4466');
+        if (!rosterPortrait) {
+          drawEmblemBadge(ctx, x + width / 2, y + 68, 36, c.emblem, c.color, selected ? P.gold : owned ? P.borderBright : '#3b4466');
+        }
         drawClippedText(ctx, c.name, x + width / 2, y + 128, width - 16, owned || usable ? P.textMain : P.textSub, '700 21px sans-serif', 'center');
         drawClippedText(ctx, c.role, x + width / 2, y + 158, width - 16, P.textSub, '17px sans-serif', 'center');
         drawClippedText(ctx, selected ? '✓ 已选择' : usable ? '点击选择' : `${this.profile?.prices[c.serial] ?? 300} 金币解锁`,
@@ -1199,7 +1363,11 @@ export class ClassicScene {
 
   private team(t: Effect, index: number | string | null): string {
     if (typeof index === 'number') return (t.teams[index] ?? []).map((s: string) => this.name(s)).join('·');
-    return index == null ? '待定' : String(index).replace(/^W:/, '胜 ').replace(/^L:/, '负 ');
+    if (index == null) return '待定';
+    const raw = String(index);
+    if (raw.startsWith('D:')) return `小组晋级 #${Number(raw.slice(2)) + 1}`;
+    if (raw.startsWith('N:')) return `${raw[2]}区第${raw.slice(3)}名`;
+    return raw.replace(/^W:/, '胜 ').replace(/^L:/, '负 ');
   }
 
   private sideTeamName(side: 'Y' | 'X', room = this.room): string {
@@ -1265,149 +1433,858 @@ export class ClassicScene {
     return score;
   }
 
+  private async openTournamentReplay(replayId: string, title: string): Promise<void> {
+    const replay = await api<Effect>(`${this.tourPath}/replays/${replayId}`);
+    const lines: string[] = Array.isArray(replay.lines) ? replay.lines : [];
+    const logs: string[] = Array.isArray(replay.logs) ? replay.logs : [];
+    this.logs = [...lines, ...logs];
+    this.replayModal = {
+      title,
+      lines,
+      logs,
+      tab: lines.length ? 'hp' : 'logs',
+      live: false,
+    };
+    this.show('log');
+  }
+
+  private openLiveTournamentReplay(t: Effect): void {
+    const lines: string[] = Array.isArray(t.current?.replay) ? t.current.replay : [];
+    const logs: string[] = Array.isArray(t.logs) ? t.logs : [];
+    const title = `${t.current?.series || '常规赛'} · 实时逐回合战报`;
+    this.logs = [...lines, ...logs];
+    this.replayModal = {
+      title,
+      lines,
+      logs,
+      tab: lines.length ? 'hp' : 'logs',
+      live: true,
+    };
+    this.show('log');
+  }
+
   private renderTournament(left: number, right: number): void {
     const t = this.tournament;
     if (!t) return;
+    const ctx = this.stage.ctx;
     const box = { x: left, y: 74, w: right - left, h: 624 };
-    this.panel(box);
+    drawGlassPanel(ctx, box, {
+      radius: 14,
+      fill: 'rgba(18, 23, 44, 0.94)',
+      border: 'rgba(98, 118, 178, 0.42)',
+      topGlow: 'rgba(156, 134, 236, 0.22)',
+    });
+
     const phase = t.phase === 'regular' ? '常规赛' : t.phase === 'done' ? '已完成' : '季后赛';
-    const status = ({ running: '正在模拟', queued: '排队中', watching: '比赛进行中', paused: '已暂停' } as Record<string, string>)[t.status];
-    this.label(`${t.format} 锦标赛 · ${phase} · ${status} ${t.classic.sandbox ? ' · 沙盒' : ''}`, left + 20, 106, box.w - 45, P.textMain, 24);
-    this.label(`报名队 ${this.team(t, 0)}   常规赛 ${t.completed}/${t.schedule.length}${t.classic.placement ? `   最终名次 ${t.classic.placement}` : ''}`, left + 20, 140, box.w - 45, P.gold, 19);
-    this.label(t.message || notice, left + 20, 169, box.w - 45, P.textSub, 17);
-    ['排名', '赛图', '轮次', '赛果'].forEach((name, i) => this.button({ x: left + 20 + 111 * i, y: 184, w: 102, h: 42 }, name, () => {
-      this.tournamentTab = name; this.scroll = 0; this.bracketOffset = 0;
-    }, this.tournamentTab === name));
-    const running = ['running', 'queued'].includes(t.status), pending = t.classic.pending_result;
-    const mode = TOURNAMENT_SIMULATION_MODES.find(option => option.value === (t.phase === 'regular' ? 'direct' : this.tournamentSimulationMode))!;
-    this.label('逐回合速度', right - 510, 206, 104, P.textSub, 16);
-    PLAYBACK_SPEEDS.forEach((speed, i) => this.button({ x: right - 401 + i * 52, y: 185, w: 46, h: 38 }, `${speed}×`,
-      () => void this.run(() => this.setTournamentSpeed(speed)), (t.speed ?? DEFAULT_COMBAT_SPEED) === speed, this.busy || !!pending || t.classic.claimed));
-    this.button({ x: right - 232, y: 185, w: 210, h: 38 }, mode.label, () => {
-      this.tournamentSimulationMode = this.tournamentSimulationMode === 'direct' ? 'turn' : 'direct';
-    }, false, this.busy || running || !!t.current || !!pending || t.classic.claimed || t.phase !== 'playoffs');
-    const list = { x: left + 20, y: 234, w: box.w - 40, h: 369 };
-    if (this.tournamentTab === '排名') {
-      this.label('排名', list.x + 8, list.y + 20, 68, P.textSub, 17);
-      this.label('队伍', list.x + 80, list.y + 20, list.w * .6, P.textSub, 17);
-      this.label('积分', list.x + list.w * .73, list.y + 20, list.w * .12, P.textSub, 17);
-      this.label('胜 / 场', list.x + list.w * .86, list.y + 20, list.w * .12, P.textSub, 17);
-      const body = { ...list, y: list.y + 34, h: list.h - 34 };
-      this.scrollList(body, t.standings.length, 48, (i, y) => {
-        const r = t.standings[i], color = r.id === 0 ? P.gold : P.textMain;
-        this.label(String(i + 1), list.x + 12, y + 25, 56, color);
-        this.label(this.team(t, r.id), list.x + 80, y + 25, list.w * .73 - 94, color);
-        this.label(r.points.toFixed(2), list.x + list.w * .73, y + 25, list.w * .12, color);
-        this.label(`${r.wins} / ${r.battles}`, list.x + list.w * .86, y + 25, list.w * .12 - 8, color);
+    const statusMap: Record<string, { text: string; bg: string; border: string; color: string }> = {
+      running: { text: '正在模拟', bg: 'rgba(92, 225, 208, 0.16)', border: P.cyan, color: P.cyan },
+      queued: { text: '排队中', bg: 'rgba(245, 158, 11, 0.16)', border: P.amber, color: P.amber },
+      watching: { text: '比赛进行中', bg: 'rgba(156, 134, 236, 0.20)', border: P.violet, color: '#d5c8ff' },
+      paused: { text: '已暂停', bg: 'rgba(115, 126, 166, 0.16)', border: P.borderBright, color: P.textSub },
+    };
+    const statusStyle = statusMap[t.status] ?? statusMap.paused;
+    const running = ['running', 'queued'].includes(t.status);
+    const pending = t.classic?.pending_result;
+    const isSandbox = Boolean(t.classic?.sandbox);
+    const isClaimed = Boolean(t.classic?.claimed);
+
+    // Row 1: Title + semantic status pills + top-right secondary actions
+    this.label(`${t.format} 锦标赛`, left + 20, 102, 165, P.textMain, 23);
+    let px = left + 168;
+    const fmtLabel = t.playoff?.format ? formats[t.playoff.format] : '';
+    if (fmtLabel) {
+      drawPill(ctx, px, 88, 132, 28, 'rgba(156, 134, 236, 0.16)', P.violet, fmtLabel, '#dfd4ff', 14);
+      px += 140;
+    }
+    const phaseBg = t.phase === 'done' ? 'rgba(244, 200, 106, 0.18)' : t.phase === 'playoffs' ? 'rgba(92, 225, 208, 0.14)' : 'rgba(115, 126, 166, 0.16)';
+    const phaseBorder = t.phase === 'done' ? P.gold : t.phase === 'playoffs' ? P.cyan : P.borderBright;
+    const phaseColor = t.phase === 'done' ? P.gold : t.phase === 'playoffs' ? P.cyan : P.textMain;
+    drawPill(ctx, px, 88, 82, 28, phaseBg, phaseBorder, phase, phaseColor, 14);
+    px += 90;
+    drawPill(ctx, px, 88, 104, 28, statusStyle.bg, statusStyle.border, statusStyle.text, statusStyle.color, 14);
+    px += 112;
+    if (isSandbox) {
+      drawPill(ctx, px, 88, 88, 28, 'rgba(245, 158, 11, 0.16)', P.amber, '沙盒模式', P.amber, 14);
+      px += 96;
+    }
+    if (pending) {
+      drawPill(ctx, px, 88, 102, 28, 'rgba(241, 108, 141, 0.18)', P.rose, '待确认赛果', P.rose, 14);
+    }
+
+    let topRx = right - 20;
+    if (!isSandbox && !isClaimed && !pending && t.phase !== 'done') {
+      topRx -= 104;
+      drawButton(this.stage, ctx, { x: topRx, y: 86, w: 104, h: 32 }, '转为沙盒', () => {
+        void this.run(() => this.participation('sandbox'));
+      }, {
+        bg: 'rgba(245, 158, 11, 0.10)',
+        border: P.amber,
+        color: P.amber,
+        fontSize: 15,
+        radius: 16,
+        disabled: this.busy,
+        menuFeedback: true,
+      });
+      topRx -= 10;
+    }
+    const hasLiveTurn = Boolean(
+      t.current
+      && !t.current.room
+      && (t.operation?.startsWith('turn_') || (t.current.replay?.length ?? 0) > 0 || (t.logs?.length ?? 0) > 0),
+    );
+    if (hasLiveTurn) {
+      topRx -= 108;
+      drawButton(this.stage, ctx, { x: topRx, y: 86, w: 108, h: 32 }, '实时战报', () => {
+        this.openLiveTournamentReplay(t);
+      }, {
+        bg: 'rgba(92, 225, 208, 0.14)',
+        border: P.cyan,
+        color: P.cyan,
+        fontSize: 15,
+        radius: 16,
+        disabled: this.busy,
+        menuFeedback: true,
       });
     }
-    if (this.tournamentTab === '赛图' || this.tournamentTab === '轮次') {
-      if (this.tournamentTab === '赛图') this.renderBracket(list, t);
-      else this.renderSeries(list, t.series, t);
-      if (!t.series.length) this.label('常规赛完成后生成赛图', list.x + 8, list.y + 25, list.w);
+
+    // Row 2: Phase-aware summary banner (Progress bar / Playoff focus / Podium)
+    const banner: Rect = { x: left + 20, y: 124, w: box.w - 40, h: 50 };
+    const ownTeam = this.team(t, 0);
+    const totalSched = Math.max(1, (t.schedule ?? []).length);
+    const completedSched = t.completed ?? 0;
+    const ownRankIdx = (t.standings ?? []).findIndex((r: Effect) => r.id === 0);
+
+    if (t.phase === 'done') {
+      fillRoundRect(ctx, banner.x, banner.y, banner.w, banner.h, 10, 'rgba(244, 200, 106, 0.10)');
+      strokeRoundRect(ctx, banner.x, banner.y, banner.w, banner.h, 10, 'rgba(244, 200, 106, 0.45)', 1.2);
+      const podium = extractPodium(t);
+      const champText = podium.champion != null ? this.team(t, podium.champion) : '—';
+      const runnerText = podium.runnerUp != null ? this.team(t, podium.runnerUp) : '—';
+      const thirdText = podium.third != null ? this.team(t, podium.third) : '';
+      this.label(`🏆 冠军 ${champText}`, banner.x + 14, banner.y + 17, 360, P.gold, 18);
+      const subPodium = `亚军 ${runnerText}${thirdText ? `   ·   季军 ${thirdText}` : ''}`;
+      this.label(subPodium, banner.x + 14, banner.y + 38, banner.w - 390, P.textSub, 14);
+      const ownRight = `报名队 ${ownTeam}${t.classic?.placement ? ` · 最终第 ${t.classic.placement} 名` : ''}`;
+      drawClippedText(ctx, ownRight, banner.x + banner.w - 14, banner.y + 17, 360, P.gold, '600 16px "PingFang SC", "Microsoft YaHei", sans-serif', 'right');
+      const prizeRight = isClaimed ? `已领取 ${t.classic?.prize ?? 0} 金币` : (t.message || '赛事已圆满结束');
+      drawClippedText(ctx, prizeRight, banner.x + banner.w - 14, banner.y + 38, 360, isClaimed ? P.emerald : P.textSub, '500 14px "PingFang SC", "Microsoft YaHei", sans-serif', 'right');
+    } else if (t.phase === 'regular') {
+      fillRoundRect(ctx, banner.x, banner.y, banner.w, banner.h, 10, 'rgba(26, 33, 60, 0.85)');
+      strokeRoundRect(ctx, banner.x, banner.y, banner.w, banner.h, 10, P.border, 1);
+      const rankSuffix = ownRankIdx >= 0 ? `  ·  暂列第 ${ownRankIdx + 1} 名` : '';
+      this.label(`报名队 ${ownTeam}${rankSuffix}`, banner.x + 14, banner.y + 17, banner.w - 390, P.gold, 17);
+      this.label(t.message || notice, banner.x + 14, banner.y + 38, banner.w - 390, P.textSub, 14);
+      const ratio = Math.min(1, completedSched / totalSched);
+      const pct = Math.round(ratio * 100);
+      const barW = 340;
+      const barX = banner.x + banner.w - barW - 14;
+      this.label(`常规赛进度  ${completedSched}/${(t.schedule ?? []).length} (${pct}%)`, barX, banner.y + 16, barW, P.textMain, 14);
+      drawProgressBar(ctx, barX, banner.y + 30, barW, 10, ratio, P.bgInput, running ? P.cyan : P.gold, 5);
+    } else {
+      const focus = findFocusSeries(t, this.series);
+      const focusSelected = Boolean(focus && this.series === focus.id);
+      fillRoundRect(ctx, banner.x, banner.y, banner.w, banner.h, 10, 'rgba(26, 33, 60, 0.85)');
+      strokeRoundRect(ctx, banner.x, banner.y, banner.w, banner.h, 10, focusSelected ? 'rgba(92, 225, 208, 0.48)' : P.border, 1.1);
+      const totalSeries = (t.series ?? []).length;
+      const doneSeries = (t.series ?? []).filter(isSeriesFinished).length;
+      const ownLine = `报名队 ${ownTeam}   ·   季后赛 ${doneSeries}/${totalSeries}${t.classic?.placement ? `   ·   最终名次 ${t.classic.placement}` : ''}`;
+      this.label(ownLine, banner.x + 14, banner.y + 17, 520, P.gold, 16);
+      this.label(t.message || notice, banner.x + 14, banner.y + 38, 520, P.textSub, 14);
+
+      const divX = banner.x + 546;
+      ctx.fillStyle = 'rgba(98, 118, 178, 0.34)';
+      ctx.fillRect(divX, banner.y + 8, 1, banner.h - 16);
+
+      if (focus) {
+        const fx = divX + 14;
+        const focusReplay = [...(focus.games ?? [])].reverse().find((g: Effect) => g.replay_id);
+        const rightReserve = focusReplay ? 104 : 12;
+        const fw = banner.x + banner.w - fx - rightReserve;
+        const fStatus = t.current?.series === focus.id
+          ? { text: '进行中', color: P.violet }
+          : focus.skipped
+            ? { text: '已跳过', color: P.textMuted }
+            : focus.winner != null
+              ? { text: '已结束', color: P.emerald }
+              : isSeriesPlayable(focus)
+                ? { text: '可进行', color: P.cyan }
+                : { text: '待前序', color: P.textMuted };
+        const tagPrefix = focusSelected ? '已选场次' : '焦点场次';
+        this.label(`${tagPrefix} · ${focus.stage} ${focus.id} (BO${focus.best_of}) · ${fStatus.text}`, fx, banner.y + 16, fw, fStatus.color, 14);
+        const fa = this.team(t, focus.team_a ?? focus.a);
+        const fb = this.team(t, focus.team_b ?? focus.b);
+        this.label(`${fa}  ${(focus.score ?? [0, 0]).join(' : ')}  ${fb}`, fx, banner.y + 37, fw, P.textMain, 16);
+        if (focusReplay) {
+          drawButton(this.stage, ctx, { x: banner.x + banner.w - 98, y: banner.y + 9, w: 88, h: 32 }, '查看战报', () => {
+            void this.run(() => this.openTournamentReplay(focusReplay.replay_id, `${focus.stage} ${focus.id} · 战报`));
+          }, { bg: P.bgCard, border: P.borderBright, color: P.textMain, fontSize: 14, radius: 8, disabled: this.busy, menuFeedback: true });
+        }
+      } else {
+        this.label('常规赛结束后生成季后赛赛图', divX + 14, banner.y + 26, banner.w - 570, P.textSub, 15);
+      }
     }
-    if (this.tournamentTab === '赛果') {
-      const playoffGames: { game: Effect; seriesScore: [number, number] }[] = [];
-      for (const s of t.series ?? []) {
-        let aWins = 0, bWins = 0;
-        for (const game of s.games ?? []) {
-          if (game.result?.winner === 'Y') aWins++;
-          else if (game.result?.winner === 'X') bWins++;
-          playoffGames.push({ game, seriesScore: [aWins, bWins] });
+
+    // Tab strip + Speed / Simulation mode controls (preserving existing speed/mode hit coords)
+    const hasGroups = (t.group_tables ?? []).length > 0;
+    const hasNbaHalves = t.playoff?.format === 'nba16' && (t.nba_halves ?? []).length >= 2;
+    const tabs = hasGroups
+      ? ['排名', '小组', '赛图', '轮次', '赛果']
+      : hasNbaHalves
+        ? ['排名', '半区', '赛图', '轮次', '赛果']
+        : ['排名', '赛图', '轮次', '赛果'];
+    if (!tabs.includes(this.tournamentTab)) {
+      this.tournamentTab = t.phase === 'regular' ? '排名' : '赛图';
+    }
+    const tabW = tabs.length > 4 ? 96 : 102;
+    const tabGap = tabs.length > 4 ? 8 : 9;
+    tabs.forEach((name, i) => {
+      const tx = left + 20 + (tabW + tabGap) * i;
+      const active = this.tournamentTab === name;
+      drawButton(this.stage, ctx, { x: tx, y: 184, w: tabW, h: 42 }, name, () => {
+        this.tournamentTab = name;
+        this.scroll = 0;
+        this.bracketOffset = 0;
+      }, {
+        bg: active ? P.violetDark : P.bgCard,
+        border: active ? '#bba7ff' : P.border,
+        color: active ? P.textMain : P.textSub,
+        fontSize: 18,
+        active,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+      });
+      if (active) {
+        fillRoundRect(ctx, tx + 18, 222, tabW - 36, 3, 2, P.gold);
+      }
+    });
+
+    const mode = TOURNAMENT_SIMULATION_MODES.find(option => option.value === (t.phase === 'regular' ? 'direct' : this.tournamentSimulationMode))!;
+    const speedMuted = t.phase === 'regular';
+    this.label('逐回合速度', right - 510, 206, 104, speedMuted ? P.textMuted : P.textSub, 16);
+    PLAYBACK_SPEEDS.forEach((speed, i) => {
+      const active = (t.speed ?? DEFAULT_COMBAT_SPEED) === speed;
+      drawButton(this.stage, ctx, { x: right - 401 + i * 52, y: 185, w: 46, h: 38 }, `${speed}×`, () => {
+        void this.run(() => this.setTournamentSpeed(speed));
+      }, {
+        bg: active ? (speedMuted ? '#242c4a' : P.violetDark) : P.bgCard,
+        border: active ? (speedMuted ? P.borderBright : P.cyan) : P.border,
+        color: active ? P.textMain : P.textSub,
+        fontSize: 16,
+        active: active && !speedMuted,
+        disabled: this.busy || !!pending || isClaimed,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+      });
+    });
+    const modeIsTurn = mode.value === 'turn';
+    drawButton(this.stage, ctx, { x: right - 232, y: 185, w: 210, h: 38 }, mode.label, () => {
+      this.tournamentSimulationMode = this.tournamentSimulationMode === 'direct' ? 'turn' : 'direct';
+    }, {
+      bg: modeIsTurn ? 'rgba(92, 225, 208, 0.16)' : P.bgCard,
+      border: modeIsTurn ? P.cyan : P.borderBright,
+      color: modeIsTurn ? P.cyan : P.textMain,
+      fontSize: 17,
+      disabled: this.busy || running || !!t.current || !!pending || isClaimed || t.phase !== 'playoffs',
+      menuFeedback: true,
+      menuCue: 'menu_tab',
+    });
+
+    const list: Rect = { x: left + 20, y: 234, w: box.w - 40, h: 369 };
+
+    if (this.tournamentTab === '排名') {
+      fillRoundRect(ctx, list.x, list.y, list.w, 32, 6, 'rgba(30, 37, 64, 0.86)');
+      this.label('排名', list.x + 12, list.y + 17, 56, P.textSub, 16);
+      this.label('队伍', list.x + 80, list.y + 17, list.w * 0.44, P.textSub, 16);
+      this.label('资格区', list.x + list.w * 0.54, list.y + 17, 108, P.textSub, 16);
+      this.label('积分', list.x + list.w * 0.66, list.y + 17, 96, P.textSub, 16);
+      this.label('胜 / 场', list.x + list.w * 0.76, list.y + 17, 100, P.textSub, 16);
+      this.label('胜率', list.x + list.w * 0.87, list.y + 17, 120, P.textSub, 16);
+
+      const body: Rect = { ...list, y: list.y + 34, h: list.h - 34 };
+      const standings: Effect[] = t.standings ?? [];
+      const playoffFmt = t.playoff?.format;
+      this.scrollList(body, standings.length, 48, (i, y) => {
+        const r = standings[i];
+        const isOwn = r.id === 0;
+        const zone = qualificationZone(playoffFmt, i + 1, standings.length);
+        const prevZone = i > 0 ? qualificationZone(playoffFmt, i, standings.length) : zone;
+
+        if (i > 0 && zone.group !== prevZone.group) {
+          ctx.save();
+          ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = 'rgba(244, 200, 106, 0.45)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(list.x + 6, y);
+          ctx.lineTo(list.x + list.w - 10, y);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (isOwn) {
+          fillRoundRect(ctx, list.x + 2, y + 3, list.w - 10, 42, 7, 'rgba(244, 200, 106, 0.11)');
+          fillRoundRect(ctx, list.x + 2, y + 6, 4, 36, 2, P.gold);
+        } else if (i % 2 === 1) {
+          fillRoundRect(ctx, list.x + 2, y + 3, list.w - 10, 42, 6, 'rgba(255, 255, 255, 0.025)');
+        }
+
+        const color = isOwn ? P.gold : P.textMain;
+        this.label(String(i + 1), list.x + 14, y + 25, 52, isOwn ? P.gold : i < 3 ? P.goldSoft : P.textSub, 18);
+        const teamMaxW = isOwn ? list.w * 0.44 - 64 : list.w * 0.44;
+        this.label(this.team(t, r.id), list.x + 80, y + 25, teamMaxW, color, 18);
+        if (isOwn) {
+          drawPill(ctx, list.x + list.w * 0.54 - 64, y + 13, 52, 22, 'rgba(244, 200, 106, 0.18)', P.gold, '报名', P.gold, 13);
+        }
+        drawPill(ctx, list.x + list.w * 0.54, y + 12, 96, 24, 'rgba(255, 255, 255, 0.04)', zone.color, zone.label, zone.color, 13);
+        this.label(Number(r.points ?? 0).toFixed(2), list.x + list.w * 0.66, y + 25, 96, color, 18);
+        this.label(`${r.wins} / ${r.battles}`, list.x + list.w * 0.76, y + 25, 100, color, 17);
+
+        const winRatio = r.battles > 0 ? r.wins / r.battles : 0;
+        const rateX = list.x + list.w * 0.87;
+        drawProgressBar(ctx, rateX, y + 20, 74, 8, winRatio, P.bgInput, isOwn ? P.gold : P.cyan, 4);
+        this.label(`${Math.round(winRatio * 100)}%`, rateX + 82, y + 25, 52, P.textSub, 15);
+      });
+    } else if (this.tournamentTab === '小组') {
+      this.renderGroupTables(list, t);
+    } else if (this.tournamentTab === '半区') {
+      this.renderNbaHalves(list, t);
+    } else if (this.tournamentTab === '赛图' || this.tournamentTab === '轮次') {
+      if (this.tournamentTab === '赛图') this.renderBracket(list, t);
+      else this.renderSeries(list, t.series ?? [], t);
+      if (!(t.series ?? []).length) this.label('常规赛完成后生成赛图', list.x + 8, list.y + 25, list.w);
+    } else if (this.tournamentTab === '赛果') {
+      this.renderTournamentResults(list, t);
+    }
+
+    // Bottom primary control bar (y: 626..678)
+    type ControlItem = {
+      label: string;
+      fn: () => Promise<void>;
+      disabled?: boolean;
+      tone?: 'primary' | 'danger' | 'gold' | 'secondary';
+    };
+    const controls: ControlItem[] = [];
+    const selectedObj = (t.series ?? []).find((s: Effect) => s.id === this.series);
+    const canActOnSelected = Boolean(this.series) && (!selectedObj || isSeriesPlayable(selectedObj));
+
+    if (pending) {
+      controls.push(
+        { label: '接受并转沙盒', fn: () => this.participation('accept_result'), tone: 'gold' },
+        { label: '丢弃赛果重打', fn: () => this.participation('discard_result'), tone: 'danger' },
+      );
+    } else if (!isClaimed) {
+      if (running) {
+        controls.push({ label: '暂停模拟', fn: () => this.advance('pause'), tone: 'danger' });
+      } else if (t.status === 'paused' && t.current && !t.current.room) {
+        controls.push({ label: '继续当前模拟', fn: () => this.advance('resume'), tone: 'primary' });
+      } else if (t.phase === 'regular') {
+        controls.push({ label: '模拟常规赛', fn: () => this.advance('regular'), tone: 'primary' });
+      } else if (t.phase === 'playoffs') {
+        if (t.current?.room || t.classic?.placement == null) {
+          controls.push({
+            label: t.current?.room ? '回到战场' : '我的下一场',
+            fn: () => this.next(),
+            tone: 'primary',
+          });
+        }
+        if (canActOnSelected) {
+          controls.push(
+            { label: '进入选中场次', fn: () => this.next(this.series), tone: controls.length === 0 ? 'primary' : 'secondary' },
+            {
+              label: mode.value === 'turn' ? '逐回合模拟选中场次' : '模拟选中场次',
+              fn: () => this.advance(mode.game),
+              tone: 'secondary',
+            },
+          );
+          if (mode.value === 'direct') {
+            controls.push({ label: '模拟本系列赛', fn: () => this.advance('series'), tone: 'secondary' });
+          }
+        }
+        if (mode.value === 'direct' && (isSandbox || t.classic?.placement != null)) {
+          controls.push({ label: '模拟本轮', fn: () => this.advance('round'), tone: 'secondary' });
+        }
+        if (isSandbox) {
+          controls.push({
+            label: mode.value === 'turn' ? '逐回合模拟余下赛事' : '模拟余下赛事',
+            fn: () => this.advance(mode.playoffs),
+            tone: 'secondary',
+          });
         }
       }
-      const games: { game: Effect; seriesScore: [number, number] | null }[] = [
-        ...(t.results ?? []).map((game: Effect) => ({ game, seriesScore: null })),
-        ...playoffGames,
-      ].reverse();
-      this.scrollList(list, games.length, 43, (i, y) => {
-        const { game: g, seriesScore } = games[i], match = g.match;
-        const winnerName = this.team(t, g.result?.winner === 'Y' ? match.a : match.b);
-        const scoreTag = seriesScore ? `（大比分 ${seriesScore[0]}:${seriesScore[1]}）` : '';
-        const label = `${this.team(t, match.a)}  对  ${this.team(t, match.b)}    ${winnerName}胜${scoreTag}${g.manual ? ' · 手动' : ''}`;
-        this.label(label, list.x + 8, y + 22, list.w - 130);
-        if (g.replay_id && y >= list.y && y + 40 <= list.y + list.h) this.button({ x: list.x + list.w - 118, y, w: 106, h: 39 }, '战报', () => void this.run(async () => {
-          const replay = await api<Effect>(`${this.tourPath}/replays/${g.replay_id}`);
-          this.logs = [...(replay.lines ?? []), ...(replay.logs ?? [])]; this.show('log');
-        }));
+      if (t.classic?.placement != null && !isSandbox) {
+        controls.push({ label: '领奖并结束参赛', fn: () => this.participation('claim'), tone: 'gold' });
+      }
+    } else {
+      this.label(`已领取 ${t.classic?.prize ?? 0} 金币`, left + 22, 638, 320, P.gold, 19);
+    }
+
+    const buttonWidth = Math.min(196, (box.w - 44) / Math.max(1, controls.length) - 10);
+    controls.forEach((ctrl, i) => {
+      const style = ctrl.tone === 'primary'
+        ? { bg: P.violetDark, border: '#bba7ff', color: P.textMain, active: true }
+        : ctrl.tone === 'gold'
+          ? { bg: 'rgba(244, 200, 106, 0.22)', border: P.gold, color: P.gold, active: true }
+          : ctrl.tone === 'danger'
+            ? { bg: 'rgba(241, 108, 141, 0.16)', border: P.rose, color: P.rose, active: false }
+            : { bg: P.bgCard, border: P.borderBright, color: P.textMain, active: false };
+      drawButton(this.stage, ctx, { x: left + 20 + i * (buttonWidth + 10), y: 614, w: buttonWidth, h: 48 }, ctrl.label, () => {
+        void this.run(ctrl.fn);
+      }, {
+        ...style,
+        fontSize: controls.length >= 5 ? 16 : 18,
+        disabled: Boolean(ctrl.disabled) || this.busy,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+      });
+    });
+  }
+
+  private renderGroupTables(rect: Rect, t: Effect): void {
+    const ctx = this.stage.ctx;
+    const tables: Effect[] = t.group_tables ?? [];
+    if (!tables.length) {
+      this.label('当前赛制不包含小组赛积分表', rect.x + 8, rect.y + 26, rect.w, P.textSub, 17);
+      return;
+    }
+    const filterKeys = ['ALL', ...tables.map((g: Effect) => String(g.id))];
+    if (!filterKeys.includes(this.groupFilter)) this.groupFilter = 'ALL';
+    filterKeys.forEach((key, i) => {
+      const groupObj = tables.find((g: Effect) => String(g.id) === key);
+      const label = key === 'ALL' ? '全部小组' : `${key} 组${groupObj?.complete ? ' · 完' : ''}`;
+      const active = this.groupFilter === key;
+      drawButton(this.stage, ctx, { x: rect.x + i * 116, y: rect.y, w: 108, h: 32 }, label, () => {
+        this.groupFilter = key;
+        this.scroll = 0;
+      }, {
+        bg: active ? P.violetDark : P.bgCard,
+        border: active ? P.cyan : P.border,
+        color: active ? P.textMain : P.textSub,
+        fontSize: 15,
+        radius: 16,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+      });
+    });
+
+    const visibleTables = this.groupFilter === 'ALL' ? tables : tables.filter((g: Effect) => String(g.id) === this.groupFilter);
+    const advanced = groupAdvancementSet(t);
+    type GroupRowItem =
+      | { kind: 'header'; group: Effect }
+      | { kind: 'team'; group: Effect; row: Effect; rank: number };
+    const flatRows: GroupRowItem[] = [];
+    for (const g of visibleTables) {
+      flatRows.push({ kind: 'header', group: g });
+      (g.rows ?? []).forEach((row: Effect, idx: number) => {
+        flatRows.push({ kind: 'team', group: g, row, rank: idx + 1 });
       });
     }
-    const controls: [string, () => Promise<void>, boolean?][] = [];
-    if (pending) controls.push(['接受并转沙盒', () => this.participation('accept_result')], ['丢弃赛果重打', () => this.participation('discard_result')]);
-    else if (!t.classic.claimed) {
-      if (running) controls.push(['暂停模拟', () => this.advance('pause')]);
-      else if (t.status === 'paused' && t.current && !t.current.room) controls.push(['继续当前模拟', () => this.advance('resume')]);
-      else if (t.phase === 'regular') controls.push(['模拟常规赛', () => this.advance('regular')]);
-      else if (t.phase === 'playoffs') {
-        if (t.current?.room || t.classic.placement == null) controls.push([t.current?.room ? '回到战场' : '我的下一场', () => this.next()]);
-        if (this.series) controls.push(['进入选中场次', () => this.next(this.series)],
-          [mode.value === 'turn' ? '逐回合模拟选中场次' : '模拟选中场次', () => this.advance(mode.game)]);
-        if (t.classic.sandbox) controls.push([mode.value === 'turn' ? '逐回合模拟余下赛事' : '模拟余下赛事', () => this.advance(mode.playoffs)]);
+
+    const body: Rect = { x: rect.x, y: rect.y + 40, w: rect.w, h: rect.h - 40 };
+    this.scrollList(body, flatRows.length, 44, (i, y) => {
+      const item = flatRows[i];
+      if (item.kind === 'header') {
+        fillRoundRect(ctx, body.x, y + 4, body.w - 10, 36, 7, 'rgba(38, 47, 82, 0.92)');
+        this.label(`${item.group.id} 组积分表`, body.x + 14, y + 22, 220, P.gold, 17);
+        drawPill(
+          ctx,
+          body.x + 150,
+          y + 10,
+          76,
+          24,
+          item.group.complete ? 'rgba(72, 214, 141, 0.14)' : 'rgba(92, 225, 208, 0.12)',
+          item.group.complete ? P.emerald : P.cyan,
+          item.group.complete ? '已结束' : '进行中',
+          item.group.complete ? P.emerald : P.cyan,
+          13,
+        );
+        this.label('胜 / 场', body.x + body.w * 0.56, y + 22, 90, P.textSub, 15);
+        this.label('局分', body.x + body.w * 0.68, y + 22, 90, P.textSub, 15);
+        this.label('净胜局', body.x + body.w * 0.79, y + 22, 90, P.textSub, 15);
+        this.label('出线', body.x + body.w * 0.89, y + 22, 90, P.textSub, 15);
+        return;
       }
-      if (t.classic.placement != null && !t.classic.sandbox) controls.push(['领奖并结束参赛', () => this.participation('claim')]);
-      if (!t.classic.sandbox) controls.push(['转为沙盒', () => this.participation('sandbox')]);
-    } else this.label(`已领取 ${t.classic.prize ?? 0} 金币`, left + 22, 656, 275, P.gold);
-    const buttonWidth = Math.min(176, (box.w - 44) / Math.max(1, controls.length) - 9);
-    controls.forEach(([label, fn, disabled], i) => this.button({ x: left + 20 + i * (buttonWidth + 9), y: 626, w: buttonWidth, h: 52 }, label,
-      () => void this.run(fn), i === 0, disabled || this.busy));
+
+      const r = item.row;
+      const isOwn = r.id === 0;
+      const isAdv = advanced.has(r.id);
+      if (isOwn) {
+        fillRoundRect(ctx, body.x + 2, y + 2, body.w - 12, 38, 6, 'rgba(244, 200, 106, 0.11)');
+        fillRoundRect(ctx, body.x + 2, y + 5, 4, 32, 2, P.gold);
+      } else if (item.rank % 2 === 0) {
+        fillRoundRect(ctx, body.x + 2, y + 2, body.w - 12, 38, 6, 'rgba(255, 255, 255, 0.025)');
+      }
+      const color = isOwn ? P.gold : P.textMain;
+      this.label(`#${item.rank}`, body.x + 16, y + 21, 48, isAdv ? P.emerald : P.textSub, 16);
+      this.label(this.team(t, r.id), body.x + 74, y + 21, body.w * 0.48 - 74, color, 17);
+      this.label(`${r.wins} / ${r.played}`, body.x + body.w * 0.56, y + 21, 90, color, 16);
+      this.label(`${r.game_wins} : ${r.game_losses}`, body.x + body.w * 0.68, y + 21, 90, color, 16);
+      const diff = (r.game_wins ?? 0) - (r.game_losses ?? 0);
+      this.label(`${diff > 0 ? '+' : ''}${diff}`, body.x + body.w * 0.79, y + 21, 80, diff > 0 ? P.emerald : diff < 0 ? P.rose : P.textSub, 16);
+      drawPill(
+        ctx,
+        body.x + body.w * 0.88,
+        y + 10,
+        74,
+        22,
+        isAdv ? 'rgba(72, 214, 141, 0.14)' : 'rgba(115, 126, 166, 0.12)',
+        isAdv ? P.emerald : P.border,
+        isAdv ? '晋级' : '淘汰',
+        isAdv ? P.emerald : P.textMuted,
+        13,
+      );
+    });
+  }
+
+  private renderNbaHalves(rect: Rect, t: Effect): void {
+    const ctx = this.stage.ctx;
+    const halves: number[][] = t.nba_halves ?? [];
+    if (halves.length < 2) {
+      this.label('当前赛制不包含半区种子表', rect.x + 8, rect.y + 26, rect.w, P.textSub, 17);
+      return;
+    }
+    const maxLen = Math.max(halves[0].length, halves[1].length);
+    const colW = Math.floor((rect.w - 22) / 2);
+    fillRoundRect(ctx, rect.x, rect.y, colW, 32, 6, 'rgba(38, 47, 82, 0.9)');
+    fillRoundRect(ctx, rect.x + colW + 14, rect.y, colW, 32, 6, 'rgba(38, 47, 82, 0.9)');
+    this.label('A 半区 · 1–6 直通 / 7–10 附加赛', rect.x + 14, rect.y + 17, colW - 24, P.gold, 16);
+    this.label('B 半区 · 1–6 直通 / 7–10 附加赛', rect.x + colW + 28, rect.y + 17, colW - 24, P.cyan, 16);
+
+    const body: Rect = { x: rect.x, y: rect.y + 38, w: rect.w, h: rect.h - 38 };
+    this.scrollList(body, maxLen, 44, (i, y) => {
+      [0, 1].forEach(side => {
+        const teamId = halves[side]?.[i];
+        if (teamId == null) return;
+        const cx = side === 0 ? body.x : body.x + colW + 14;
+        const isOwn = teamId === 0;
+        if (isOwn) {
+          fillRoundRect(ctx, cx, y + 2, colW - 4, 38, 6, 'rgba(244, 200, 106, 0.12)');
+          fillRoundRect(ctx, cx, y + 5, 4, 32, 2, P.gold);
+        } else if (i % 2 === 1) {
+          fillRoundRect(ctx, cx, y + 2, colW - 4, 38, 6, 'rgba(255, 255, 255, 0.025)');
+        }
+        const seedNo = i + 1;
+        const zoneColor = seedNo <= 6 ? P.emerald : seedNo <= 10 ? P.cyan : P.textMuted;
+        const zoneText = seedNo <= 6 ? '直通' : seedNo <= 10 ? '附加赛' : '未入围';
+        this.label(`${side === 0 ? 'A' : 'B'}${seedNo}`, cx + 14, y + 21, 44, zoneColor, 16);
+        this.label(this.team(t, teamId), cx + 64, y + 21, colW - 160, isOwn ? P.gold : P.textMain, 17);
+        drawPill(ctx, cx + colW - 88, y + 10, 74, 22, 'rgba(255,255,255,0.04)', zoneColor, zoneText, zoneColor, 13);
+      });
+    });
+  }
+
+  private renderTournamentResults(rect: Rect, t: Effect): void {
+    const ctx = this.stage.ctx;
+    const filters: { key: TournamentResultFilter; label: string }[] = [
+      { key: 'all', label: '全部赛果' },
+      { key: 'playoffs', label: '仅季后赛' },
+      { key: 'regular', label: '仅常规赛' },
+      { key: 'own', label: '仅报名队' },
+    ];
+    filters.forEach((f, i) => {
+      const active = this.resultFilter === f.key;
+      drawButton(this.stage, ctx, { x: rect.x + i * 112, y: rect.y, w: 104, h: 32 }, f.label, () => {
+        this.resultFilter = f.key;
+        this.scroll = 0;
+      }, {
+        bg: active ? P.violetDark : P.bgCard,
+        border: active ? P.cyan : P.border,
+        color: active ? P.textMain : P.textSub,
+        fontSize: 15,
+        radius: 16,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+      });
+    });
+
+    const games = buildTournamentResults(t, this.resultFilter);
+    this.label(`共 ${games.length} 场`, rect.x + rect.w - 110, rect.y + 17, 106, P.textSub, 15);
+
+    const body: Rect = { x: rect.x, y: rect.y + 40, w: rect.w, h: rect.h - 40 };
+    if (!games.length) {
+      this.label('当前筛选下暂无已完成赛果', body.x + 8, body.y + 24, body.w, P.textSub, 17);
+      return;
+    }
+    this.scrollList(body, games.length, 46, (i, y) => {
+      const { game: g, seriesId, stage, gameIndex, seriesScore } = games[i];
+      const match = g.match;
+      const isOwn = match.a === 0 || match.b === 0;
+      if (isOwn) {
+        fillRoundRect(ctx, body.x + 2, y + 3, body.w - 12, 40, 7, 'rgba(244, 200, 106, 0.09)');
+        fillRoundRect(ctx, body.x + 2, y + 6, 4, 34, 2, P.gold);
+      } else if (i % 2 === 1) {
+        fillRoundRect(ctx, body.x + 2, y + 3, body.w - 12, 40, 6, 'rgba(255, 255, 255, 0.025)');
+      }
+
+      const winnerId = g.result?.winner === 'Y' ? match.a : match.b;
+      const winnerName = this.team(t, winnerId);
+      const scoreTag = seriesScore ? `（大比分 ${seriesScore[0]}:${seriesScore[1]}）` : '';
+      const roundTag = g.result?.rounds ? ` · ${g.result.rounds}回合` : '';
+      const prefix = seriesId ? `${stage ?? seriesId} ` : '常规赛 ';
+      const label = `${prefix}${this.team(t, match.a)}  对  ${this.team(t, match.b)}    ${winnerName}胜${scoreTag}${roundTag}${g.manual ? ' · 手动' : ''}`;
+      this.label(label, body.x + 14, y + 23, body.w - 144, isOwn ? P.gold : P.textMain, 17);
+
+      if (g.replay_id && y >= body.y && y + 40 <= body.y + body.h) {
+        const title = seriesId ? `${stage ?? seriesId} ${seriesId} 第 ${gameIndex} 场 · 战报` : `常规赛 第 ${gameIndex} 场 · 战报`;
+        drawButton(this.stage, ctx, { x: body.x + body.w - 118, y: y + 4, w: 102, h: 36 }, '战报', () => {
+          void this.run(() => this.openTournamentReplay(g.replay_id, title));
+        }, {
+          bg: P.bgCard,
+          border: P.borderBright,
+          color: P.textMain,
+          fontSize: 16,
+          radius: 8,
+          menuFeedback: true,
+        });
+      }
+    });
   }
 
   private renderSeries(rect: Rect, series: Effect[], tournament?: Effect): void {
-    this.scrollList(rect, series.length, 46, (i, y) => {
-      const s = series[i];
+    const ctx = this.stage.ctx;
+    let body = rect;
+    let visible = series;
+    if (tournament) {
+      const filters: { key: TournamentSeriesFilter; label: string }[] = [
+        { key: 'all', label: '全部场次' },
+        { key: 'ready', label: '可进行' },
+        { key: 'own', label: '报名队' },
+        { key: 'done', label: '已结束' },
+      ];
+      filters.forEach((f, i) => {
+        const active = this.seriesFilter === f.key;
+        drawButton(this.stage, ctx, { x: rect.x + i * 110, y: rect.y, w: 102, h: 32 }, f.label, () => {
+          this.seriesFilter = f.key;
+          this.scroll = 0;
+        }, {
+          bg: active ? P.violetDark : P.bgCard,
+          border: active ? P.cyan : P.border,
+          color: active ? P.textMain : P.textSub,
+          fontSize: 15,
+          radius: 16,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+        });
+      });
+      visible = filterSeriesList(series, this.seriesFilter);
+      this.label(`共 ${visible.length} 场`, rect.x + rect.w - 110, rect.y + 17, 106, P.textSub, 15);
+      body = { x: rect.x, y: rect.y + 40, w: rect.w, h: rect.h - 40 };
+    }
+    if (!visible.length && tournament && series.length) {
+      this.label('当前筛选下暂无匹配系列赛', body.x + 8, body.y + 24, body.w, P.textSub, 17);
+      return;
+    }
+    this.scrollList(body, visible.length, 48, (i, y) => {
+      const s = visible[i];
+      if (y < body.y - 4 || y + 42 > body.y + body.h + 4) return;
       const a = tournament ? this.team(tournament, s.team_a ?? s.a) : this.source(s.a);
       const b = tournament ? this.team(tournament, s.team_b ?? s.b) : this.source(s.b);
-      const label = `${s.stage} · ${s.id}     ${a}  ${s.score.join(' : ')}  ${b}    BO${s.best_of}`;
-      if (y >= rect.y && y + 42 <= rect.y + rect.h) this.button({ x: rect.x + 3, y, w: rect.w - 6, h: 40 }, label,
-        () => { if (tournament && s.team_a != null && s.team_b != null && s.winner == null && !s.skipped) this.series = s.id; },
-        this.series === s.id || s.team_a === 0 || s.team_b === 0);
+      const isSelected = Boolean(tournament && this.series === s.id);
+      const isOwn = Boolean(tournament && (s.team_a === 0 || s.team_b === 0));
+      const isCurrent = Boolean(tournament && tournament.current?.series === s.id);
+      const playable = isSeriesPlayable(s);
+      const statusText = isCurrent ? '进行中' : s.skipped ? '已跳过' : s.winner != null ? '已结束' : playable ? '可进行' : '待前序';
+      const statusColor = isCurrent ? P.violet : s.skipped ? P.textMuted : s.winner != null ? P.emerald : playable ? P.cyan : P.textMuted;
+
+      const cardRect: Rect = { x: body.x + 2, y: y + 2, w: body.w - 12, h: 42 };
+      fillRoundRect(ctx, cardRect.x, cardRect.y, cardRect.w, cardRect.h, 8, isSelected ? 'rgba(92, 225, 208, 0.13)' : isOwn ? 'rgba(244, 200, 106, 0.08)' : P.bgCard);
+      strokeRoundRect(ctx, cardRect.x, cardRect.y, cardRect.w, cardRect.h, 8, isSelected ? P.cyan : isCurrent ? P.violet : P.border, isSelected || isCurrent ? 1.8 : 1);
+      if (isOwn) fillRoundRect(ctx, cardRect.x, cardRect.y + 4, 4, cardRect.h - 8, 2, P.gold);
+
+      if (tournament && y >= body.y && y + 42 <= body.y + body.h) {
+        this.stage.addHitRegion({
+          ...cardRect,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+          onTap: () => { this.series = s.id; },
+        });
+      }
+
+      this.label(`${s.stage} · ${s.id}`, cardRect.x + 14, cardRect.y + 21, 210, P.textSub, 16);
+      this.label(`${a}  ${(s.score ?? [0, 0]).join(' : ')}  ${b}`, cardRect.x + 230, cardRect.y + 21, cardRect.w - 430, isOwn ? P.gold : P.textMain, 17);
+      this.label(`BO${s.best_of}`, cardRect.x + cardRect.w - 184, cardRect.y + 21, 64, P.textSub, 15);
+      drawPill(ctx, cardRect.x + cardRect.w - 112, cardRect.y + 9, 98, 24, 'rgba(255,255,255,0.04)', statusColor, isOwn ? `★ ${statusText}` : statusText, statusColor, 13);
     });
   }
 
   private renderBracket(rect: Rect, t: Effect): void {
-    const all: Effect[] = t.series;
+    const all: Effect[] = t.series ?? [];
+    if (!all.length) return;
     const rounds = [...new Set(all.map(s => s.stage))];
     const start = Math.min(this.bracketOffset, Math.max(0, rounds.length - 3));
     const columns = rounds.slice(start, start + 3).map(stage => all.filter(s => s.stage === stage));
     const width = rect.w / 3;
-    const height = 68;
-    const body = { ...rect, y: rect.y + 44, h: rect.h - 44 };
+    const cardW = Math.floor(width - 28);
+    const cardH = 76;
+    const rowH = 86;
+    const body: Rect = { ...rect, y: rect.y + 44, h: rect.h - 44 };
     const maxRows = Math.max(0, ...columns.map(column => column.length));
-    const scroll = Math.max(0, Math.min(this.scroll, maxRows * height - body.h));
+    const scroll = Math.max(0, Math.min(this.scroll, Math.max(0, maxRows * rowH - body.h)));
+    this.scroll = scroll;
     const positions = new Map<string, { x: number; y: number }>();
-    columns.forEach((column, i) => column.forEach((s, j) => positions.set(s.id, { x: rect.x + width * i, y: body.y + height * j - scroll })));
+    columns.forEach((column, i) => column.forEach((s, j) => positions.set(s.id, { x: rect.x + width * i, y: body.y + rowH * j - scroll })));
+
+    const traceTarget = this.series || t.current?.series || '';
+    const traced = traceSeriesPath(all, traceTarget);
+    const hasTrace = traced.nodes.size > 0;
     const ctx = this.stage.ctx;
-    ctx.save(); ctx.beginPath(); ctx.rect(body.x, body.y, body.w, body.h); ctx.clip();
-    for (const column of columns) for (const s of column) {
-      const next = positions.get(s.id)!;
-      for (const ref of [s.a, s.b]) {
-        const match = /^[WL]:(.+)$/.exec(String(ref));
-        const from = match ? positions.get(match[1]) : undefined;
-        if (!from || from.x >= next.x) continue;
-        const gap = from.x + width - 12;
-        ctx.strokeStyle = P.borderBright; ctx.lineWidth = 1.5; ctx.beginPath();
-        ctx.moveTo(gap - 11, from.y + 29); ctx.lineTo(gap, from.y + 29);
-        ctx.lineTo(gap, next.y + 29); ctx.lineTo(next.x + 4, next.y + 29); ctx.stroke();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(body.x, body.y, body.w, body.h);
+    ctx.clip();
+
+    // Draw W: (solid) and L: (dashed) connectors with path highlighting
+    for (const column of columns) {
+      for (const s of column) {
+        const next = positions.get(s.id)!;
+        for (const field of ['a', 'b'] as const) {
+          const ref = String(s[field] ?? '');
+          const match = /^([WL]):(.+)$/.exec(ref);
+          const from = match ? positions.get(match[2]) : undefined;
+          if (!match || !from || from.x >= next.x) continue;
+          const isLoser = match[1] === 'L';
+          const edgeKey = `${match[2]}->${s.id}:${field}`;
+          const inTrace = traced.edges.has(edgeKey);
+          const fromX = from.x + 4 + cardW;
+          const fromY = from.y + cardH / 2;
+          const toX = next.x + 4;
+          const toY = next.y + (field === 'a' ? cardH * 0.42 : cardH * 0.72);
+          const midX = Math.round((fromX + toX) / 2);
+
+          ctx.save();
+          if (isLoser) ctx.setLineDash([5, 4]);
+          if (hasTrace) {
+            ctx.globalAlpha = inTrace ? 1 : 0.24;
+            ctx.strokeStyle = inTrace ? (isLoser ? P.rose : P.gold) : P.border;
+            ctx.lineWidth = inTrace ? 2.4 : 1.1;
+          } else {
+            ctx.strokeStyle = isLoser ? 'rgba(241, 108, 141, 0.58)' : P.borderBright;
+            ctx.lineWidth = 1.5;
+          }
+          ctx.beginPath();
+          ctx.moveTo(fromX, fromY);
+          ctx.lineTo(midX, fromY);
+          ctx.lineTo(midX, toY);
+          ctx.lineTo(toX, toY);
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
-    columns.forEach((column, i) => column.forEach(s => {
+
+    // Draw upgraded 2-row score cards with separated Selected vs Registered styling
+    columns.forEach(column => column.forEach(s => {
       const pos = positions.get(s.id)!;
-      if (pos.y < body.y || pos.y + 58 > body.y + body.h) return;
-      const a = this.team(t, s.team_a ?? s.a), b = this.team(t, s.team_b ?? s.b);
-      this.button({ x: pos.x + 4, y: pos.y, w: width - 27, h: 58 }, '', () => {
-        if (s.team_a != null && s.team_b != null && s.winner == null && !s.skipped) this.series = s.id;
-      }, this.series === s.id || s.team_a === 0 || s.team_b === 0);
-      this.label(`${s.id} · BO${s.best_of}    ${s.score.join(' : ')}`, pos.x + 13, pos.y + 18, width - 47, P.gold, 16);
-      this.label(`${a}  对  ${b}`, pos.x + 13, pos.y + 42, width - 47, P.textMain, 17);
+      if (pos.y + cardH < body.y || pos.y > body.y + body.h) return;
+      const cardX = pos.x + 4;
+      const cardY = pos.y;
+      const isSelected = this.series === s.id;
+      const isOwn = s.team_a === 0 || s.team_b === 0;
+      const isCurrent = t.current?.series === s.id;
+      const isSkipped = Boolean(s.skipped);
+      const isDone = s.winner != null;
+      const playable = isSeriesPlayable(s);
+      const dimmed = hasTrace && !traced.nodes.has(s.id);
+
+      const bg = isSelected
+        ? 'rgba(92, 225, 208, 0.14)'
+        : isOwn
+          ? 'rgba(244, 200, 106, 0.09)'
+          : isSkipped
+            ? 'rgba(18, 22, 38, 0.65)'
+            : P.bgCard;
+      const border = isSelected
+        ? P.cyan
+        : isCurrent
+          ? P.violet
+          : playable
+            ? P.borderBright
+            : P.border;
+
+      ctx.save();
+      // Opaque backing masks any cross-column connector passing behind a dimmed card
+      fillRoundRect(ctx, cardX, cardY, cardW, cardH, 9, P.bgPanel);
+      if (dimmed) ctx.globalAlpha = 0.45;
+      fillRoundRect(ctx, cardX, cardY, cardW, cardH, 9, bg);
+      if (isSkipped) ctx.setLineDash([5, 4]);
+      strokeRoundRect(ctx, cardX, cardY, cardW, cardH, 9, border, isSelected || isCurrent ? 2.2 : 1.2);
+      ctx.setLineDash([]);
+
+      // Left gold bar for registered team (distinct from cyan selection outline)
+      if (isOwn) {
+        fillRoundRect(ctx, cardX, cardY + 5, 4, cardH - 10, 2, P.gold);
+      }
+
+      // Header line: ID + BO + status + own badge
+      const statusLabel = isCurrent ? '进行中' : isSkipped ? '已跳过' : isDone ? '完赛' : playable ? '可打' : '待定';
+      const statusColor = isCurrent ? P.violet : isSkipped ? P.textMuted : isDone ? P.emerald : playable ? P.cyan : P.textMuted;
+      this.label(`${s.id} · BO${s.best_of}`, cardX + 12, cardY + 13, cardW - 120, isSelected ? P.cyan : P.textSub, 13);
+      const rightMeta = `${isOwn ? '★报名 · ' : ''}${statusLabel}`;
+      drawClippedText(ctx, rightMeta, cardX + cardW - 10, cardY + 13, 128, isOwn ? P.gold : statusColor, '600 13px "PingFang SC", "Microsoft YaHei", sans-serif', 'right');
+
+      ctx.fillStyle = 'rgba(98, 118, 178, 0.24)';
+      ctx.fillRect(cardX + 10, cardY + 24, cardW - 20, 1);
+
+      // Two-row matchup: Team A + score[0], Team B + score[1]
+      const aName = this.team(t, s.team_a ?? s.a);
+      const bName = this.team(t, s.team_b ?? s.b);
+      const score = s.score ?? [0, 0];
+      const aWin = isDone && s.winner === s.team_a;
+      const bWin = isDone && s.winner === s.team_b;
+      const aLose = isDone && !aWin;
+      const bLose = isDone && !bWin;
+
+      const aColor = aWin ? P.gold : aLose ? P.textMuted : s.team_a === 0 ? '#ffe199' : P.textMain;
+      const bColor = bWin ? P.gold : bLose ? P.textMuted : s.team_b === 0 ? '#ffe199' : P.textMain;
+      this.label(`${aWin ? '▸ ' : ''}${aName}`, cardX + 12, cardY + 39, cardW - 52, aColor, 16);
+      drawClippedText(ctx, String(score[0]), cardX + cardW - 12, cardY + 39, 32, aWin ? P.gold : aLose ? P.textMuted : P.textMain, '700 16px "PingFang SC", "Microsoft YaHei", sans-serif', 'right');
+
+      this.label(`${bWin ? '▸ ' : ''}${bName}`, cardX + 12, cardY + 62, cardW - 52, bColor, 16);
+      drawClippedText(ctx, String(score[1]), cardX + cardW - 12, cardY + 62, 32, bWin ? P.gold : bLose ? P.textMuted : P.textMain, '700 16px "PingFang SC", "Microsoft YaHei", sans-serif', 'right');
+      ctx.restore();
+
+      const hitTop = Math.max(body.y, cardY);
+      const hitBottom = Math.min(body.y + body.h, cardY + cardH);
+      if (hitBottom - hitTop >= 18) {
+        this.stage.addHitRegion({
+          x: cardX,
+          y: hitTop,
+          w: cardW,
+          h: hitBottom - hitTop,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+          onTap: () => { this.series = s.id; },
+        });
+      }
     }));
     ctx.restore();
-    columns.forEach((column, i) => this.label(column[0].stage, rect.x + i * width + 66, rect.y + 18, width - 119, P.textSub, 18));
-    this.button({ x: rect.x + 4, y: rect.y, w: 53, h: 36 }, '←', () => { this.bracketOffset = start - 1; this.scroll = 0; }, false, start <= 0);
-    this.button({ x: rect.x + rect.w - 57, y: rect.y, w: 53, h: 36 }, '→', () => { this.bracketOffset = start + 1; this.scroll = 0; }, false, start + 3 >= rounds.length);
-    this.stage.addScrollZone({ ...body, key: 'classic-bracket', contentHeight: maxRows * height, getOffset: () => this.scroll, onScroll: offset => { this.scroll = offset; } });
+
+    // Column stage titles + paging & "定位当前" controls
+    columns.forEach((column, i) => {
+      const stageLeft = rect.x + i * width + (i === 0 ? 60 : 8);
+      const stageMaxW = i === 2 ? Math.max(80, width - 256) : width - 66;
+      this.label(column[0].stage, stageLeft, rect.y + 18, stageMaxW, P.textMain, 17);
+    });
+    this.button({ x: rect.x + 4, y: rect.y, w: 50, h: 36 }, '←', () => { this.bracketOffset = Math.max(0, start - 1); this.scroll = 0; }, false, start <= 0);
+    const pageText = `${start + 1}-${Math.min(rounds.length, start + 3)}/${rounds.length}轮`;
+    drawPill(ctx, rect.x + rect.w - 252, rect.y + 4, 82, 28, 'rgba(30, 37, 64, 0.92)', P.border, pageText, P.textSub, 13);
+    drawButton(this.stage, ctx, { x: rect.x + rect.w - 162, y: rect.y, w: 98, h: 36 }, '定位当前', () => {
+      const focus = findFocusSeries(t, this.series);
+      if (focus && !this.series) this.series = focus.id;
+      this.bracketOffset = findFocusRoundOffset(rounds, all, t, this.series, 3);
+      this.scroll = 0;
+    }, { bg: P.bgCard, border: P.cyan, color: P.cyan, fontSize: 15, radius: 9, menuFeedback: true, menuCue: 'menu_tab' });
+    this.button({ x: rect.x + rect.w - 56, y: rect.y, w: 52, h: 36 }, '→', () => { this.bracketOffset = start + 1; this.scroll = 0; }, false, start + 3 >= rounds.length);
+    this.stage.addScrollZone({ ...body, key: 'classic-bracket', contentHeight: maxRows * rowH, getOffset: () => this.scroll, onScroll: offset => { this.scroll = offset; } });
   }
 
-  private source(source: number | string): string { return typeof source === 'number' ? `${source + 1} 号种子` : String(source).replace(/^W:/, '胜 ').replace(/^L:/, '负 ').replace(/^Q:/, '晋级 '); }
+  private source(source: number | string): string {
+    if (typeof source === 'number') return `${source + 1} 号种子`;
+    const raw = String(source);
+    if (raw.startsWith('D:')) return `小组晋级 #${Number(raw.slice(2)) + 1}`;
+    if (raw.startsWith('N:')) return `${raw[2]}区第${raw.slice(3)}名`;
+    return raw.replace(/^W:/, '胜 ').replace(/^L:/, '负 ').replace(/^Q:/, '晋级 ');
+  }
 
   private liftColor(hex: string): string {
     if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
@@ -1419,14 +2296,14 @@ export class ClassicScene {
     const ctx = this.stage.ctx;
     const room = this.room;
     const snapshot = this.playback.snapshot ?? room?.snapshot;
-    fillRoundRect(ctx, 0, 0, 1280, 58, 0, 'rgba(15, 20, 38, 0.94)');
+    fillRoundRect(ctx, 0, 0, 1280, 58, 0, THEME.surfaces.topbarBg);
     this.stage.drawTopbarSheen(ctx, 58);
-    ctx.fillStyle = 'rgba(98, 118, 178, 0.34)';
+    ctx.fillStyle = THEME.surfaces.topbarBorder;
     ctx.fillRect(0, 57, 1280, 1);
 
     drawButton(this.stage, ctx, { x: left, y: 11, w: 92, h: 36 }, '← 返回', () => {
       void this.leaveRoom();
-    }, { fontSize: 17, radius: 18, bg: 'rgba(30, 38, 66, 0.95)', border: P.borderBright, menuFeedback: true, menuCue: 'menu_tab' });
+    }, { fontSize: 17, radius: 18, bg: P.bgCard, border: P.borderBright, menuFeedback: true, menuCue: 'menu_tab' });
 
     let lx = left + 98;
     const roundNum = snapshot?.state.round ?? 0;
@@ -1489,7 +2366,7 @@ export class ClassicScene {
       });
 
       rx -= 70;
-      drawButton(this.stage, ctx, { x: rx, y: 11, w: 64, h: 36 }, '日志', () => this.show('log'), { fontSize: 16, radius: 18, menuFeedback: true });
+      drawButton(this.stage, ctx, { x: rx, y: 11, w: 64, h: 36 }, '日志', () => { this.replayModal = null; this.show('log'); }, { fontSize: 16, radius: 18, menuFeedback: true });
 
       rx -= 64;
       drawButton(this.stage, ctx, { x: rx, y: 11, w: 58, h: 36 }, `${room.speed}×`, () => {
@@ -1566,17 +2443,35 @@ export class ClassicScene {
     const selectedStack = selected.summon ? classicSummonStackCount(selected, this.units()) : 1;
     const inspectorBadgeR = selected.summon ? 22 : 28;
     const inspectorVisual = selected.summon ? resolveSummonTokenVisual(selected.name, c?.color ?? P.violet) : null;
-    drawEmblemBadge(
-      ctx,
-      cx,
-      cy,
-      inspectorBadgeR,
-      inspectorVisual ? inspectorVisual.emblem : c?.emblem ?? 'star',
-      inspectorVisual ? inspectorVisual.accent : c?.color ?? P.violet,
-      isActor ? P.gold : teamColor,
-      undefined,
-      selected.summon,
-    );
+    const inspectorPortrait = !selected.summon ? portraitRegistry.get(selected.serial) : null;
+    if (inspectorPortrait) {
+      drawPortraitCircleWithEmblem(
+        ctx,
+        inspectorPortrait,
+        cx,
+        cy,
+        inspectorBadgeR + 2,
+        {
+          name: c?.emblem ?? 'star',
+          accent: c?.color ?? P.violet,
+          border: isActor ? P.gold : teamColor,
+          badgeRadius: 11,
+        },
+        isActor ? P.gold : teamColor,
+      );
+    } else {
+      drawEmblemBadge(
+        ctx,
+        cx,
+        cy,
+        inspectorBadgeR,
+        inspectorVisual ? inspectorVisual.emblem : c?.emblem ?? 'star',
+        inspectorVisual ? inspectorVisual.accent : c?.color ?? P.violet,
+        isActor ? P.gold : teamColor,
+        undefined,
+        selected.summon,
+      );
+    }
     if (selected.summon && selectedStack > 1) {
       drawSummonStackBadge(ctx, cx, cy, inspectorBadgeR, selectedStack, '#ffd875', false);
     }
@@ -1677,8 +2572,8 @@ export class ClassicScene {
       const teamColor = u.team === 'Y' ? P.cyan : P.rose;
       const card: Rect = { x: body.x + 2, y: y + 2, w: body.w - (contentH > body.h ? 10 : 4), h: rowH - 5 };
 
-      fillRoundRect(ctx, card.x, card.y, card.w, card.h, 9, isActor ? '#2b2450' : dead ? '#131729' : 'rgba(26, 33, 58, 0.92)');
-      strokeRoundRect(ctx, card.x, card.y, card.w, card.h, 9, isActor ? P.gold : isInspected ? P.cyan : 'rgba(72, 86, 136, 0.42)', isActor ? 1.6 : 1);
+      fillRoundRect(ctx, card.x, card.y, card.w, card.h, 9, isActor ? hexToRgba(P.violet, THEME.isLight ? 0.16 : 0.30) : dead ? THEME.surfaces.disabledBg : P.bgCard);
+      strokeRoundRect(ctx, card.x, card.y, card.w, card.h, 9, isActor ? P.gold : isInspected ? P.cyan : P.border, isActor ? 1.6 : 1);
       fillRoundRect(ctx, card.x + 1, card.y + 6, 3.5, card.h - 12, 2, dead ? '#3d4563' : teamColor);
 
       const stackCount = u.summon ? classicSummonStackCount(u, units) : 1;
@@ -1723,7 +2618,7 @@ export class ClassicScene {
     const now = this.playback.time;
     const wall = Date.now();
     this.boardPoints.clear();
-    drawGlassPanel(ctx, rect, { fill: 'rgba(15, 20, 38, 0.88)' });
+    drawGlassPanel(ctx, rect, { fill: THEME.surfaces.glassFillMuted });
     if (!map?.width || !map?.height) return;
 
     // Top subtle tactical guidance strip inside arena
@@ -1755,7 +2650,8 @@ export class ClassicScene {
     for (let y = 0; y < map.height; y++) {
       drawClippedText(ctx, String(y + 1), x0 - 15, y0 + (y + 0.5) * cell, 24, P.textMuted, '600 15px sans-serif', 'center', 'middle');
     }
-    strokeRoundRect(ctx, x0 - 2, y0 - 2, gridW + 4, gridH + 4, 6, 'rgba(98, 118, 178, 0.45)', 1.4);
+    const bt = THEME.surfaces.board;
+    strokeRoundRect(ctx, x0 - 2, y0 - 2, gridW + 4, gridH + 4, 6, bt.frameBorder, 1.4);
 
     const center = (coord: string) => {
       const match = /^([A-Z])(\d+)$/.exec(coord);
@@ -1765,8 +2661,16 @@ export class ClassicScene {
     };
 
     ctx.save(); ctx.beginPath(); ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h); ctx.clip();
-    const shake = this.vfx.motion.shake(now, this.stage.feedback.settings, this.quality);
-    ctx.translate(shake, 0);
+    const cam = this.vfx.motion.shake2d(now, this.stage.feedback.settings, this.quality);
+    if (cam.scale !== 1) {
+      const cx = bounds.x + bounds.w / 2;
+      const cy = bounds.y + bounds.h / 2;
+      ctx.translate(cx + cam.x, cy + cam.y);
+      ctx.scale(cam.scale, cam.scale);
+      ctx.translate(-cx, -cy);
+    } else if (cam.x !== 0 || cam.y !== 0) {
+      ctx.translate(cam.x, cam.y);
+    }
 
     const activeRing = this.ring && ringPage(this.ring.options, this.ring.page).find((_o, i) => i === ringHit(
       ringPoints(this.ring!.x, this.ring!.y, ringPage(this.ring!.options, this.ring!.page).length, this.stage.touchScale), this.ring!.px, this.ring!.py));
@@ -1784,16 +2688,16 @@ export class ClassicScene {
       const obstacle = Boolean(map.obstacles?.[coord]);
       const zone = zones.some((z: { x: number; y: number; radius: number }) => Math.max(Math.abs(z.x - x), Math.abs(z.y - y)) <= z.radius);
 
-      ctx.fillStyle = obstacle ? '#2d3652' : zone ? '#322755' : (x + y) % 2 ? '#151c33' : '#1b2440';
+      ctx.fillStyle = obstacle ? bt.wall : zone ? bt.zone : (x + y) % 2 ? bt.cellDark : bt.cellLight;
       ctx.fillRect(px, py, cell, cell);
-      ctx.strokeStyle = 'rgba(54, 68, 108, 0.45)';
+      ctx.strokeStyle = bt.cellBorder;
       ctx.lineWidth = 1;
       ctx.strokeRect(px + 0.5, py + 0.5, cell - 1, cell - 1);
 
       if (obstacle) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+        ctx.fillStyle = bt.wallBevelTop;
         ctx.fillRect(px + 3, py + 3, cell - 6, cell - 6);
-        ctx.strokeStyle = 'rgba(130, 146, 196, 0.34)';
+        ctx.strokeStyle = bt.wallHatch;
         ctx.beginPath();
         ctx.moveTo(px + 6, py + cell - 6); ctx.lineTo(px + cell - 6, py + 6);
         ctx.stroke();
@@ -1884,7 +2788,29 @@ export class ClassicScene {
         undefined,
         u.summon,
       );
+      if (deform.flashAlpha > 0.02) {
+        ctx.fillStyle = deform.flashColor || '#ffffff';
+        ctx.globalAlpha = pose.alpha * deform.flashAlpha;
+        if (u.summon) {
+          traceHexagonPath(ctx, 0, -2, badgeR * 1.06);
+        } else {
+          ctx.beginPath();
+          ctx.arc(0, -2, badgeR, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
       ctx.restore();
+      if (deform.blockArc && !minimal) {
+        const ang = Math.atan2(deform.blockArc.dy, deform.blockArc.dx);
+        ctx.save();
+        ctx.globalAlpha = pose.alpha * deform.blockArc.alpha;
+        ctx.strokeStyle = '#8beeff';
+        ctx.lineWidth = u.summon ? 2.4 : 3.2;
+        ctx.beginPath();
+        ctx.arc(x, y - 2, badgeR + (u.summon ? 4 : 6), ang - 0.85, ang + 0.85);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       const hitSize = cell * (u.size === 2 ? 2 : 1);
       const matchTargetUid = (list: string[]) => (list.includes(u.uid) ? u.uid : memberUids.find(id => list.includes(id)));
@@ -1916,6 +2842,7 @@ export class ClassicScene {
       const { unit: u } = pose, x = x0 + (pose.x + .5) * cell, y = y0 + (pose.y + .5) * cell;
       const badgeR = classicUnitRadius(cell, Boolean(u.summon), u.size ?? 1);
       const isActor = Boolean(actor && (u.uid === actor.uid || memberUids.includes(actor.uid)));
+      const deform = this.vfx.motion.deformation(u.uid, now, this.quality);
       ctx.save(); ctx.globalAlpha = pose.alpha;
       const barWidth = classicBarWidth(cell, Boolean(u.summon), u.size ?? 1);
       const hpH = u.summon ? 4 : 5;
@@ -1927,17 +2854,24 @@ export class ClassicScene {
       const hasShield = pose.shield > 0;
       const plateH = hpH + 2 + (hasMp ? subStep : 0) + (hasShield ? subStep : 0);
       const bottom = y + badgeR + 2;
-      fillRoundRect(ctx, x - barWidth / 2 - 1, bottom - 1, barWidth + 2, plateH, 2.5, 'rgba(8, 11, 24, 0.90)');
-      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, hpH, pose.lagHp / Math.max(1, u.hp_max), '#13182d', P.gold, 2);
-      drawProgressBar(ctx, x - barWidth / 2, bottom, barWidth, hpH, u.hp / Math.max(1, u.hp_max), 'rgba(0,0,0,0)', u.team === 'Y' ? P.emerald : P.rose, 2);
+      const barX = x - barWidth / 2 + deform.hpBarShake;
+      fillRoundRect(ctx, barX - 1, bottom - 1, barWidth + 2, plateH, 2.5, 'rgba(8, 11, 24, 0.90)');
+      drawProgressBar(ctx, barX, bottom, barWidth, hpH, pose.lagHp / Math.max(1, u.hp_max), '#13182d', deform.hpBarFlash > 0.2 ? '#ffffff' : P.gold, 2);
+      drawProgressBar(ctx, barX, bottom, barWidth, hpH, u.hp / Math.max(1, u.hp_max), 'rgba(0,0,0,0)', u.team === 'Y' ? P.emerald : P.rose, 2);
+      if (deform.hpBarFlash > 0.05) {
+        ctx.save();
+        ctx.globalAlpha = pose.alpha * deform.hpBarFlash * 0.7;
+        fillRoundRect(ctx, barX, bottom, barWidth, hpH, 2, '#ffffff');
+        ctx.restore();
+      }
       let nextBarY = bottom + hpH + 1;
       if (hasMp) {
         const mpDenom = Math.max(1, mpMax || Math.max(10, mpVal));
-        drawProgressBar(ctx, x - barWidth / 2, nextBarY, barWidth, subH, Math.min(1, mpVal / mpDenom), '#101426', '#6ca8ff', 1.2);
+        drawProgressBar(ctx, barX, nextBarY, barWidth, subH, Math.min(1, mpVal / mpDenom), '#101426', '#6ca8ff', 1.2);
         nextBarY += subStep;
       }
       if (hasShield) {
-        drawProgressBar(ctx, x - barWidth / 2, nextBarY, barWidth, subH, Math.min(1, pose.shield / Math.max(1, u.hp_max)), '#101528', P.cyan, 1.2);
+        drawProgressBar(ctx, barX, nextBarY, barWidth, subH, Math.min(1, pose.shield / Math.max(1, u.hp_max)), '#101528', P.cyan, 1.2);
       }
       if (u.protected) {
         ctx.strokeStyle = P.gold; ctx.lineWidth = 1.6; ctx.setLineDash([3, 3]);
@@ -1981,6 +2915,7 @@ export class ClassicScene {
         ctx.restore();
       }
     }
+    this.vfx.motion.renderVignette(ctx, bounds, now, this.quality);
     this.vfx.feedback(ctx, this.playback.cues, room.snapshot, center, cell, now, this.quality, bounds);
     ctx.restore();
   }
@@ -2049,8 +2984,8 @@ export class ClassicScene {
 
       drawGlassPanel(ctx, { x, y, w: cardW, h: cardH }, {
         radius: 14,
-        fill: isSelected ? 'rgba(46, 36, 92, 0.96)' : dead ? 'rgba(18, 22, 38, 0.88)' : isOwnTeam ? 'rgba(26, 33, 58, 0.94)' : 'rgba(19, 24, 43, 0.88)',
-        border: isSelected ? P.gold : dead ? 'rgba(241, 108, 141, 0.35)' : isOwnTeam ? teamColor : 'rgba(84, 98, 148, 0.36)',
+        fill: isSelected ? hexToRgba(P.violet, THEME.isLight ? 0.16 : 0.34) : dead ? THEME.surfaces.disabledBg : isOwnTeam ? P.bgCard : THEME.surfaces.glassFillMuted,
+        border: isSelected ? P.gold : dead ? 'rgba(241, 108, 141, 0.35)' : isOwnTeam ? teamColor : P.border,
       });
       if (isSelected) strokeRoundRect(ctx, x, y, cardW, cardH, 14, P.gold, 2);
       fillRoundRect(ctx, x + 14, y + 1, cardW - 28, 3, 1.5, isSelected ? P.gold : dead ? P.rose : teamColor);
@@ -2079,17 +3014,35 @@ export class ClassicScene {
       ctx.fillStyle = aura; ctx.beginPath(); ctx.arc(cx, ey, compact ? 28 : 36, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
       const cardVisual = u.summon ? resolveSummonTokenVisual(u.name, c?.color ?? P.violet) : null;
-      drawEmblemBadge(
-        ctx,
-        cx,
-        ey,
-        emblemR,
-        cardVisual ? cardVisual.emblem : c?.emblem ?? 'star',
-        cardVisual ? cardVisual.accent : c?.color ?? P.violet,
-        isSelected ? P.gold : dead ? P.rose : teamColor,
-        undefined,
-        u.summon,
-      );
+      const cardPortrait = !u.summon ? portraitRegistry.get(u.serial) : null;
+      if (cardPortrait) {
+        drawPortraitCircleWithEmblem(
+          ctx,
+          cardPortrait,
+          cx,
+          ey,
+          emblemR + 2,
+          {
+            name: c?.emblem ?? 'star',
+            accent: c?.color ?? P.violet,
+            border: isSelected ? P.gold : dead ? P.rose : teamColor,
+            badgeRadius: compact ? 8 : 10,
+          },
+          isSelected ? P.gold : dead ? P.rose : teamColor,
+        );
+      } else {
+        drawEmblemBadge(
+          ctx,
+          cx,
+          ey,
+          emblemR,
+          cardVisual ? cardVisual.emblem : c?.emblem ?? 'star',
+          cardVisual ? cardVisual.accent : c?.color ?? P.violet,
+          isSelected ? P.gold : dead ? P.rose : teamColor,
+          undefined,
+          u.summon,
+        );
+      }
       if (u.summon && cardStack > 1) {
         drawSummonStackBadge(ctx, cx, ey, emblemR, cardStack, '#ffd875', compact);
       }
@@ -2187,7 +3140,7 @@ export class ClassicScene {
 
   private renderPreparation(box: Rect, room: ClassicRoom, units: Effect[]): void {
     const ctx = this.stage.ctx;
-    drawGlassPanel(ctx, box, { radius: 16, fill: 'rgba(17, 22, 42, 0.94)', border: 'rgba(104, 122, 184, 0.42)' });
+    drawGlassPanel(ctx, box, { radius: 16, fill: THEME.surfaces.glassFillSolid, border: THEME.surfaces.glassBorder });
 
     const combatants = units.filter(u => !u.summon);
     const ownMembers = combatants.filter(u => u.team === this.side);
@@ -2262,7 +3215,7 @@ export class ClassicScene {
 
   private renderResult(dock: Rect, room: ClassicRoom): void {
     const ctx = this.stage.ctx;
-    drawGlassPanel(ctx, dock, { radius: 16, fill: 'rgba(18, 23, 44, 0.96)', border: P.gold });
+    drawGlassPanel(ctx, dock, { radius: 16, fill: THEME.surfaces.glassFillSolid, border: P.gold });
     const result = room.classic.result || room.snapshot.result;
     const winnerSide: 'Y' | 'X' = result?.winner === 'Y' ? 'Y' : 'X';
     const winnerName = this.sideTeamName(winnerSide, room);
@@ -2668,17 +3621,21 @@ export class ClassicScene {
       const opt = options[i];
       const isHover = i === hovered;
       const isCancel = !opt.value && !opt.next;
-      const fill = isHover ? (isCancel ? '#4a2135' : '#352766') : isCancel ? 'rgba(34, 22, 38, 0.94)' : 'rgba(24, 31, 56, 0.95)';
-      const stroke = isHover ? P.gold : isCancel ? 'rgba(241, 108, 141, 0.65)' : opt.next ? P.cyan : P.borderBright;
+      const fill = isHover
+        ? (isCancel ? hexToRgba(P.rose, 0.28) : hexToRgba(P.violet, 0.30))
+        : isCancel
+          ? hexToRgba(P.rose, 0.14)
+          : THEME.surfaces.glassFillSolid;
+      const stroke = isHover ? P.gold : isCancel ? P.rose : opt.next ? P.cyan : P.borderBright;
       fillRoundRect(ctx, p.x - width / 2, p.y - height / 2, width, height, height / 2, fill);
       strokeRoundRect(ctx, p.x - width / 2, p.y - height / 2, width, height, height / 2, stroke, isHover ? 2 : 1.4);
-      drawClippedText(ctx, opt.label, p.x, p.y + 0.5, width - 12, isHover ? P.gold : isCancel ? '#ff9eb7' : P.textMain, '700 17px "PingFang SC", sans-serif', 'center', 'middle');
+      drawClippedText(ctx, opt.label, p.x, p.y + 0.5, width - 12, isHover ? P.gold : isCancel ? P.rose : P.textMain, '700 17px "PingFang SC", sans-serif', 'center', 'middle');
     });
 
     if (hovered >= 0 && options.length >= 4) {
       const x = Math.max(150, Math.min(1130, r.x));
       const y = Math.max(30, Math.min(690, r.y));
-      fillRoundRect(ctx, x - 142, y - 22, 284, 44, 22, 'rgba(14, 18, 36, 0.96)');
+      fillRoundRect(ctx, x - 142, y - 22, 284, 44, 22, THEME.surfaces.toastBg);
       strokeRoundRect(ctx, x - 142, y - 22, 284, 44, 22, P.gold, 1.5);
       drawClippedText(ctx, options[hovered].label, x, y + 0.5, 260, P.gold, '700 19px "PingFang SC", sans-serif', 'center', 'middle');
     }
@@ -2706,7 +3663,7 @@ export class ClassicScene {
     ctx.save();
     try {
       ctx.globalAlpha *= modalT;
-      ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(0, 0, 1280, 720);
+      ctx.fillStyle = THEME.surfaces.scrim; ctx.fillRect(0, 0, 1280, 720);
       const scale = minimal ? 1 : 0.985 + 0.015 * modalT;
       const slideY = minimal ? 0 : (1 - modalT) * 8;
       if (scale !== 1 || slideY !== 0) {
@@ -2715,7 +3672,7 @@ export class ClassicScene {
         ctx.translate(-(rect.x + rect.w / 2), -(rect.y + rect.h / 2));
       }
       if (isFallen) {
-        drawGlassPanel(ctx, rect, { radius: 16, fill: 'rgba(17, 22, 42, 0.96)', border: 'rgba(244, 200, 106, 0.52)' });
+        drawGlassPanel(ctx, rect, { radius: 16, fill: THEME.surfaces.glassFillSolid, border: P.goldSoft });
       } else {
         this.panel(rect);
       }
@@ -2801,8 +3758,56 @@ export class ClassicScene {
       else if (overlayKind === 'log') {
         const logFs = resolveFontSize(18, { min: 14, max: 22 });
         const n = Math.max(12, Math.floor((body.w - 16) / (logFs + 1)));
-        const rows = this.logs.flatMap(line => line.split('\n').flatMap(part => Array.from({ length: Math.max(1, Math.ceil(part.length / n)) }, (_, i) => part.slice(i * n, (i + 1) * n))));
-        this.scrollList(body, rows.length, logFs + 10, (i, y) => this.label(rows[i], body.x + 4, y + Math.round((logFs + 10) / 2), body.w - 10, P.textSub, 18));
+        if (this.replayModal) {
+          const modal = this.replayModal;
+          const liveLines = modal.live && this.tournament?.current?.replay ? (this.tournament.current.replay as string[]) : modal.lines;
+          const liveLogs = modal.live && this.tournament?.logs ? (this.tournament.logs as string[]) : modal.logs;
+          this.label(modal.title, body.x, body.y + 15, body.w - 370, P.textMain, 17);
+          drawButton(this.stage, ctx, { x: body.x + body.w - 348, y: body.y - 2, w: 168, h: 34 }, `逐回合血量 (${liveLines.length})`, () => {
+            modal.tab = 'hp';
+            this.scroll = 0;
+          }, {
+            bg: modal.tab === 'hp' ? P.violetDark : P.bgCard,
+            border: modal.tab === 'hp' ? P.cyan : P.border,
+            color: modal.tab === 'hp' ? P.textMain : P.textSub,
+            fontSize: 15,
+            radius: 17,
+            disabled: !interactive,
+            menuFeedback: true,
+            menuCue: 'menu_tab',
+          });
+          drawButton(this.stage, ctx, { x: body.x + body.w - 172, y: body.y - 2, w: 172, h: 34 }, `详细战斗记录 (${liveLogs.length})`, () => {
+            modal.tab = 'logs';
+            this.scroll = 0;
+          }, {
+            bg: modal.tab === 'logs' ? P.violetDark : P.bgCard,
+            border: modal.tab === 'logs' ? P.cyan : P.border,
+            color: modal.tab === 'logs' ? P.textMain : P.textSub,
+            fontSize: 15,
+            radius: 17,
+            disabled: !interactive,
+            menuFeedback: true,
+            menuCue: 'menu_tab',
+          });
+          const contentRect: Rect = { x: body.x, y: body.y + 42, w: body.w, h: body.h - 42 };
+          const sourceLines = modal.tab === 'hp' ? liveLines : liveLogs;
+          if (!sourceLines.length) {
+            const emptyMsg = modal.tab === 'hp'
+              ? (modal.live ? '等待当前回合血量数据…' : '暂无逐回合血量记录')
+              : (modal.live ? '等待详细战斗记录…' : '直接模拟仅提供逐回合血量变化；逐回合模拟会记录详细战斗日志');
+            this.label(emptyMsg, contentRect.x + 6, contentRect.y + 24, contentRect.w - 12, P.textSub, 17);
+          } else {
+            const rows = sourceLines.flatMap(line => String(line).split('\n').flatMap(part => Array.from({ length: Math.max(1, Math.ceil(part.length / n)) }, (_, i) => part.slice(i * n, (i + 1) * n))));
+            this.scrollList(contentRect, rows.length, logFs + 10, (i, y) => {
+              const row = rows[i];
+              const isHighlight = modal.tab === 'hp' && (/第\s*\d+\s*回合|胜|结算/.test(row));
+              this.label(row, contentRect.x + 4, y + Math.round((logFs + 10) / 2), contentRect.w - 10, isHighlight ? P.gold : P.textSub, 18);
+            });
+          }
+        } else {
+          const rows = this.logs.flatMap(line => line.split('\n').flatMap(part => Array.from({ length: Math.max(1, Math.ceil(part.length / n)) }, (_, i) => part.slice(i * n, (i + 1) * n))));
+          this.scrollList(body, rows.length, logFs + 10, (i, y) => this.label(rows[i], body.x + 4, y + Math.round((logFs + 10) / 2), body.w - 10, P.textSub, 18));
+        }
       } else if (overlayKind === 'saves') {
         const rows = [
           ...this.tournaments.map(t => ({ label: `${t.format} 锦标赛 · ${this.team(t, 0)} · ${t.phase === 'regular' ? '常规赛' : t.phase === 'done' ? '已完成' : '季后赛'}`, open: () => this.openTournament(t.id) })),
@@ -3015,7 +4020,27 @@ export class ClassicScene {
       // 1. Character header
       fillRoundRect(ctx, body.x, curY, contentW, headerH, 12, P.bgCard);
       strokeRoundRect(ctx, body.x, curY, contentW, headerH, 12, accent, 1.4);
-      drawEmblemBadge(ctx, body.x + 34, curY + headerH / 2, 22, c.serial, accent);
+      const wikiPortrait = portraitRegistry.get(c.serial);
+      if (wikiPortrait) {
+        const ph = Math.min(60, headerH - 12);
+        const pw = Math.round(ph * 0.75);
+        const px = body.x + 12;
+        const py = curY + Math.round((headerH - ph) / 2);
+        drawPortraitWithEmblem(
+          ctx,
+          wikiPortrait,
+          px,
+          py,
+          pw,
+          ph,
+          7,
+          { name: c.emblem || 'star', accent, border: accent, corner: 'bottom-right', badgeRadius: 10 },
+          { focusY: 0.16 },
+        );
+        strokeRoundRect(ctx, px, py, pw, ph, 7, accent, 1.2);
+      } else {
+        drawEmblemBadge(ctx, body.x + 34, curY + headerH / 2, 22, c.emblem || c.serial, accent);
+      }
       drawClippedText(
         ctx,
         `${c.name} · ${c.role}`,

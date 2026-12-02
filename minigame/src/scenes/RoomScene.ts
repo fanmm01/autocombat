@@ -7,6 +7,7 @@ import {
   pollRoom,
   type AutoChessCatalog,
   type AutoChessMatchState,
+  type AutoChessRuleset,
   type AutoChessRoomState,
   type AutoChessRoomSummary,
 } from '../net/autochessApi';
@@ -14,6 +15,7 @@ import { LongPoller } from '../net/poller';
 import { ApiError } from '../platform/wechat/transport';
 import {
   PALETTE,
+  THEME,
   Stage,
   drawButton,
   drawClippedText,
@@ -22,6 +24,7 @@ import {
   drawWrappedText,
   fillRoundRect,
   strokeRoundRect,
+  themeAccent,
 } from '../rendering/ui';
 import {
   clamp01,
@@ -42,16 +45,17 @@ function isRoomMissingError(err: unknown): boolean {
 
 export interface RoomHost {
   stage: Stage;
-  getCatalog(): AutoChessCatalog | null;
+  getCatalog(ruleset?: AutoChessRuleset): AutoChessCatalog | null;
   backToLobby(): void;
   enterRoomMatch(room: AutoChessRoomState): void;
-  setShareRoomCode(code: string | null): void;
+  setShareRoomCode(code: string | null, ruleset?: AutoChessRuleset): void;
 }
 
 export class RoomScene {
   private readonly host: RoomHost;
   private rooms: AutoChessRoomSummary[] = [];
   private activeRoom: AutoChessRoomState | null = null;
+  private ruleset: AutoChessRuleset = 'standard';
   private version = -1;
   private poller: LongPoller | null = null;
   private busy = false;
@@ -64,9 +68,10 @@ export class RoomScene {
     this.host = host;
   }
 
-  onEnter(initialCode?: string): void {
+  onEnter(initialCode?: string, ruleset: AutoChessRuleset = 'standard'): void {
     this.host.stage.bgm.setSceneContext('rooms');
     this.activeRoom = null;
+    this.ruleset = ruleset;
     this.version = -1;
     this.enterAt = Date.now();
     this.memberReadyAt.clear();
@@ -150,7 +155,8 @@ export class RoomScene {
       this.lastMemberReady.set(member.account_id, member.ready);
     }
     this.activeRoom = room;
-    this.host.setShareRoomCode(room.code);
+    this.ruleset = room.ruleset ?? 'standard';
+    this.host.setShareRoomCode(room.code, this.ruleset);
     if (room.status === 'playing' && room.match) {
       this.stopPoller();
       this.host.enterRoomMatch(room);
@@ -176,10 +182,11 @@ export class RoomScene {
   }
 
   async handleCreateRoom(): Promise<void> {
-    const arenas = this.host.getCatalog()?.arenas || [];
+    const arenas = this.host.getCatalog(this.ruleset)?.arenas || this.host.getCatalog('standard')?.arenas || [];
     const arenaId = arenas[0]?.id || 'autochess_standard';
     await this.runBusy(async () => {
       const room = await createRoom({
+        ruleset: this.ruleset,
         arena_preset: arenaId,
         max_players: 4,
         fill_bots: true,
@@ -262,7 +269,12 @@ export class RoomScene {
     const minimal = stage.feedback.settings.quality === 'minimal';
     stage.menuBgmExpanded = true;
 
-    stage.drawMenuBackdrop(ctx, '#4d3ca6');
+    const activeRuleset: AutoChessRuleset = this.activeRoom
+      ? this.activeRoom.ruleset ?? 'standard'
+      : this.ruleset;
+    const isHalfHs = activeRuleset === 'half_hs';
+
+    stage.drawMenuBackdrop(ctx, isHalfHs ? '#63288f' : '#4d3ca6');
 
     const enterT = minimal ? 1 : easeOutCubic((now - this.enterAt) / 220);
     ctx.save();
@@ -270,9 +282,9 @@ export class RoomScene {
       if (enterT < 1) ctx.globalAlpha = enterT;
 
     // Header
-    fillRoundRect(ctx, 0, 0, 1280, 68, 0, 'rgba(18, 23, 44, 0.95)');
+    fillRoundRect(ctx, 0, 0, 1280, 68, 0, THEME.surfaces.topbarBg);
     stage.drawTopbarSheen(ctx, 68);
-    ctx.fillStyle = 'rgba(104, 124, 186, 0.35)';
+    ctx.fillStyle = THEME.surfaces.topbarBorder;
     ctx.fillRect(0, 67, 1280, 1);
 
     drawButton(stage, ctx, { x: padX, y: 14, w: 126, h: 40 }, '← 返回大厅', () => {
@@ -282,7 +294,11 @@ export class RoomScene {
     const topRight = stage.topbarRightEdge;
     drawClippedText(
       ctx,
-      this.activeRoom ? `联机候战室 · ${this.activeRoom.name}` : '好友联机房间大厅',
+      this.activeRoom
+        ? `${isHalfHs ? '觉醒联机候战室' : '联机候战室'} · ${this.activeRoom.name}`
+        : isHalfHs
+          ? '觉醒局联机房间大厅'
+          : '好友联机房间大厅',
       padX + 144,
       34,
       Math.max(180, topRight - (padX + 144) - (this.activeRoom ? 12 : 318)),
@@ -294,9 +310,16 @@ export class RoomScene {
       drawButton(stage, ctx, { x: topRight - 302, y: 14, w: 146, h: 40 }, '房间码加入', () => {
         void this.handleJoinCode();
       }, { fontSize: 18, disabled: this.busy, menuFeedback: true, menuCue: 'menu_open' });
-      drawButton(stage, ctx, { x: topRight - 148, y: 14, w: 148, h: 40 }, '+ 创建房间', () => {
+      drawButton(stage, ctx, { x: topRight - 148, y: 14, w: 148, h: 40 }, isHalfHs ? '+ 创建觉醒房' : '+ 创建常态房', () => {
         void this.handleCreateRoom();
-      }, { fontSize: 18, bg: PALETTE.violetDark, border: '#b39eff', disabled: this.busy, menuFeedback: true, menuCue: 'menu_tab' });
+      }, {
+        fontSize: 18,
+        bg: isHalfHs ? '#4b1f6f' : PALETTE.violetDark,
+        border: isHalfHs ? '#e07cf9' : '#b39eff',
+        disabled: this.busy,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+      });
 
       this.renderRoomList(padX, 86, rightX - padX, 588);
     } else {
@@ -312,7 +335,28 @@ export class RoomScene {
     const ctx = stage.ctx;
 
     drawGlassPanel(ctx, { x, y, w, h }, { radius: 14 });
-    drawClippedText(ctx, `开放与已加入房间 (${this.rooms.length})`, x + 22, y + 30, 420, PALETTE.textMain, '700 21px "PingFang SC", sans-serif');
+    drawClippedText(ctx, `开放与已加入房间 (${this.rooms.length})`, x + 22, y + 30, 320, PALETTE.textMain, '700 21px "PingFang SC", sans-serif');
+    drawClippedText(ctx, '开房规则：', x + w - 344, y + 30, 96, PALETTE.textSub, '16px "PingFang SC", sans-serif', 'right', 'middle');
+    drawButton(stage, ctx, { x: x + w - 336, y: y + 12, w: 96, h: 36 }, '常态局', () => {
+      this.ruleset = 'standard';
+    }, {
+      fontSize: 16,
+      bg: this.ruleset === 'standard' ? PALETTE.violetDark : PALETTE.bgCard,
+      border: this.ruleset === 'standard' ? '#7aa2ff' : PALETTE.border,
+      active: this.ruleset === 'standard',
+      menuFeedback: true,
+      menuCue: 'menu_tab',
+    });
+    drawButton(stage, ctx, { x: x + w - 230, y: y + 12, w: 96, h: 36 }, '觉醒局', () => {
+      this.ruleset = 'half_hs';
+    }, {
+      fontSize: 16,
+      bg: this.ruleset === 'half_hs' ? '#4b1f6f' : PALETTE.bgCard,
+      border: this.ruleset === 'half_hs' ? '#e07cf9' : PALETTE.border,
+      active: this.ruleset === 'half_hs',
+      menuFeedback: true,
+      menuCue: 'menu_tab',
+    });
     drawButton(stage, ctx, { x: x + w - 112, y: y + 12, w: 92, h: 36 }, '刷新', () => {
       void this.refreshList();
     }, { fontSize: 17, disabled: this.busy });
@@ -333,22 +377,45 @@ export class RoomScene {
     ctx.clip();
 
     if (this.rooms.length === 0) {
-      drawClippedText(ctx, '当前没有等待中的联机房间，点击右上角「+ 创建房间」即可开房邀请好友！', listRect.x + listRect.w / 2, listRect.y + 120, listRect.w - 40, PALETTE.textMuted, '20px "PingFang SC", sans-serif', 'center', 'middle');
+      drawClippedText(
+        ctx,
+        `当前没有等待中的联机房间，点击右上角「${this.ruleset === 'half_hs' ? '+ 创建觉醒房' : '+ 创建常态房'}」即可开房邀请好友！`,
+        listRect.x + listRect.w / 2,
+        listRect.y + 120,
+        listRect.w - 40,
+        PALETTE.textMuted,
+        '20px "PingFang SC", sans-serif',
+        'center',
+        'middle',
+      );
     } else {
       this.rooms.forEach((rm, idx) => {
         const ry = listRect.y + idx * (rowH + 10) - this.listScroll;
         if (ry + rowH < listRect.y || ry > listRect.y + listRect.h) return;
+        const rmHalfHs = rm.ruleset === 'half_hs';
         fillRoundRect(ctx, listRect.x, ry, listRect.w, rowH, 10, PALETTE.bgCard);
-        strokeRoundRect(ctx, listRect.x, ry, listRect.w, rowH, 10, PALETTE.border, 1);
+        strokeRoundRect(ctx, listRect.x, ry, listRect.w, rowH, 10, rmHalfHs ? 'rgba(224,124,249,0.45)' : PALETTE.border, 1);
 
         drawPill(ctx, listRect.x + 16, ry + 27, 100, 34, 'rgba(156,134,236,0.18)', PALETTE.violet, rm.code, PALETTE.violet, 17);
-        drawClippedText(ctx, rm.name, listRect.x + 132, ry + 29, 440, PALETTE.textMain, '700 20px "PingFang SC", sans-serif');
+        drawPill(
+          ctx,
+          listRect.x + 126,
+          ry + 27,
+          78,
+          34,
+          rmHalfHs ? 'rgba(224,124,249,0.20)' : 'rgba(122,162,255,0.16)',
+          themeAccent(rmHalfHs ? '#e07cf9' : '#7aa2ff'),
+          rmHalfHs ? '觉醒局' : '常态局',
+          themeAccent(rmHalfHs ? '#f0abfc' : '#93c5fd'),
+          15,
+        );
+        drawClippedText(ctx, rm.name, listRect.x + 216, ry + 29, listRect.w - 380, PALETTE.textMain, '700 20px "PingFang SC", sans-serif');
         drawClippedText(
           ctx,
           `房主 ${rm.host_name || '未知'} · ${rm.member_count}/${rm.max_players} 人 · 备战 ${rm.prep_duration}s · ${rm.fill_bots ? 'AI补位' : '纯玩家'}`,
-          listRect.x + 132,
+          listRect.x + 216,
           ry + 60,
-          listRect.w - 300,
+          listRect.w - 380,
           PALETTE.textSub,
           '17px "PingFang SC", sans-serif',
         );
@@ -379,9 +446,23 @@ export class RoomScene {
     const rightX = x + leftW + 18;
     const rightW = w - leftW - 18;
 
+    const isHalfHs = room.ruleset === 'half_hs';
+
     // Left: Members
     drawGlassPanel(ctx, { x, y, w: leftW, h }, { radius: 14 });
-    drawClippedText(ctx, `房间成员 (${room.members.length}/${room.max_players})`, x + 22, y + 30, 340, PALETTE.textMain, '700 22px "PingFang SC", sans-serif');
+    drawClippedText(ctx, `房间成员 (${room.members.length}/${room.max_players})`, x + 22, y + 30, 300, PALETTE.textMain, '700 22px "PingFang SC", sans-serif');
+    drawPill(
+      ctx,
+      x + leftW - 266,
+      y + 13,
+      92,
+      34,
+      isHalfHs ? 'rgba(224,124,249,0.20)' : 'rgba(122,162,255,0.16)',
+      themeAccent(isHalfHs ? '#e07cf9' : '#7aa2ff'),
+      isHalfHs ? '觉醒局' : '常态局',
+      themeAccent(isHalfHs ? '#f0abfc' : '#93c5fd'),
+      16,
+    );
     drawPill(ctx, x + leftW - 164, y + 13, 144, 34, 'rgba(244,200,106,0.14)', PALETTE.gold, `房间码 ${room.code}`, PALETTE.gold, 17);
 
     room.members.forEach((m, idx) => {
@@ -389,7 +470,15 @@ export class RoomScene {
       const readyAt = this.memberReadyAt.get(m.account_id) ?? -Infinity;
       const readyT = !minimal && now - readyAt < 650 ? clamp01((now - readyAt) / 650) : 1;
 
-      fillRoundRect(ctx, x + 20, my, leftW - 40, 76, 10, m.ready ? 'rgba(26, 42, 58, 0.94)' : 'rgba(28, 35, 62, 0.9)');
+      fillRoundRect(
+        ctx,
+        x + 20,
+        my,
+        leftW - 40,
+        76,
+        10,
+        m.ready ? hexToRgba(PALETTE.emerald, THEME.isLight ? 0.14 : 0.22) : PALETTE.bgCard,
+      );
       strokeRoundRect(
         ctx,
         x + 20,
@@ -441,31 +530,41 @@ export class RoomScene {
     drawGlassPanel(ctx, { x: rightX, y, w: rightW, h }, { radius: 14 });
     drawClippedText(ctx, '房间规则与邀战', rightX + 22, y + 30, rightW - 44, PALETTE.textMain, '700 22px "PingFang SC", sans-serif');
 
-    const arenas = this.host.getCatalog()?.arenas || [];
+    const arenas = this.host.getCatalog(room.ruleset ?? 'standard')?.arenas || this.host.getCatalog('standard')?.arenas || [];
     const arenaName = arenas.find(a => a.id === room.arena_preset)?.name || room.arena_preset;
     drawWrappedText(
       ctx,
-      `棋盘：${arenaName}\n人数上限：${room.max_players} 人\nAI 补位：${room.fill_bots ? '开启（自动补足 4 人）' : '关闭'}\n备战时长：${room.prep_duration} 秒`,
+      `规则：${isHalfHs ? '觉醒局（1/2 经典变身）' : '常态局（原生面板）'}\n棋盘：${arenaName}\n人数上限：${room.max_players} 人\nAI 补位：${room.fill_bots ? '开启（自动补足 4 人）' : '关闭'}\n备战时长：${room.prep_duration} 秒`,
       rightX + 22,
-      y + 62,
+      y + 58,
       rightW - 44,
-      32,
+      28,
       PALETTE.textSub,
-      '18px "PingFang SC", sans-serif',
-      5,
+      '17px "PingFang SC", sans-serif',
+      6,
     );
 
     if (room.is_host) {
-      drawButton(stage, ctx, { x: rightX + 22, y: y + 216, w: (rightW - 54) / 2, h: 42 }, room.fill_bots ? 'AI 补位：开' : 'AI 补位：关', () => {
+      const halfBtnW = (rightW - 54) / 2;
+      drawButton(stage, ctx, { x: rightX + 22, y: y + 212, w: halfBtnW, h: 42 }, isHalfHs ? '规则：觉醒局' : '规则：常态局', () => {
+        void this.handleControl('config', { ruleset: isHalfHs ? 'standard' : 'half_hs' });
+      }, {
+        fontSize: 17,
+        bg: isHalfHs ? '#4b1f6f' : PALETTE.bgCard,
+        border: isHalfHs ? '#e07cf9' : '#7aa2ff',
+        disabled: this.busy,
+      });
+
+      drawButton(stage, ctx, { x: rightX + 32 + halfBtnW, y: y + 212, w: halfBtnW, h: 42 }, room.fill_bots ? 'AI 补位：开' : 'AI 补位：关', () => {
         void this.handleControl('config', { fill_bots: !room.fill_bots });
       }, { fontSize: 17, disabled: this.busy });
 
-      drawButton(stage, ctx, { x: rightX + 32 + (rightW - 54) / 2, y: y + 216, w: (rightW - 54) / 2, h: 42 }, `备战 ${room.prep_duration}s`, () => {
+      drawButton(stage, ctx, { x: rightX + 22, y: y + 264, w: halfBtnW, h: 42 }, `备战 ${room.prep_duration}s`, () => {
         const nextDur = room.prep_duration >= 60 ? 20 : room.prep_duration + 15;
         void this.handleControl('config', { prep_duration: nextDur });
       }, { fontSize: 17, disabled: this.busy });
 
-      drawButton(stage, ctx, { x: rightX + 22, y: y + 270, w: rightW - 44, h: 42 }, '切换棋盘预设', () => {
+      drawButton(stage, ctx, { x: rightX + 32 + halfBtnW, y: y + 264, w: halfBtnW, h: 42 }, '切换棋盘预设', () => {
         if (arenas.length > 1) {
           const idx = arenas.findIndex(a => a.id === room.arena_preset);
           const next = arenas[(idx + 1) % arenas.length].id;
@@ -477,7 +576,9 @@ export class RoomScene {
     drawButton(stage, ctx, { x: rightX + 22, y: y + h - 196, w: rightW - 44, h: 46 }, '分享给微信好友 (直达本房)', () => {
       if (wx.shareAppMessage) {
         wx.shareAppMessage({
-          title: `来星序自走棋开黑！房间码 ${room.code}`,
+          title: isHalfHs
+            ? `来星序自走棋【觉醒局】开黑！房间码 ${room.code}`
+            : `来星序自走棋开黑！房间码 ${room.code}`,
           query: `room=${room.code}`,
         });
       } else {
@@ -494,11 +595,11 @@ export class RoomScene {
         strokeRoundRect(ctx, rightX + 20, y + h - 138, rightW - 40, 56, 12, hexToRgba(PALETTE.gold, 0.25 + pulse * 0.4), 2.2);
         ctx.restore();
       }
-      drawButton(stage, ctx, { x: rightX + 22, y: y + h - 136, w: rightW - 44, h: 52 }, '开始多人对局', () => {
+      drawButton(stage, ctx, { x: rightX + 22, y: y + h - 136, w: rightW - 44, h: 52 }, isHalfHs ? '开始觉醒联机对局' : '开始多人对局', () => {
         void this.handleControl('start');
       }, {
-        bg: PALETTE.violetDark,
-        border: PALETTE.gold,
+        bg: isHalfHs ? '#4b1f6f' : PALETTE.violetDark,
+        border: isHalfHs ? '#e07cf9' : PALETTE.gold,
         fontSize: 20,
         disabled: this.busy || !canStart,
         sublabel: !canStart
@@ -513,7 +614,7 @@ export class RoomScene {
       drawButton(stage, ctx, { x: rightX + 22, y: y + h - 136, w: rightW - 44, h: 52 }, isReady ? '取消准备' : '准备就绪', () => {
         void this.handleControl('ready', { ready: !isReady });
       }, {
-        bg: isReady ? '#2d375c' : '#1b5e47',
+        bg: isReady ? PALETTE.bgCard : '#1b5e47',
         border: isReady ? PALETTE.borderBright : PALETTE.emerald,
         fontSize: 20,
         disabled: this.busy,

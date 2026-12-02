@@ -108,3 +108,108 @@ class TournamentSchedulingTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'worker failed'):
             service.run_regular('t')
         self.assertEqual(service.store.get('tournament', 't')['completed'], 0)
+
+    def test_playoff_run_interleaves_round_and_full_playoffs_with_monotonic_order(self):
+        import copy
+        from config.combat_defaults import DEFAULTS
+        from simulation.tournament_playoffs import DEFAULT_CONFIG, build
+
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        service = Tournaments.__new__(Tournaments)
+        service.store = Store(Path(temp) / 'games.sqlite3')
+        service.lock = threading.RLock()
+        service.threads = set()
+        service.workers = {}
+        service.queue = SimpleNamespace(workers=2)
+        service.management = SimpleNamespace(runtime=Path(temp))
+        cfg = copy.deepcopy(DEFAULTS)
+        cfg.update(BO_N_PLAYIN=3, BO_N_QF=3, BO_N_SF=3, BO_N_FINAL=3)
+        playoff = dict(copy.deepcopy(DEFAULT_CONFIG), format='playin12', draw='ranked')
+        ranked = list(range(12))
+        graph = build(ranked, 5, cfg, playoff)
+        doc = dict(
+            id='tp', owner='p', format='1v1', seed=5, revision=0, phase='playoffs',
+            status='running', operation='round', selected='PI1', current=None,
+            teams=[[f'Y{i + 1}'] for i in ranked], schedule=[], completed=0,
+            standings=[dict(id=i, team=[f'Y{i + 1}'], points=100 - i, wins=1, battles=1) for i in ranked],
+            settings=cfg, playoff=playoff, logs=[], results=[], requests=[], **graph,
+        )
+        service.store.put('tournament', doc)
+
+        played = []
+
+        def fake_simulate(tid, t, match, verbose=False, worker_id=None):
+            played.append((t['current']['series'], match['seed']))
+            return dict(winner='Y', rounds=2)
+
+        service.simulate = fake_simulate
+        service.run('tp')
+        after_round = service.store.get('tournament', 'tp')
+        self.assertEqual(after_round['status'], 'paused')
+        self.assertEqual(after_round['phase'], 'playoffs')
+        # BO3 sweep by Y -> 2 games each, strictly interleaved PI1..PI4 G1 then PI1..PI4 G2.
+        self.assertEqual([sid for sid, _ in played], ['PI1', 'PI2', 'PI3', 'PI4', 'PI1', 'PI2', 'PI3', 'PI4'])
+        self.assertTrue(all(len(s['games']) == 0 for s in after_round['series'] if s['round'] != 'PI'))
+        self.assertEqual(after_round['playoff_game_seq'], 8)
+        self.assertEqual([g['order'] for s in after_round['series'] if s['round'] == 'PI' for g in s['games']],
+                         [1, 5, 2, 6, 3, 7, 4, 8])
+
+        # Now run remaining playoffs -> QF interleaved, then SF interleaved, then BRONZE, then FINAL.
+        after_round.update(status='running', operation='playoffs', selected=None)
+        service.save(after_round)
+        played.clear()
+        service.run('tp')
+        done = service.store.get('tournament', 'tp')
+        self.assertEqual(done['phase'], 'done')
+        self.assertEqual([sid for sid, _ in played], [
+            'QF1', 'QF2', 'QF3', 'QF4', 'QF1', 'QF2', 'QF3', 'QF4',
+            'SF1', 'SF2', 'SF1', 'SF2',
+            'BRONZE', 'BRONZE',
+            'FINAL', 'FINAL',
+        ])
+        all_orders = sorted(g['order'] for s in done['series'] for g in s['games'])
+        self.assertEqual(all_orders, list(range(1, 25)))
+
+    def test_round_op_runs_one_active_wave_regardless_of_selected_series(self):
+        import copy
+        from config.combat_defaults import DEFAULTS
+        from simulation.tournament_playoffs import DEFAULT_CONFIG, build
+
+        temp = self.enterContext(tempfile.TemporaryDirectory())
+        service = Tournaments.__new__(Tournaments)
+        service.store = Store(Path(temp) / 'games.sqlite3')
+        service.lock = threading.RLock()
+        service.threads = set()
+        service.workers = {}
+        service.queue = SimpleNamespace(workers=2)
+        service.management = SimpleNamespace(runtime=Path(temp))
+        cfg = copy.deepcopy(DEFAULTS)
+        cfg.update(BO_N_PLAYIN=3, BO_N_QF=3, BO_N_SF=3, BO_N_FINAL=3)
+        playoff = dict(copy.deepcopy(DEFAULT_CONFIG), format='playin12', draw='ranked')
+        ranked = list(range(12))
+        graph = build(ranked, 9, cfg, playoff)
+        doc = dict(
+            id='tr', owner='p', format='1v1', seed=9, revision=0, phase='playoffs',
+            status='running', operation='round', selected='FINAL', current=None,
+            teams=[[f'Y{i + 1}'] for i in ranked], schedule=[], completed=0,
+            standings=[dict(id=i, team=[f'Y{i + 1}'], points=100 - i, wins=1, battles=1) for i in ranked],
+            settings=cfg, playoff=playoff, logs=[], results=[], requests=[], **graph,
+        )
+        service.store.put('tournament', doc)
+
+        played = []
+        service.simulate = lambda tid, t, match, verbose=False, worker_id=None: (
+            played.append(t['current']['series']), dict(winner='Y', rounds=2)
+        )[1]
+
+        # Selecting unready future match FINAL still runs one active round (PI).
+        service.run('tr')
+        self.assertEqual(played, ['PI1', 'PI2', 'PI3', 'PI4', 'PI1', 'PI2', 'PI3', 'PI4'])
+
+        # Selecting already-finished match PI1 runs the next active round (QF).
+        played.clear()
+        cur = service.store.get('tournament', 'tr')
+        cur.update(status='running', operation='round', selected='PI1')
+        service.save(cur)
+        service.run('tr')
+        self.assertEqual(played, ['QF1', 'QF2', 'QF3', 'QF4', 'QF1', 'QF2', 'QF3', 'QF4'])

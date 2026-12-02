@@ -60,3 +60,24 @@ def test_catalog_summary_half_hs_uses_half_transformed_summons_and_mp():
 
     staff_hhs = next(sk for sk in y6_hhs["skills"] if sk["name"] == "雪之法杖")
     assert any("★" in note for note in staff_hhs["autochess_notes"])
+
+    # Verify Y12, Y16, Y18, Y19 mode-specific skill notes differ cleanly between standard and half_hs
+    y12_std = build_unit_wiki("Y12", "standard")
+    y12_hhs = build_unit_wiki("Y12", "half_hs")
+    intro_std = next(sk for sk in y12_std["skills"] if sk["name"] == "空间引入")
+    intro_hhs = next(sk for sk in y12_hhs["skills"] if sk["name"] == "空间引入")
+    assert intro_std["autochess_notes"] != intro_hhs["autochess_notes"]
+
+    y16_std = build_unit_wiki("Y16", "standard")
+    y16_hhs = build_unit_wiki("Y16", "half_hs")
+    moon_std = next(sk for sk in y16_std["skills"] if sk["name"] == "虚假之月")
+    moon_hhs = next(sk for sk in y16_hhs["skills"] if sk["name"] == "虚假之月")
+    assert moon_std["mp_cost"] != moon_hhs["mp_cost"]
+    assert moon_hhs["mp_cost"] == "2d3"
+
+    for serial, skill_name in (("Y18", "四季之歌·春"), ("Y19", "落叶的尖锐")):
+        sk_std = next(sk for sk in build_unit_wiki(serial, "standard")["skills"] if sk["name"] == skill_name)
+        sk_hhs = next(sk for sk in build_unit_wiki(serial, "half_hs")["skills"] if sk["name"] == skill_name)
+        assert sk_std["autochess_notes"] != sk_hhs["autochess_notes"]
+        assert any("常规" in n for n in sk_std["autochess_notes"])
+        assert any("半变身" in n for n in sk_hhs["autochess_notes"])

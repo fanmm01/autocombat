@@ -610,3 +610,68 @@ class ClassicPlayTests(unittest.TestCase):
             settled = self.get('/rooms/' + reopened['code'])
             self.assertEqual(settled['classic']['series_score'], [1, 0])
             self.assertEqual(settled['tournament']['score'], [1, 0])
+
+    def test_classic_next_match_synchronizes_other_corners_interleaved(self):
+        from simulation.tournament_playoffs import DEFAULT_CONFIG
+        from web.ui_tournaments import bracket
+        tour = self.ext['tournaments']
+        management = tour.management
+        with patch.object(management, 'runtime', self.runtime):
+            t = self.post('/tournaments', dict(experience='classic_play', team_size=1,
+                registered_team=self.profile['starters'][:1], seed=11,
+                playoff=dict(DEFAULT_CONFIG, format='single16', draw='ranked')))
+            doc = self.store.get('tournament', t['id'])
+            # Place team 0 at rank #8 so in seed_order(16) it lands in R162 (after R161).
+            for i, row in enumerate(doc['standings']):
+                row['points'] = 100 - i
+            doc['standings'][0]['points'] = 92.5  # rank 8 (0-based index 7) -> R162 (slot 2/3)
+            doc['phase'] = 'playoffs'
+            doc['series'] = bracket(doc)
+            self.store.put('tournament', doc)
+            own = next(s for s in doc['series'] if 0 in (s['a'], s['b']))
+            self.assertNotEqual(own['id'], 'R161')
+            own_idx = [s['id'] for s in doc['series'] if s['round'] == 'R16'].index(own['id'])
+            self.assertGreater(own_idx, 0)
+
+            simulated = []
+
+            def fake_simulate(tid, t_doc, match, verbose=False, worker_id=None):
+                simulated.append(t_doc['current']['series'])
+                return dict(winner='Y', rounds=2)
+
+            with patch.object(tour, 'simulate', side_effect=fake_simulate):
+                # 1. Clicking "我的下一场" before our turn simulates earlier R16 corners' G1 first.
+                reply = self.post('/classic/tournaments/' + t['id'] + '/next', {})
+                self.assertNotIn('room', reply)
+                self.assertEqual(reply['tournament']['status'], 'running')
+                tour.run(t['id'])
+                cur = self.get('/tournaments/' + t['id'])
+                self.assertEqual(cur['status'], 'paused')
+                self.assertEqual(cur['next_series'], own['id'])
+                self.assertEqual(simulated, [f'R16{i + 1}' for i in range(own_idx)])
+
+                # 2. Calling next again now opens our G1 directly.
+                opened = self.post('/classic/tournaments/' + t['id'] + '/next', {})
+                self.assertIn('room', opened)
+                self.assertEqual(opened['room']['tournament']['series'], own['id'])
+                side = opened['room']['classic']['registered_side']
+                self.post('/rooms/' + opened['room']['code'] + '/control',
+                          dict(op='start', side=side, units=[self.unit(opened['room'], side)]))
+                self.end_room(opened['room'], side)
+
+                # 3. After our G1, clicking next again syncs remaining R16 G1s and earlier R16 G2s up to our G2!
+                simulated.clear()
+                reply2 = self.post('/classic/tournaments/' + t['id'] + '/next', {})
+                self.assertNotIn('room', reply2)
+                self.assertEqual(reply2['tournament']['status'], 'running')
+                tour.run(t['id'])
+                expected_sync = [f'R16{i + 1}' for i in range(own_idx + 1, 8)] + [f'R16{i + 1}' for i in range(own_idx)]
+                self.assertEqual(simulated, expected_sync)
+                cur2 = self.get('/tournaments/' + t['id'])
+                self.assertEqual(cur2['next_series'], own['id'])
+
+                # 4. Explicit manual series selection still opens directly regardless of schedule order.
+                other = 'R168' if own['id'] != 'R168' else 'R161'
+                manual = self.post('/classic/tournaments/' + t['id'] + '/next', dict(series=other))
+                self.assertIn('room', manual)
+                self.assertEqual(manual['room']['tournament']['series'], other)

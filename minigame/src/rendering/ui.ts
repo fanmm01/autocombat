@@ -23,6 +23,48 @@ import { WxFeedback } from './feedback';
 import { drawEmblemIcon } from './emblems';
 import { drawCustomSummonMark, traceHexagonPath } from './summonDisplay';
 import { SpringValue, drawShimmerSweep } from './motionPrimitives';
+import { BattleTransitionController, type BattleTransitionSpec } from './battleTransition';
+import {
+  PALETTE,
+  THEME,
+  THEME_DEFINITIONS,
+  THEME_ORDER,
+  THEME_STORAGE_KEY,
+  applyTheme,
+  getThemeDefinition,
+  getThemeId,
+  hexToRgba,
+  normalizeThemeId,
+  onThemeChange,
+  pickButtonTextColor,
+  themeAccent,
+  type PaletteColors,
+  type ThemeBoardSurfaces,
+  type ThemeDefinition,
+  type ThemeId,
+  type ThemeSurfaces,
+} from './theme';
+
+export {
+  PALETTE,
+  THEME,
+  THEME_DEFINITIONS,
+  THEME_ORDER,
+  THEME_STORAGE_KEY,
+  applyTheme,
+  getThemeDefinition,
+  getThemeId,
+  hexToRgba,
+  normalizeThemeId,
+  onThemeChange,
+  pickButtonTextColor,
+  themeAccent,
+  type PaletteColors,
+  type ThemeBoardSurfaces,
+  type ThemeDefinition,
+  type ThemeId,
+  type ThemeSurfaces,
+};
 
 export type ClassicWheelLayout = 'dual_arc' | 'arc4' | 'arc5';
 
@@ -78,27 +120,6 @@ export function resolveFontString(font: string, opts?: { min?: number; max?: num
 export const VIRTUAL_W = 1280;
 export const VIRTUAL_H = 720;
 
-export const PALETTE = {
-  bgDeep: '#0e1120',
-  bgPanel: '#161b30',
-  bgCard: '#1e2540',
-  bgCardHover: '#262f52',
-  bgInput: '#111629',
-  border: '#323c62',
-  borderBright: '#58679d',
-  gold: '#f4c86a',
-  goldSoft: '#b89448',
-  violet: '#9c86ec',
-  violetDark: '#6b53c4',
-  cyan: '#5ce1d0',
-  rose: '#f16c8d',
-  emerald: '#48d68d',
-  amber: '#f59e0b',
-  textMain: '#f1f4ff',
-  textSub: '#aab4d6',
-  textMuted: '#737ea6',
-};
-
 export interface Rect {
   x: number;
   y: number;
@@ -122,6 +143,7 @@ export interface HitRegion extends Rect {
   onDrop?: (x: number, y: number) => void;
   onDragCancel?: () => void;
   onHold?: (x: number, y: number) => void;
+  holdMs?: number;
   onTap: (vx: number, vy: number) => void;
 }
 
@@ -150,36 +172,36 @@ export function pointInHitRegion(px: number, py: number, r: HitRegion): boolean 
 export function costColor(cost: number): string {
   switch (cost) {
     case 1:
-      return '#8e9bb8';
+      return themeAccent('#8e9bb8');
     case 2:
-      return '#48c78e';
+      return themeAccent('#48c78e');
     case 3:
-      return '#529eff';
+      return themeAccent('#529eff');
     case 4:
-      return '#b374ff';
+      return themeAccent('#b374ff');
     case 5:
-      return '#f6b846';
+      return themeAccent('#f6b846');
     default:
-      return '#9c86ec';
+      return PALETTE.violet;
   }
 }
 
 export function tierColor(tierId: string): string {
   switch (tierId) {
     case 'bronze':
-      return '#c68356';
+      return themeAccent('#c68356');
     case 'silver':
-      return '#b2bfd4';
+      return themeAccent('#b2bfd4');
     case 'gold':
-      return '#f2c15a';
+      return themeAccent('#f2c15a');
     case 'platinum':
-      return '#55d8c8';
+      return themeAccent('#55d8c8');
     case 'diamond':
-      return '#7ab4ff';
+      return themeAccent('#7ab4ff');
     case 'king':
-      return '#e879f9';
+      return themeAccent('#e879f9');
     default:
-      return '#9c86ec';
+      return PALETTE.violet;
   }
 }
 
@@ -368,14 +390,14 @@ export function drawGlassPanel(
   } = {},
 ): void {
   const radius = opts.radius ?? 14;
-  fillRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, opts.fill ?? 'rgba(20, 26, 48, 0.92)');
+  fillRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, opts.fill ?? THEME.surfaces.glassFill);
   ctx.save();
   roundRectPath(ctx, rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, Math.max(2, radius - 1));
   ctx.clip();
-  ctx.fillStyle = opts.topGlow ?? 'rgba(255, 255, 255, 0.06)';
+  ctx.fillStyle = opts.topGlow ?? THEME.surfaces.glassTopGlow;
   ctx.fillRect(rect.x, rect.y, rect.w, 1.5);
   ctx.restore();
-  strokeRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, opts.border ?? 'rgba(98, 118, 178, 0.36)', 1.2);
+  strokeRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, opts.border ?? THEME.surfaces.glassBorder, 1.2);
 }
 
 function splitOrbLabel(label: string, maxCharsPerLine: number): string[] {
@@ -396,14 +418,6 @@ function splitOrbLabel(label: string, maxCharsPerLine: number): string[] {
   let second = clean.slice(first.length);
   if (second.length > maxCharsPerLine) second = second.slice(0, Math.max(1, maxCharsPerLine - 1)) + '…';
   return second ? [first, second] : [first];
-}
-
-function hexToRgba(hex: string, alpha: number): string {
-  if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
-  const r = parseInt(hex.slice(1, 3), 16);
-  const g = parseInt(hex.slice(3, 5), 16);
-  const b = parseInt(hex.slice(5, 7), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 export function drawCircleButton(
@@ -463,22 +477,22 @@ export function drawCircleButton(
   // Soft ground shadow
   ctx.beginPath();
   ctx.arc(cx, cy + 2.5, r, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(4, 6, 16, 0.48)';
+  ctx.fillStyle = THEME.surfaces.orbShadow;
   ctx.fill();
 
   // Layered radial orb body
   const grad = ctx.createRadialGradient(cx - r * 0.28, cy - r * 0.32, r * 0.12, cx, cy, r);
   if (disabled) {
-    grad.addColorStop(0, '#1e243b');
-    grad.addColorStop(1, '#111526');
+    grad.addColorStop(0, THEME.surfaces.orbDisabledTop);
+    grad.addColorStop(1, THEME.surfaces.orbDisabledEnd);
   } else if (opts.bg) {
-    grad.addColorStop(0, hexToRgba(accent, 0.34));
+    grad.addColorStop(0, hexToRgba(accent, THEME.isLight ? 0.14 : 0.34));
     grad.addColorStop(0.65, opts.bg);
-    grad.addColorStop(1, '#12172b');
+    grad.addColorStop(1, THEME.surfaces.orbBodyEnd);
   } else {
-    grad.addColorStop(0, hexToRgba(accent, opts.active ? 0.56 : 0.36));
-    grad.addColorStop(0.58, opts.active ? '#2b244e' : '#1b223d');
-    grad.addColorStop(1, '#12172b');
+    grad.addColorStop(0, hexToRgba(accent, opts.active ? (THEME.isLight ? 0.26 : 0.56) : (THEME.isLight ? 0.14 : 0.36)));
+    grad.addColorStop(0.58, opts.active ? THEME.surfaces.orbBodyActiveMid : THEME.surfaces.orbBodyMid);
+    grad.addColorStop(1, THEME.surfaces.orbBodyEnd);
   }
 
   ctx.beginPath();
@@ -494,29 +508,29 @@ export function drawCircleButton(
 
   ctx.beginPath();
   ctx.arc(cx, cy - r * 0.18, r * 0.86, Math.PI * 1.16, Math.PI * 1.84);
-  ctx.strokeStyle = disabled ? 'rgba(255, 255, 255, 0.05)' : 'rgba(255, 255, 255, 0.20)';
+  ctx.strokeStyle = disabled ? 'rgba(255, 255, 255, 0.05)' : THEME.surfaces.orbSpecular;
   ctx.lineWidth = 2;
   ctx.stroke();
 
   if (opts.motif) {
     ctx.save();
     ctx.globalAlpha *= disabled ? 0.14 : 0.28;
-    ctx.strokeStyle = disabled ? '#6c7799' : accent;
+    ctx.strokeStyle = disabled ? THEME.surfaces.disabledText : themeAccent(accent);
     ctx.lineWidth = 1.8;
     drawMotif(ctx, opts.motif, cx, cy - (opts.sublabel ? r * 0.12 : 0), r * 0.58, 0);
     ctx.restore();
   }
 
   if (opts.cooldown && opts.cooldown > 0) {
-    ctx.fillStyle = 'rgba(7, 10, 22, 0.68)';
+    ctx.fillStyle = THEME.surfaces.orbCooldownMask;
     ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
   ctx.restore();
 
   // Outer double-rim border
   const borderColor = disabled
-    ? '#2b334f'
-    : opts.border || (opts.active ? PALETTE.gold : hexToRgba(accent, 0.88));
+    ? THEME.surfaces.disabledBorder
+    : opts.border || (opts.active ? PALETTE.gold : hexToRgba(themeAccent(accent), 0.88));
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.strokeStyle = borderColor;
@@ -526,18 +540,18 @@ export function drawCircleButton(
   if (!disabled) {
     ctx.beginPath();
     ctx.arc(cx, cy, Math.max(2, r - 2.5), 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+    ctx.strokeStyle = THEME.surfaces.orbInnerRim;
     ctx.lineWidth = 0.9;
     ctx.stroke();
   }
 
-  // Centered label (with smart 2-line wrap + crisp dark outline for contrast)
+  // Centered label (with smart 2-line wrap + crisp outline for contrast)
   const onCooldown = Boolean(opts.cooldown && opts.cooldown > 0);
   const rawBaseFontSize = opts.fontSize ?? (r >= 38 ? 18 : r >= 30 ? 16 : 14);
   const baseFontSize = resolveFontSize(rawBaseFontSize, { min: 11, max: 24 });
   const maxChars = r >= 36 ? 4 : 3;
   const lines = splitOrbLabel(label, maxChars);
-  const textColor = disabled ? '#6b7494' : opts.color || PALETTE.textMain;
+  const textColor = disabled ? THEME.surfaces.disabledText : opts.color || PALETTE.textMain;
   const lineH = baseFontSize + 2;
   const subOffset = opts.sublabel ? -Math.max(4, r * 0.16) : 0;
   const startY = cy + subOffset - ((lines.length - 1) * lineH) / 2;
@@ -548,7 +562,7 @@ export function drawCircleButton(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineWidth = 2.6;
-  ctx.strokeStyle = 'rgba(8, 11, 24, 0.88)';
+  ctx.strokeStyle = THEME.surfaces.orbTextStroke;
   ctx.fillStyle = textColor;
   lines.forEach((line, i) => {
     const ly = startY + i * lineH;
@@ -559,7 +573,7 @@ export function drawCircleButton(
   if (opts.sublabel) {
     const subSize = resolveFontSize(Math.max(12, rawBaseFontSize - 3), { min: 10, max: 18 });
     ctx.font = `600 ${subSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-    ctx.fillStyle = disabled ? '#555f7d' : opts.sublabelColor || PALETTE.textSub;
+    ctx.fillStyle = disabled ? THEME.surfaces.disabledSub : opts.sublabelColor || PALETTE.textSub;
     ctx.strokeText(opts.sublabel, cx, cy + r * 0.56, r * 1.56);
     ctx.fillText(opts.sublabel, cx, cy + r * 0.56, r * 1.56);
   }
@@ -569,9 +583,9 @@ export function drawCircleButton(
     ctx.font = `700 ${Math.max(17, Math.round(r * 0.56))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.strokeStyle = 'rgba(6, 8, 18, 0.96)';
+    ctx.strokeStyle = 'rgba(6, 8, 18, 0.92)';
     ctx.lineWidth = 3.8;
-    ctx.fillStyle = PALETTE.amber;
+    ctx.fillStyle = '#f59e0b';
     ctx.strokeText(String(opts.cooldown), cx, cy - 4);
     ctx.fillText(String(opts.cooldown), cx, cy - 4);
     ctx.font = `600 ${resolveFontSize(13, { min: 10, max: 16 })}px "PingFang SC", sans-serif`;
@@ -589,9 +603,9 @@ export function drawCircleButton(
     const bh = Math.max(19, badgeFontSize + 6);
     const bx = cx + r * 0.62 - bw / 2;
     const by = cy - r * 0.70 - bh / 2;
-    fillRoundRect(ctx, bx, by, bw, bh, bh / 2, opts.badgeBg || '#141a33');
-    strokeRoundRect(ctx, bx, by, bw, bh, bh / 2, disabled ? '#343d5e' : opts.badgeColor || accent, 1);
-    ctx.fillStyle = disabled ? '#6d7694' : opts.badgeColor || PALETTE.textMain;
+    fillRoundRect(ctx, bx, by, bw, bh, bh / 2, opts.badgeBg || THEME.surfaces.orbBadgeBg);
+    strokeRoundRect(ctx, bx, by, bw, bh, bh / 2, disabled ? THEME.surfaces.disabledBorder : opts.badgeColor || themeAccent(accent), 1);
+    ctx.fillStyle = disabled ? THEME.surfaces.disabledText : opts.badgeColor || PALETTE.textMain;
     ctx.font = badgeFont;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -631,12 +645,15 @@ export function drawButton(
     menuFeedback?: boolean;
     menuCue?: MenuCue;
     active?: boolean;
+    onHold?: (vx: number, vy: number) => void;
+    holdMs?: number;
   } = {},
 ): void {
   const disabled = Boolean(opts.disabled);
-  const bg = disabled ? '#121626' : opts.bg || PALETTE.bgCard;
-  const border = disabled ? '#252c44' : opts.border || PALETTE.borderBright;
-  const color = disabled ? '#5b6482' : opts.color || PALETTE.textMain;
+  const bg = disabled ? THEME.surfaces.disabledBg : opts.bg || PALETTE.bgCard;
+  const border = disabled ? THEME.surfaces.disabledBorder : opts.border || PALETTE.borderBright;
+  const autoColor = !disabled && !opts.color && opts.bg ? pickButtonTextColor(opts.bg, PALETTE.textMain) : PALETTE.textMain;
+  const color = disabled ? THEME.surfaces.disabledText : opts.color || autoColor;
   const radius = opts.radius ?? 10;
   const fontSize = opts.fontSize ?? 19;
 
@@ -677,7 +694,7 @@ export function drawButton(
         rect.x + rect.w / 2,
         rect.y + rect.h * 0.74,
         rect.w - 12,
-        opts.sublabelColor || (disabled ? '#4d5673' : PALETTE.textSub),
+        opts.sublabelColor || (disabled ? THEME.surfaces.disabledSub : autoColor === '#f6f8ff' && THEME.isLight ? 'rgba(246, 248, 255, 0.84)' : PALETTE.textSub),
         `500 ${Math.max(14, fontSize - 3)}px "PingFang SC", "Microsoft YaHei", sans-serif`,
         'center',
         'middle',
@@ -705,6 +722,8 @@ export function drawButton(
       w: rect.w,
       h: rect.h,
       onTap,
+      onHold: opts.onHold,
+      holdMs: opts.holdMs,
       menuFeedback: opts.menuFeedback,
       menuCue: opts.menuCue,
     });
@@ -727,23 +746,23 @@ export function drawEmblemBadge(
     // Distinctive pointy-top hexagonal rune token for summons
     const outerR = radius * 1.06;
     traceHexagonPath(ctx, cx, cy, outerR);
-    ctx.fillStyle = '#13182e';
+    ctx.fillStyle = THEME.surfaces.badgeSummonBg;
     ctx.fill();
     ctx.lineWidth = teamBorder ? 2.1 : 1.6;
-    ctx.strokeStyle = teamBorder || accent;
+    ctx.strokeStyle = teamBorder || themeAccent(accent);
     ctx.stroke();
 
     const innerR = Math.max(3.5, radius * 0.82);
     traceHexagonPath(ctx, cx, cy, innerR);
-    ctx.fillStyle = `${accent}44`;
+    ctx.fillStyle = hexToRgba(accent, THEME.isLight ? 0.24 : 0.27);
     ctx.fill();
     ctx.lineWidth = 1.0;
-    ctx.strokeStyle = `${accent}d8`;
+    ctx.strokeStyle = hexToRgba(themeAccent(accent), 0.85);
     ctx.stroke();
 
     // Top & bottom crystal apex glint dots to accentuate the summon token silhouette
     const dotR = Math.max(1.1, Math.min(1.8, radius * 0.12));
-    ctx.fillStyle = '#fff0bc';
+    ctx.fillStyle = THEME.isLight ? PALETTE.gold : '#fff0bc';
     ctx.beginPath();
     ctx.arc(cx, cy - outerR + 0.6, dotR, 0, Math.PI * 2);
     ctx.arc(cx, cy + outerR - 0.6, dotR, 0, Math.PI * 2);
@@ -758,8 +777,9 @@ export function drawEmblemBadge(
     } else {
       const iconName = emblemName || 'star';
       const iconSize = radius * 1.24;
-      if (!drawCustomSummonMark(ctx, iconName, cx, cy, iconSize, '#fff4cf')) {
-        drawEmblemIcon(ctx, iconName, cx, cy, iconSize, '#fff4cf', 2.0);
+      const summonIconColor = THEME.isLight ? PALETTE.textMain : '#fff4cf';
+      if (!drawCustomSummonMark(ctx, iconName, cx, cy, iconSize, summonIconColor)) {
+        drawEmblemIcon(ctx, iconName, cx, cy, iconSize, summonIconColor, 2.0);
       }
     }
     ctx.restore();
@@ -768,23 +788,23 @@ export function drawEmblemBadge(
 
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fillStyle = '#181e36';
+  ctx.fillStyle = THEME.surfaces.badgeBg;
   ctx.fill();
   ctx.lineWidth = teamBorder ? 2.6 : 1.8;
-  ctx.strokeStyle = teamBorder || accent;
+  ctx.strokeStyle = teamBorder || themeAccent(accent);
   ctx.stroke();
 
   const innerR = Math.max(4, radius - 2.2);
   ctx.beginPath();
   ctx.arc(cx, cy, innerR, 0, Math.PI * 2);
-  ctx.fillStyle = `${accent}3d`;
+  ctx.fillStyle = hexToRgba(accent, THEME.isLight ? 0.20 : 0.24);
   ctx.fill();
 
   if (teamBorder) {
     ctx.beginPath();
     ctx.arc(cx, cy, Math.max(3, radius - 3.6), 0, Math.PI * 2);
     ctx.lineWidth = 1.1;
-    ctx.strokeStyle = `${accent}cc`;
+    ctx.strokeStyle = hexToRgba(themeAccent(accent), 0.8);
     ctx.stroke();
   }
 
@@ -797,7 +817,7 @@ export function drawEmblemBadge(
     ctx.restore();
   } else {
     const iconName = emblemName || 'star';
-    drawEmblemIcon(ctx, iconName, cx, cy, radius * 1.38, '#f4f6ff', 2.2);
+    drawEmblemIcon(ctx, iconName, cx, cy, radius * 1.38, THEME.surfaces.badgeIconColor, 2.2);
   }
   ctx.restore();
 }
@@ -991,17 +1011,27 @@ export class Stage {
   menuFeedback = false;
   menuBgmExpanded = false;
   private holdTimer: number | null = null;
+  private holdStartAt = 0;
+  private holdDurationMs = 0;
   private held = false;
   get touchScale(): number { return this.scale; }
-  private clearHold(): void { if (this.holdTimer !== null) clearTimeout(this.holdTimer); this.holdTimer = null; }
+  private clearHold(): void {
+    if (this.holdTimer !== null) clearTimeout(this.holdTimer);
+    this.holdTimer = null;
+    this.holdStartAt = 0;
+    this.holdDurationMs = 0;
+  }
   readonly feedback = new WxFeedback();
   readonly bgm = new WxBgmPlayer();
   readonly gesture = new DragGesture<HitRegion>();
+  readonly battleTransition = new BattleTransitionController();
   classicWheelLayout: ClassicWheelLayout = 'dual_arc';
   textSize: TextSizePreset = 'small';
+  themeId: ThemeId = 'starlight';
   lobbySettings: LobbySettings = { ...DEFAULT_LOBBY_SETTINGS };
   private captured: HitRegion | null = null;
   private settingsOpen = false;
+  private themePickerOpen = false;
   private settingsScroll = 0;
   private modalSpring = new SpringValue(0);
   private readonly modalSprings = new Map<string, SpringValue>();
@@ -1029,6 +1059,15 @@ export class Stage {
     if (this.feedback.settings.quality === 'minimal') return;
     this.menuAnimUntil = Math.max(this.menuAnimUntil, Date.now() + durationMs);
   }
+  triggerBattleTransition(spec: BattleTransitionSpec): boolean {
+    const minimal = this.feedback.settings.quality === 'minimal';
+    const started = this.battleTransition.trigger(spec, minimal);
+    if (started) {
+      const defaultDur = spec.kind === 'round_combat' ? 540 : spec.kind === 'roster_entry' ? 760 : 700;
+      this.pulseMenuMotion(spec.durationMs ?? defaultDur);
+    }
+    return started;
+  }
   spawnTapRipple(x: number, y: number, color = PALETTE.violet): void {
     if (this.feedback.settings.quality === 'minimal') return;
     const slot = this.tapRipples[this.rippleCursor % this.tapRipples.length];
@@ -1044,6 +1083,7 @@ export class Stage {
     if (this.feedback.settings.quality === 'minimal') return false;
     const now = Date.now();
     if (now < this.menuAnimUntil) return true;
+    if (this.battleTransition.active) return true;
     if (!this.modalSpring.settled) return true;
     for (const sp of this.modalSprings.values()) {
       if (!sp.settled) return true;
@@ -1090,35 +1130,43 @@ export class Stage {
     return val;
   }
   drawMenuBackdrop(ctx: WxCanvasRenderingContext2D, accent = '#5442a8'): void {
-    const grad = ctx.createLinearGradient(0, 0, VIRTUAL_W, VIRTUAL_H);
-    grad.addColorStop(0, '#12162d');
-    grad.addColorStop(1, '#0b0e1b');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
-    if (this.feedback.settings.quality === 'minimal') return;
+    const { backdropTop, backdropBottom, showBackdropStars, backdropGlowAlpha } = THEME.surfaces;
+    if (backdropTop === backdropBottom) {
+      ctx.fillStyle = backdropTop;
+      ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
+    } else {
+      const grad = ctx.createLinearGradient(0, 0, VIRTUAL_W, VIRTUAL_H);
+      grad.addColorStop(0, backdropTop);
+      grad.addColorStop(1, backdropBottom);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
+    }
+    if (this.feedback.settings.quality === 'minimal' || !showBackdropStars) return;
 
     const now = Date.now();
     const breathe = 0.5 + 0.5 * Math.sin(now * 0.00075);
     ctx.save();
     try {
-      const orb = ctx.createRadialGradient(
-        340 + Math.sin(now * 0.0003) * 32,
-        240 + Math.cos(now * 0.00025) * 18,
-        24,
-        340,
-        240,
-        440,
-      );
-      orb.addColorStop(0, hexToRgba(accent, 0.12 + breathe * 0.05));
-      orb.addColorStop(1, 'rgba(14, 17, 32, 0)');
-      ctx.fillStyle = orb;
-      ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
+      if (backdropGlowAlpha > 0) {
+        const orb = ctx.createRadialGradient(
+          340 + Math.sin(now * 0.0003) * 32,
+          240 + Math.cos(now * 0.00025) * 18,
+          24,
+          340,
+          240,
+          440,
+        );
+        orb.addColorStop(0, hexToRgba(accent, (0.12 + breathe * 0.05) * backdropGlowAlpha));
+        orb.addColorStop(1, `rgba(${THEME.surfaces.edgeFadeRgb}, 0)`);
+        ctx.fillStyle = orb;
+        ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
 
-      const orb2 = ctx.createRadialGradient(980, 520, 20, 980, 520, 360);
-      orb2.addColorStop(0, hexToRgba('#49b6c8', 0.06 + (1 - breathe) * 0.04));
-      orb2.addColorStop(1, 'rgba(14, 17, 32, 0)');
-      ctx.fillStyle = orb2;
-      ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
+        const orb2 = ctx.createRadialGradient(980, 520, 20, 980, 520, 360);
+        orb2.addColorStop(0, hexToRgba('#49b6c8', (0.06 + (1 - breathe) * 0.04) * backdropGlowAlpha));
+        orb2.addColorStop(1, `rgba(${THEME.surfaces.edgeFadeRgb}, 0)`);
+        ctx.fillStyle = orb2;
+        ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
+      }
 
       for (let i = 0; i < MENU_STARS.length; i += 1) {
         const s = MENU_STARS[i];
@@ -1175,13 +1223,27 @@ export class Stage {
     if (this.feedback.settings.quality === 'minimal') return;
     const cycle = (Date.now() % 6400) / 6400;
     if (cycle < 0.24) {
-      drawShimmerSweep(ctx, 0, 0, VIRTUAL_W, height, 0, cycle / 0.24, '#b8c8ff', 0.06);
+      drawShimmerSweep(
+        ctx,
+        0,
+        0,
+        VIRTUAL_W,
+        height,
+        0,
+        cycle / 0.24,
+        THEME.surfaces.topbarSheen,
+        THEME.isLight ? 0.14 : 0.06,
+      );
     }
   }
   setSettingsOpen(open: boolean): void {
     if (this.settingsOpen === open) return;
     this.settingsOpen = open;
-    if (open) this.settingsScroll = 0;
+    if (open) {
+      this.settingsScroll = 0;
+    } else {
+      this.themePickerOpen = false;
+    }
     if (this.feedback.settings.quality === 'minimal') {
       this.modalSpring.snap(open ? 1 : 0);
     } else {
@@ -1192,6 +1254,22 @@ export class Stage {
   isPressed(rect: Rect): boolean { return !!this.pressedRect && !this.dragging && pointInRect(rect.x + rect.w / 2, rect.y + rect.h / 2, this.pressedRect); }
   isPressedCircle(circle: Circle): boolean {
     return !!this.pressedRect && !this.dragging && pointInHitRegion(circle.cx, circle.cy, this.pressedRect);
+  }
+  setTheme(id: ThemeId): void {
+    const normalized = normalizeThemeId(id);
+    this.themeId = normalized;
+    const def = applyTheme(normalized);
+    writeStorage(THEME_STORAGE_KEY, normalized);
+    this.pulseMenuMotion(200);
+    this.showToast(`已切换主题：${def.name}`, 1500);
+  }
+  cycleTheme(): void {
+    const idx = THEME_ORDER.indexOf(this.themeId);
+    this.setTheme(THEME_ORDER[(idx + 1) % THEME_ORDER.length]);
+  }
+  toggleThemePicker(): void {
+    this.themePickerOpen = !this.themePickerOpen;
+    this.pulseMenuMotion(200);
   }
   setClassicWheelLayout(layout: ClassicWheelLayout): void {
     this.classicWheelLayout = layout;
@@ -1281,6 +1359,8 @@ export class Stage {
     if (typeof storedTextSize === 'string' && TEXT_SIZE_ORDER.includes(storedTextSize as TextSizePreset)) {
       this.textSize = storedTextSize as TextSizePreset;
     }
+    this.themeId = normalizeThemeId(readStorage<unknown>(THEME_STORAGE_KEY));
+    applyTheme(this.themeId);
     this.lobbySettings = normalizeLobbySettings(readStorage<unknown>(LOBBY_SETTINGS_STORAGE_KEY));
     setTextSizePreset(this.textSize);
     Stage.activeInstance = this;
@@ -1411,6 +1491,7 @@ export class Stage {
   endFrame(): void {
     this.renderTapRipples();
     this.renderBgmDock();
+    this.battleTransition.render(this.ctx, Date.now(), this.feedback.settings.quality === 'minimal');
     this.renderSettings();
     this.renderDialog();
     this.renderToast();
@@ -1447,6 +1528,15 @@ export class Stage {
     const enabled = this.bgm.prefs.enabled && this.bgm.prefs.volume > 0;
     const playing = this.bgm.isPlaying;
     const awaiting = enabled && !playing;
+    const handleBgmLongPress = (vx: number, vy: number) => {
+      this.bgm.unlock();
+      this.bgm.cycleTrack();
+      this.feedback.playMenu('menu_tab');
+      wx.vibrateShort?.({ type: 'light', fail: () => {} });
+      this.spawnTapRipple(vx, vy, PALETTE.gold);
+      this.pulseMenuMotion(220);
+      this.showToast(`已切换 BGM：${this.bgm.getTrackLabel()}`, 1800);
+    };
 
     if (!this.menuBgmExpanded) {
       drawButton(
@@ -1464,11 +1554,13 @@ export class Stage {
         {
           fontSize: 22,
           radius: 12,
-          bg: playing ? '#241f44' : PALETTE.bgPanel,
+          bg: playing ? THEME.surfaces.dockActiveBg : PALETTE.bgPanel,
           border: playing ? PALETTE.goldSoft : PALETTE.border,
           color: playing ? PALETTE.gold : PALETTE.textMuted,
           menuFeedback: true,
           menuCue: 'menu_tab',
+          onHold: handleBgmLongPress,
+          holdMs: 450,
         },
       );
       return;
@@ -1477,6 +1569,10 @@ export class Stage {
     const dockRect: Rect = { x: 68, y: 666, w: 236, h: 48 };
     const pressed = this.isPressed(dockRect);
     const scale = this.getPressScale('bgm-dock', pressed);
+    const holdRatio =
+      pressed && this.holdStartAt > 0 && this.holdDurationMs > 0
+        ? Math.max(0, Math.min(1, (Date.now() - this.holdStartAt) / this.holdDurationMs))
+        : 0;
     ctx.save();
     try {
       if (scale !== 1 && !minimal) {
@@ -1491,7 +1587,7 @@ export class Stage {
         dockRect.w,
         dockRect.h,
         24,
-        playing ? 'rgba(30, 26, 58, 0.92)' : 'rgba(20, 25, 46, 0.90)',
+        playing ? THEME.surfaces.dockActiveBg : THEME.surfaces.dockBg,
       );
       strokeRoundRect(
         ctx,
@@ -1500,9 +1596,15 @@ export class Stage {
         dockRect.w,
         dockRect.h,
         24,
-        playing ? PALETTE.violet : awaiting ? PALETTE.goldSoft : PALETTE.border,
-        1.2,
+        holdRatio > 0.08 ? PALETTE.gold : playing ? PALETTE.violet : awaiting ? PALETTE.goldSoft : PALETTE.border,
+        holdRatio > 0.08 ? 1.8 : 1.2,
       );
+      if (holdRatio > 0.05 && !minimal) {
+        const barW = Math.round((dockRect.w - 36) * holdRatio);
+        if (barW > 0) {
+          fillRoundRect(ctx, dockRect.x + 18, dockRect.y + dockRect.h - 5, barW, 2.5, 1.25, PALETTE.gold);
+        }
+      }
 
       // 3-bar equalizer (30fps ambient) or pulsing note
       const eqX = dockRect.x + 15;
@@ -1560,6 +1662,8 @@ export class Stage {
       ...dockRect,
       menuFeedback: true,
       menuCue: 'menu_tab',
+      holdMs: 450,
+      onHold: handleBgmLongPress,
       onTap: () => {
         if (awaiting || this.bgm.wasJustUnlocked()) {
           this.bgm.unlock();
@@ -1580,9 +1684,40 @@ export class Stage {
       {
         fontSize: 19,
         radius: 24,
-        bg: 'rgba(24, 29, 54, 0.92)',
+        bg: THEME.surfaces.dockBg,
         border: PALETTE.borderBright,
         color: PALETTE.textSub,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+      },
+    );
+
+    const loopMode = this.bgm.prefs.loopMode;
+    drawButton(
+      this,
+      ctx,
+      { x: 364, y: 666, w: 62, h: 48 },
+      this.bgm.getLoopModeShortLabel(),
+      () => {
+        this.bgm.cycleLoopMode();
+        this.showToast(`播放模式：${this.bgm.getLoopModeLabel()}`, 1600);
+      },
+      {
+        fontSize: 16,
+        radius: 24,
+        bg: loopMode === 'sequence' ? THEME.surfaces.dockBg : THEME.surfaces.dockActiveBg,
+        border:
+          loopMode === 'single'
+            ? PALETTE.goldSoft
+            : loopMode === 'shuffle'
+              ? PALETTE.cyan
+              : PALETTE.borderBright,
+        color:
+          loopMode === 'single'
+            ? PALETTE.gold
+            : loopMode === 'shuffle'
+              ? PALETTE.cyan
+              : PALETTE.textSub,
         menuFeedback: true,
         menuCue: 'menu_tab',
       },
@@ -1632,7 +1767,7 @@ export class Stage {
       ctx.translate(-cx, -(y + h / 2));
     }
     const x = cx - w / 2;
-    fillRoundRect(ctx, x, y, w, h, 25, 'rgba(18, 22, 42, 0.95)');
+    fillRoundRect(ctx, x, y, w, h, 25, THEME.surfaces.toastBg);
     strokeRoundRect(ctx, x, y, w, h, 25, PALETTE.gold, 1.5);
     drawClippedText(ctx, text, cx, y + h / 2, w - 28, PALETTE.gold, toastFont, 'center', 'middle');
     ctx.restore();
@@ -1666,7 +1801,7 @@ export class Stage {
     ctx.save();
     try {
       ctx.globalAlpha = modalT;
-      fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6,8,16,.82)');
+      fillRoundRect(ctx, 0, 0, 1280, 720, 0, THEME.surfaces.scrim);
       if (this.settingsOpen) {
         this.addHitRegion({
           x: 0,
@@ -1685,14 +1820,22 @@ export class Stage {
         ctx.scale(scale, scale);
         ctx.translate(-(panel.x + panel.w / 2), -(panel.y + panel.h / 2));
       }
-      drawGlassPanel(ctx, panel, { radius: 18, fill: 'rgba(20, 25, 46, 0.98)', border: PALETTE.borderBright });
+      drawGlassPanel(ctx, panel, { radius: 18, fill: THEME.surfaces.glassFillSolid, border: PALETTE.borderBright });
       if (this.settingsOpen) {
         this.addHitRegion({ x: panel.x, y: panel.y, w: panel.w, h: panel.h, onTap: () => {} });
       }
       drawClippedText(ctx, '显示、动效与主页设置', 368, 52, 420, PALETTE.gold, '700 24px "PingFang SC", sans-serif');
       drawClippedText(ctx, '↕ 可上下滑动', 912, 52, 140, PALETTE.textMuted, '15px "PingFang SC", sans-serif', 'right', 'middle');
       const settings = this.feedback.settings;
-      const rows: [string, string, () => void, string?][] = [
+      const currentTheme = getThemeDefinition(this.themeId);
+      const rows: [string, string, () => void, string?, boolean?][] = [
+        [
+          '主题切换',
+          `${currentTheme.name} ${this.themePickerOpen ? '▴' : '▾'}`,
+          () => { this.toggleThemePicker(); },
+          PALETTE.gold,
+          true,
+        ],
         ['文字字号', TEXT_SIZE_LABELS[this.textSize], () => { this.cycleTextSize(); }, PALETTE.gold],
         ['主页样式', LOBBY_LAYOUT_LABELS[this.lobbySettings.layout], () => { this.cycleLobbyLayout(); }, PALETTE.cyan],
         ['竖条宽度', LOBBY_DENSITY_LABELS[this.lobbySettings.density], () => { this.cycleLobbyDensity(); }, PALETTE.violet],
@@ -1705,15 +1848,26 @@ export class Stage {
         ['音量', `${Math.round(settings.volume * 100)}%`, () => { settings.volume = settings.volume >= 1 ? 0 : Math.min(1, Math.round((settings.volume + 0.15) * 100) / 100); this.feedback.save(); }],
         ['背景音乐', this.bgm.prefs.enabled ? '开启' : '关闭', () => { this.bgm.toggleEnabled(); }],
         ['背景曲目', this.bgm.getTrackLabel(), () => { this.bgm.cycleTrack(); }],
+        ['播放模式', this.bgm.getLoopModeLabel(), () => { this.bgm.cycleLoopMode(); }],
         ['音乐音量', `${Math.round(this.bgm.prefs.volume * 100)}%`, () => { this.bgm.stepVolume(); }],
         ['关键时刻轻震', settings.vibration ? '开启' : '关闭', () => { settings.vibration = !settings.vibration; this.feedback.save(); }],
         ['棋盘轻震', settings.shake ? '开启' : '关闭', () => { settings.shake = !settings.shake; this.feedback.save(); }],
+        ['震屏幅度', settings.shake ? this.feedback.getShakeScaleLabel() : '已关闭（点此开启）', () => {
+          if (!settings.shake) {
+            settings.shake = true;
+            this.feedback.save();
+          } else {
+            this.feedback.cycleShakeScale();
+          }
+        }, settings.shake ? PALETTE.gold : PALETTE.textMuted],
         ['高光闪光', settings.flash ? '开启' : '关闭', () => { settings.flash = !settings.flash; this.feedback.save(); }],
         ['经典招式盘', CLASSIC_WHEEL_LABELS[this.classicWheelLayout], () => { this.cycleClassicWheelLayout(); }],
       ];
       const listRect = { x: 356, y: 78, w: 572, h: 528 };
       const rowPitch = 44;
-      const contentHeight = rows.length * rowPitch;
+      const pickerBoxH = 144;
+      const pickerExtraH = this.themePickerOpen ? pickerBoxH + 12 : 0;
+      const contentHeight = rows.length * rowPitch + pickerExtraH;
       const maxScroll = Math.max(0, contentHeight - listRect.h);
       this.settingsScroll = Math.max(0, Math.min(maxScroll, this.settingsScroll));
       if (this.settingsOpen && maxScroll > 0) {
@@ -1731,21 +1885,143 @@ export class Stage {
         ctx.beginPath();
         ctx.rect(listRect.x, listRect.y, listRect.w, listRect.h);
         ctx.clip();
-        rows.forEach(([label, value, change, accent], i) => {
-          const ry = listRect.y + 24 + i * rowPitch - this.settingsScroll;
+        rows.forEach(([label, value, change, accent, isThemeRow], i) => {
+          const extraOffset = i > 0 ? pickerExtraH : 0;
+          const ry = listRect.y + 24 + i * rowPitch + extraOffset - this.settingsScroll;
           const btnY = ry - 18;
           const btnH = 36;
-          if (btnY + btnH < listRect.y || btnY > listRect.y + listRect.h) return;
-          const fullyInteractive = this.settingsOpen && btnY >= listRect.y - 4 && btnY + btnH <= listRect.y + listRect.h + 4;
-          drawClippedText(ctx, label, 368, ry, 280, PALETTE.textMain, '19px "PingFang SC", sans-serif');
-          drawButton(this, ctx, { x: 672, y: btnY, w: 236, h: btnH }, value, change, {
-            fontSize: 17,
-            border: accent ?? undefined,
-            color: accent ?? undefined,
-            menuFeedback: true,
-            menuCue: 'menu_tab',
-            disabled: !fullyInteractive,
-          });
+          if (btnY + btnH >= listRect.y && btnY <= listRect.y + listRect.h) {
+            const fullyInteractive = this.settingsOpen && btnY >= listRect.y - 4 && btnY + btnH <= listRect.y + listRect.h + 4;
+            drawClippedText(ctx, label, 368, ry, 280, PALETTE.textMain, '19px "PingFang SC", sans-serif');
+            drawButton(this, ctx, { x: 672, y: btnY, w: 236, h: btnH }, value, change, {
+              fontSize: 17,
+              border: accent ?? undefined,
+              color: accent ?? undefined,
+              active: isThemeRow ? this.themePickerOpen : false,
+              menuFeedback: true,
+              menuCue: 'menu_tab',
+              disabled: !fullyInteractive,
+            });
+            if (isThemeRow) {
+              const dotCx = 689;
+              const dotCy = ry;
+              ctx.beginPath();
+              ctx.arc(dotCx, dotCy, 7, 0, Math.PI * 2);
+              ctx.fillStyle = currentTheme.swatch;
+              ctx.fill();
+              ctx.lineWidth = 1.6;
+              ctx.strokeStyle = currentTheme.swatchAccent;
+              ctx.stroke();
+            }
+          }
+
+          if (isThemeRow && this.themePickerOpen) {
+            const pickerY = ry + 26;
+            const pickerRect: Rect = { x: 364, y: pickerY, w: 546, h: pickerBoxH };
+            if (pickerRect.y + pickerRect.h >= listRect.y && pickerRect.y <= listRect.y + listRect.h) {
+              fillRoundRect(ctx, pickerRect.x, pickerRect.y, pickerRect.w, pickerRect.h, 12, THEME.surfaces.glassFillMuted);
+              strokeRoundRect(ctx, pickerRect.x, pickerRect.y, pickerRect.w, pickerRect.h, 12, PALETTE.border, 1.2);
+
+              const cols = 4;
+              const padX = 12;
+              const padY = 12;
+              const gapX = 10;
+              const gapY = 10;
+              const cardW = Math.floor((pickerRect.w - padX * 2 - gapX * (cols - 1)) / cols);
+              const cardH = 55;
+
+              THEME_ORDER.forEach((tid, ti) => {
+                const def = getThemeDefinition(tid);
+                const col = ti % cols;
+                const row = Math.floor(ti / cols);
+                const cx = pickerRect.x + padX + col * (cardW + gapX);
+                const cy = pickerRect.y + padY + row * (cardH + gapY);
+                const selected = tid === this.themeId;
+                const cardRect: Rect = { x: cx, y: cy, w: cardW, h: cardH };
+                const cardInteractive =
+                  this.settingsOpen &&
+                  cardRect.y >= listRect.y - 4 &&
+                  cardRect.y + cardRect.h <= listRect.y + listRect.h + 4;
+
+                fillRoundRect(
+                  ctx,
+                  cx,
+                  cy,
+                  cardW,
+                  cardH,
+                  10,
+                  selected ? hexToRgba(PALETTE.gold, THEME.isLight ? 0.16 : 0.18) : PALETTE.bgCard,
+                );
+                strokeRoundRect(
+                  ctx,
+                  cx,
+                  cy,
+                  cardW,
+                  cardH,
+                  10,
+                  selected ? PALETTE.gold : PALETTE.border,
+                  selected ? 2 : 1.1,
+                );
+
+                // Dual-tone theme swatch preview badge
+                const swX = cx + 9;
+                const swY = cy + 12;
+                const swSize = 31;
+                fillRoundRect(ctx, swX, swY, swSize, swSize, 8, def.swatch);
+                fillRoundRect(ctx, swX + 4, swY + swSize - 11, swSize - 8, 7, 3, def.swatchSecondary);
+                ctx.beginPath();
+                ctx.arc(swX + swSize - 7, swY + 8, 4, 0, Math.PI * 2);
+                ctx.fillStyle = def.swatchAccent;
+                ctx.fill();
+                strokeRoundRect(
+                  ctx,
+                  swX,
+                  swY,
+                  swSize,
+                  swSize,
+                  8,
+                  def.isLight ? 'rgba(30, 36, 54, 0.24)' : 'rgba(255, 255, 255, 0.24)',
+                  1.1,
+                );
+
+                drawClippedText(
+                  ctx,
+                  def.shortName,
+                  swX + swSize + 8,
+                  selected ? cy + 21 : cy + cardH / 2,
+                  cardW - swSize - 20,
+                  selected ? PALETTE.gold : PALETTE.textMain,
+                  '700 15px "PingFang SC", sans-serif',
+                  'left',
+                  'middle',
+                );
+                if (selected) {
+                  drawClippedText(
+                    ctx,
+                    '✓ 当前',
+                    swX + swSize + 8,
+                    cy + 39,
+                    cardW - swSize - 20,
+                    PALETTE.goldSoft,
+                    '600 12px "PingFang SC", sans-serif',
+                    'left',
+                    'middle',
+                  );
+                }
+
+                if (cardInteractive) {
+                  this.addHitRegion({
+                    ...cardRect,
+                    menuFeedback: true,
+                    menuCue: 'menu_tab',
+                    onTap: () => {
+                      this.setTheme(tid);
+                    },
+                  });
+                }
+              });
+            }
+          }
         });
       } finally {
         ctx.restore();
@@ -1756,7 +2032,7 @@ export class Stage {
         const trackH = listRect.h - 8;
         const thumbH = Math.max(40, Math.round((listRect.h / contentHeight) * trackH));
         const thumbY = trackY + Math.round((this.settingsScroll / maxScroll) * (trackH - thumbH));
-        fillRoundRect(ctx, trackX, trackY, 4, trackH, 2, 'rgba(88, 103, 157, 0.28)');
+        fillRoundRect(ctx, trackX, trackY, 4, trackH, 2, THEME.surfaces.scrollTrack);
         fillRoundRect(ctx, trackX, thumbY, 4, thumbH, 2, PALETTE.violet);
       }
       drawButton(
@@ -1765,7 +2041,7 @@ export class Stage {
         { x: 368, y: 636, w: 544, h: 46 },
         '完成',
         () => { this.setSettingsOpen(false); },
-        { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 20, menuFeedback: true, menuCue: 'menu_close', disabled: !this.settingsOpen },
+        { bg: PALETTE.violetDark, border: PALETTE.gold, color: THEME.surfaces.onAccent, fontSize: 20, menuFeedback: true, menuCue: 'menu_close', disabled: !this.settingsOpen },
       );
     } finally {
       ctx.restore();
@@ -2031,7 +2307,7 @@ export class Stage {
     ctx.save();
     try {
       ctx.globalAlpha *= modalT;
-      fillRoundRect(ctx, 0, 0, VIRTUAL_W, VIRTUAL_H, 0, 'rgba(6, 8, 16, 0.80)');
+      fillRoundRect(ctx, 0, 0, VIRTUAL_W, VIRTUAL_H, 0, THEME.surfaces.scrim);
       if (interactive) {
         this.addHitRegion({
           x: 0,
@@ -2071,7 +2347,7 @@ export class Stage {
 
       drawGlassPanel(ctx, panel, {
         radius: 18,
-        fill: 'rgba(18, 23, 44, 0.98)',
+        fill: THEME.surfaces.glassFillSolid,
         border: hexToRgba(toneStyle.accent, 0.72),
         topGlow: hexToRgba(toneStyle.accent, 0.28),
       });
@@ -2083,7 +2359,7 @@ export class Stage {
         ctx.clip();
         const wash = ctx.createLinearGradient(panel.x, panel.y, panel.x, panel.y + 72);
         wash.addColorStop(0, hexToRgba(toneStyle.accent, 0.14));
-        wash.addColorStop(1, 'rgba(18, 23, 44, 0)');
+        wash.addColorStop(1, `rgba(${THEME.surfaces.edgeFadeRgb}, 0)`);
         ctx.fillStyle = wash;
         ctx.fillRect(panel.x, panel.y, panel.w, 72);
       } finally {
@@ -2139,7 +2415,7 @@ export class Stage {
         {
           radius: 10,
           fontSize: 17,
-          bg: 'rgba(30, 37, 64, 0.72)',
+          bg: THEME.surfaces.subButtonBg,
           border: PALETTE.border,
           color: PALETTE.textSub,
           disabled: !interactive,
@@ -2149,7 +2425,7 @@ export class Stage {
       );
 
       // Divider
-      ctx.fillStyle = 'rgba(156, 134, 236, 0.16)';
+      ctx.fillStyle = THEME.surfaces.divider;
       ctx.fillRect(panel.x + 26, panel.y + 72, panel.w - 52, 1);
 
       if (dialog.kind === 'confirm') {
@@ -2281,7 +2557,7 @@ export class Stage {
             {
               radius: 17,
               fontSize: 14,
-              bg: 'rgba(38, 47, 82, 0.86)',
+              bg: THEME.surfaces.subButtonBg,
               border: PALETTE.border,
               color: PALETTE.textSub,
               disabled: !interactive,
@@ -2311,7 +2587,7 @@ export class Stage {
             {
               radius: 9,
               fontSize: 14,
-              bg: 'rgba(30, 37, 64, 0.9)',
+              bg: THEME.surfaces.subButtonBg,
               border: dialog.revealPassword ? PALETTE.goldSoft : PALETTE.border,
               color: dialog.revealPassword ? PALETTE.gold : PALETTE.textSub,
               disabled: !interactive,
@@ -2444,11 +2720,19 @@ export class Stage {
       this.pressedRect = this.captured;
       this.clearHold(); this.held = false;
       const heldRegion = this.captured;
-      if (heldRegion?.onHold) this.holdTimer = setTimeout(() => {
-        if (this.captured === heldRegion && this.activeTouchId === t.identifier && !this.dragging) {
-          this.held = true; heldRegion.onHold?.(pt.x, pt.y);
-        }
-      }, 220) as unknown as number;
+      if (heldRegion?.onHold) {
+        const delayMs = heldRegion.holdMs ?? 220;
+        this.holdStartAt = Date.now();
+        this.holdDurationMs = delayMs;
+        this.holdTimer = setTimeout(() => {
+          this.holdTimer = null;
+          this.holdStartAt = 0;
+          this.holdDurationMs = 0;
+          if (this.captured === heldRegion && this.activeTouchId === t.identifier && !this.dragging) {
+            this.held = true; heldRegion.onHold?.(pt.x, pt.y);
+          }
+        }, delayMs) as unknown as number;
+      }
       this.gesture.start(t.identifier, t.clientX, t.clientY, this.captured);
       if (!this.captured?.onDragStart) {
         for (let i = this.scrollZones.length - 1; i >= 0; i--) {

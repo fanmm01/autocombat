@@ -260,7 +260,7 @@ export class SparkPool {
   }
 
   setQuality(quality: Quality): void {
-    this.limit = quality === 'minimal' ? 0 : quality === 'smooth' ? 24 : 72;
+    this.limit = quality === 'minimal' ? 0 : quality === 'smooth' ? 40 : 112;
     for (let i = this.limit; i < this.slots.length; i += 1) {
       this.slots[i].life = 0;
     }
@@ -377,13 +377,25 @@ export class SparkPool {
       ctx.strokeStyle = s.color;
 
       if (s.shape === 'streak') {
-        const len = Math.max(4, Math.hypot(s.vx, s.vy) * 38);
+        const len = Math.max(5.5, Math.hypot(s.vx, s.vy) * 48);
         const ang = Math.atan2(s.vy, s.vx);
-        ctx.lineWidth = Math.max(1.2, r * 0.55);
+        const tx = s.x - Math.cos(ang) * len;
+        const ty = s.y - Math.sin(ang) * len;
+        ctx.lineCap = 'round';
+        ctx.lineWidth = Math.max(1.5, r * 0.78);
         ctx.beginPath();
-        ctx.moveTo(s.x - Math.cos(ang) * len, s.y - Math.sin(ang) * len);
+        ctx.moveTo(tx, ty);
         ctx.lineTo(s.x, s.y);
         ctx.stroke();
+        if (quality === 'standard' && t < 0.65) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.globalAlpha = alpha * 0.85 * (1 - t / 0.65);
+          ctx.lineWidth = Math.max(0.9, r * 0.34);
+          ctx.beginPath();
+          ctx.moveTo(s.x - Math.cos(ang) * len * 0.55, s.y - Math.sin(ang) * len * 0.55);
+          ctx.lineTo(s.x, s.y);
+          ctx.stroke();
+        }
       } else if (s.shape === 'diamond' || s.shape === 'star') {
         ctx.beginPath();
         ctx.moveTo(s.x, s.y - r);
@@ -738,6 +750,136 @@ export function drawShimmerSweep(
   ctx.lineTo(sweepX + bandW, y + h);
   ctx.closePath();
   ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * High-contrast瞬态命中十字星与放射斩裂线（零渐变分配，专为深色棋盘打造锐利打击峰值）.
+ */
+export function drawImpactCross(
+  ctx: WxCanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  angle: number,
+  color: string,
+  t: number,
+  quality: Quality,
+  heavy = false,
+): void {
+  if (quality === 'minimal' || t <= 0 || t >= 1 || radius <= 1) return;
+  const grow = easeOutExpo(Math.min(1, t * 2.4));
+  const fade = 1 - t * t;
+  const rMain = radius * (0.45 + grow * (heavy ? 1.12 : 0.86));
+  const rCross = rMain * (heavy ? 0.68 : 0.56);
+  const wOuter = Math.max(1.6, (heavy ? 5.2 : 3.4) * (1 - t * 0.65));
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle);
+  ctx.lineCap = 'round';
+
+  // Colored outer flare along impact axis and perpendicular
+  ctx.globalAlpha = fade * (heavy ? 0.92 : 0.78);
+  ctx.fillStyle = liftHex(color, 0.18);
+  const drawDiamondBar = (len: number, halfW: number) => {
+    ctx.beginPath();
+    ctx.moveTo(-len, 0);
+    ctx.lineTo(0, -halfW);
+    ctx.lineTo(len, 0);
+    ctx.lineTo(0, halfW);
+    ctx.closePath();
+    ctx.fill();
+  };
+  drawDiamondBar(rMain, wOuter);
+  ctx.rotate(Math.PI / 2);
+  drawDiamondBar(rCross, wOuter * 0.78);
+
+  // Hot white inner flash core during the first 60% of the impact
+  if (t < 0.68) {
+    const coreFade = (1 - t / 0.68) * 0.96;
+    ctx.globalAlpha = coreFade;
+    ctx.fillStyle = '#ffffff';
+    drawDiamondBar(rCross * 0.76, wOuter * 0.42);
+    ctx.rotate(-Math.PI / 2);
+    drawDiamondBar(rMain * 0.82, wOuter * 0.46);
+  }
+
+  // Diagonal micro-shatter rays on heavy/crit impacts in standard quality
+  if (heavy && quality === 'standard' && t < 0.85) {
+    const rayAlpha = (1 - t / 0.85) * 0.76;
+    ctx.globalAlpha = rayAlpha;
+    ctx.strokeStyle = liftHex(color, 0.35);
+    ctx.lineWidth = Math.max(1.1, 2.2 * (1 - t));
+    const innerR = rMain * (0.34 + t * 0.4);
+    const outerR = rMain * (0.85 + t * 0.45);
+    for (let i = 0; i < 4; i += 1) {
+      const a = Math.PI * 0.25 + i * (Math.PI * 0.5);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
+      ctx.lineTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Direction-aligned crescent blade slash that rotates cleanly with the attack vector.
+ */
+export function drawOrientedSlash(
+  ctx: WxCanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  radius: number,
+  angle: number,
+  color: string,
+  t: number,
+  quality: Quality,
+  heavy = false,
+): void {
+  if (quality === 'minimal' || t <= 0 || t >= 1 || radius <= 2) return;
+  const sweep = easeOutCubic(Math.min(1, t * 1.65));
+  const fade = (1 - t * t) * (heavy ? 0.95 : 0.84);
+  const r = radius * (0.72 + sweep * (heavy ? 0.58 : 0.42));
+  const arcSpan = (heavy ? 1.55 : 1.25) * (0.55 + sweep * 0.45);
+  const sweepShift = (sweep - 0.5) * 0.48;
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle + sweepShift);
+  ctx.lineCap = 'round';
+
+  // Outer luminous sweep
+  if (quality === 'standard') {
+    ctx.globalAlpha = fade * 0.28;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = (heavy ? 11 : 7.5) * (1 - t * 0.55);
+    ctx.beginPath();
+    ctx.arc(-r * 0.24, 0, r, -arcSpan * 0.5, arcSpan * 0.5);
+    ctx.stroke();
+  }
+
+  // Tapered crescent blade silhouette
+  const startA = -arcSpan * 0.5;
+  const endA = arcSpan * 0.5;
+  const ox = -r * 0.24;
+  const thickness = r * (heavy ? 0.26 : 0.2) * (1 - t * 0.5);
+  ctx.globalAlpha = fade * 0.65;
+  ctx.fillStyle = liftHex(color, 0.22);
+  ctx.beginPath();
+  ctx.arc(ox, 0, r + thickness * 0.45, startA, endA);
+  ctx.arc(ox - thickness * 0.65, 0, Math.max(2, r - thickness * 0.2), endA, startA, true);
+  ctx.closePath();
+  ctx.fill();
+
+  // Sharp white-hot leading edge
+  ctx.globalAlpha = Math.min(1, fade * 1.05);
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = Math.max(1.2, (heavy ? 3.0 : 2.1) * (1 - t * 0.5));
+  ctx.beginPath();
+  ctx.arc(ox, 0, r + thickness * 0.35, startA * 0.85, endA * 0.85);
+  ctx.stroke();
   ctx.restore();
 }
 

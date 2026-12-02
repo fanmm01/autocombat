@@ -48,7 +48,7 @@ const artifacts = path.resolve(process.env.UI_TEST_ARTIFACTS || path.join(root, 
       for (const x of [400, 200, 80]) { handlers.move(touch(x, 360)); render(); }
       handlers.end(touch(80, 360));
       const swiped = scene.rosterOffset, before = [...scene.teams.Y];
-      handlers.start(touch(100, 350)); handlers.end(touch(100, 350)); render();
+      handlers.start(touch(150, 350)); handlers.end(touch(150, 350)); render();
       return { swiped, before, selected: scene.teams.Y };
     });
     assert.equal(roster.swiped, 520); assert.deepEqual(roster.before, []); assert.deepEqual(roster.selected, ['Y4']);
@@ -61,7 +61,7 @@ const artifacts = path.resolve(process.env.UI_TEST_ARTIFACTS || path.join(root, 
       handlers.move(touch(600, -500)); render(); handlers.end(touch(600, -500));
       return { first, second, end: scene.scroll };
     });
-    assert.deepEqual(standings, { first: 100, second: 200, end: 471 });
+    assert.deepEqual(standings, { first: 100, second: 200, end: 529 });
     await page.screenshot({ path: path.join(artifacts, 'standings-bottom.png') });
     await page.evaluate(() => {
       window.requests = [];
@@ -104,6 +104,114 @@ const artifacts = path.resolve(process.env.UI_TEST_ARTIFACTS || path.join(root, 
       posted: requests.filter(request => request.method === 'POST').map(request => request.data) }));
     assert.equal(speedControls.speed, 4); assert.equal(speedControls.posted[0].op, 'speed');
     assert.equal(speedControls.posted[0].speed, 4); assert.equal(speedControls.posted[1].op, 'turn_game');
+
+    // Upgraded tournament UI visual verification captures
+    await page.evaluate(() => {
+      scene.tournament = {
+        ...tournament,
+        completed: 96,
+        schedule: Array(144).fill({}),
+        playoff: { format: 'playin12', draw: 'weighted', display: 'graph', reset_final: false, round_bo: {} },
+        classic: { account_id: 'fixture', claimed: false, sandbox: false, placement: null },
+      };
+      scene.tournamentTab = '排名';
+      scene.scroll = 0;
+      render();
+    });
+    await page.screenshot({ path: path.join(artifacts, 'tournament-standings-upgraded.png') });
+
+    await page.evaluate(() => {
+      scene.tournament = {
+        ...tournament,
+        phase: 'playoffs',
+        playoff: { format: 'groups16', draw: 'tiered', display: 'graph', reset_final: false, round_bo: {} },
+        group_tables: [
+          { id: 'A', complete: true, rows: [
+            { id: 0, wins: 5, played: 6, game_wins: 16, game_losses: 5 },
+            { id: 1, wins: 4, played: 6, game_wins: 13, game_losses: 9 },
+            { id: 2, wins: 2, played: 6, game_wins: 8, game_losses: 13 },
+            { id: 3, wins: 1, played: 6, game_wins: 5, game_losses: 15 },
+          ] },
+          { id: 'B', complete: false, rows: [
+            { id: 4, wins: 3, played: 4, game_wins: 10, game_losses: 4 },
+            { id: 5, wins: 3, played: 4, game_wins: 9, game_losses: 6 },
+            { id: 6, wins: 1, played: 4, game_wins: 5, game_losses: 9 },
+            { id: 7, wins: 1, played: 4, game_wins: 4, game_losses: 9 },
+          ] },
+        ],
+      };
+      scene.tournamentTab = '小组';
+      scene.scroll = 0;
+      render();
+    });
+    await page.screenshot({ path: path.join(artifacts, 'tournament-groups.png') });
+
+    await page.evaluate(() => {
+      scene.tournament = {
+        ...tournament,
+        phase: 'playoffs',
+        playoff: { format: 'double16', draw: 'tiered', display: 'graph', reset_final: true, round_bo: {} },
+        classic: { account_id: 'fixture', claimed: false, sandbox: false, placement: null },
+        group_tables: [],
+        series: [
+          { id: 'U1-1', stage: '胜者组第 1 轮', a: 0, b: 7, team_a: 0, team_b: 7, best_of: 5, score: [3, 1], winner: 0, loser: 7, games: [{ match: { a: 0, b: 7 }, result: { winner: 'Y', rounds: 9 }, replay_id: 'r1' }] },
+          { id: 'U1-2', stage: '胜者组第 1 轮', a: 1, b: 6, team_a: 1, team_b: 6, best_of: 5, score: [3, 2], winner: 1, loser: 6, games: [] },
+          { id: 'U1-3', stage: '胜者组第 1 轮', a: 2, b: 5, team_a: 2, team_b: 5, best_of: 5, score: [1, 3], winner: 5, loser: 2, games: [] },
+          { id: 'U2-1', stage: '胜者组半决赛', a: 'W:U1-1', b: 'W:U1-2', team_a: 0, team_b: 1, best_of: 7, score: [2, 1], winner: null, loser: null, games: [{ match: { a: 0, b: 1 }, result: { winner: 'Y', rounds: 12 }, replay_id: 'r2' }] },
+          { id: 'L1-1', stage: '败者组第 1 轮', a: 'L:U1-1', b: 'L:U1-2', team_a: 7, team_b: 6, best_of: 5, score: [0, 0], winner: null, loser: null, games: [] },
+          { id: 'FINAL', stage: '总决赛', a: 'W:U2-1', b: 'W:L1-1', team_a: null, team_b: null, best_of: 7, score: [0, 0], winner: null, loser: null, games: [] },
+        ],
+      };
+      scene.tournamentTab = '赛图';
+      scene.series = 'U2-1';
+      scene.bracketOffset = 0;
+      scene.scroll = 0;
+      render();
+    });
+    await page.screenshot({ path: path.join(artifacts, 'tournament-bracket-upgraded.png') });
+
+    await page.evaluate(() => {
+      scene.tournament = {
+        ...tournament,
+        phase: 'done',
+        playoff: { format: 'playin12', draw: 'weighted', display: 'graph', reset_final: false, round_bo: {} },
+        classic: { account_id: 'fixture', claimed: false, sandbox: false, placement: 1 },
+        series: [
+          { id: 'SF1', stage: '半决赛', a: 0, b: 3, team_a: 0, team_b: 3, best_of: 5, score: [3, 1], winner: 0, loser: 3, games: [] },
+          { id: 'SF2', stage: '半决赛', a: 1, b: 2, team_a: 1, team_b: 2, best_of: 5, score: [3, 2], winner: 1, loser: 2, games: [] },
+          { id: 'BRONZE', stage: '铜牌赛', a: 'L:SF1', b: 'L:SF2', team_a: 3, team_b: 2, best_of: 5, score: [1, 3], winner: 2, loser: 3, games: [] },
+          { id: 'FINAL', stage: '总决赛', a: 'W:SF1', b: 'W:SF2', team_a: 0, team_b: 1, best_of: 7, score: [4, 2], winner: 0, loser: 1, games: [] },
+        ],
+      };
+      scene.tournamentTab = '赛图';
+      scene.series = 'FINAL';
+      render();
+    });
+    await page.screenshot({ path: path.join(artifacts, 'tournament-podium-done.png') });
+
+    await page.evaluate(() => {
+      scene.replayModal = {
+        title: '总决赛 FINAL 第 6 场 · 战报',
+        lines: [
+          '第 1 回合  Y: 星焰先锋 18/18 | X: 霜月守卫 18/18',
+          '第 2 回合  Y: 星焰先锋 14/18 | X: 霜月守卫 11/18',
+          '第 3 回合  Y: 星焰先锋 9/18  | X: 霜月守卫 0/18  → 星焰先锋胜',
+        ],
+        logs: [
+          '[R1] 星焰先锋 施放「炽光突刺」，造成 7 点伤害',
+          '[R2] 霜月守卫 施放「寒月壁垒」，格挡 3 点伤害',
+        ],
+        tab: 'hp',
+        live: false,
+      };
+      scene.overlay = 'log';
+      const prevQuality = stage.feedback.settings.quality;
+      stage.feedback.settings.quality = 'minimal';
+      render();
+      stage.feedback.settings.quality = prevQuality;
+    });
+    await page.screenshot({ path: path.join(artifacts, 'tournament-replay-tabs.png') });
+
     assert.deepEqual(errors, []);
     await page.evaluate(() => { scene.onLeave(); stage.feedback.mixer.dispose(); });
     fs.writeFileSync(path.join(artifacts, 'report.json'), JSON.stringify({ environment: 'Real Edge Canvas with wx and network fixtures', roster, standings, restored, speedControls, errors }, null, 2));

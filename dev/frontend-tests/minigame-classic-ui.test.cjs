@@ -725,3 +725,251 @@ test('classic board collapses stacked summons into smaller badges with ×N count
   assert.ok(fillColors.includes('#6ca8ff'), 'Classic board unit icons should render MP blue bar (#6ca8ff)');
   f.scene.onLeave();
 });
+
+test('tournament standings show qualification zones and finished tournaments display podium summary', () => {
+  const f = fixture();
+  const t = {
+    ...tour('tour-podium'),
+    playoff: { format: 'playin12', draw: 'weighted', display: 'graph', reset_final: false, round_bo: {} },
+    completed: 60,
+    schedule: Array(120).fill({}),
+  };
+  f.scene.tournament = t;
+  f.scene.view = 'tournament';
+  f.scene.tournamentTab = '排名';
+  f.render();
+  assert.ok(f.drawn.some(s => s.includes('50%')), 'regular season banner should render completion percentage');
+  assert.ok(f.drawn.includes('直通八强'), 'top 4 should show 直通八强 qualification zone');
+  assert.ok(f.drawn.includes('附加赛'), 'ranks 5-12 should show 附加赛 qualification zone');
+
+  const doneTour = {
+    ...t,
+    phase: 'done',
+    classic: { account_id: 'alice', claimed: false, sandbox: false, placement: 1 },
+    series: [
+      { id: 'SF1', stage: '半决赛', a: 0, b: 3, team_a: 0, team_b: 3, best_of: 5, score: [3, 1], winner: 0, loser: 3, games: [] },
+      { id: 'SF2', stage: '半决赛', a: 1, b: 2, team_a: 1, team_b: 2, best_of: 5, score: [3, 2], winner: 1, loser: 2, games: [] },
+      { id: 'BRONZE', stage: '铜牌赛', a: 'L:SF1', b: 'L:SF2', team_a: 3, team_b: 2, best_of: 5, score: [1, 3], winner: 2, loser: 3, games: [] },
+      { id: 'FINAL', stage: '总决赛', a: 'W:SF1', b: 'W:SF2', team_a: 0, team_b: 1, best_of: 7, score: [4, 2], winner: 0, loser: 1, games: [] },
+    ],
+  };
+  f.scene.tournament = doneTour;
+  f.render();
+  assert.ok(f.drawn.some(s => s.includes('🏆 冠军 角色1')), 'done tournament should show champion in podium banner');
+  assert.ok(f.drawn.some(s => s.includes('亚军 角色2') && s.includes('季军 角色3')), 'podium banner should show runner-up and third place');
+  assert.ok(f.drawn.includes('领奖并结束参赛'), 'unclaimed finished tournament should offer claim button');
+  f.scene.onLeave();
+});
+
+test('tournament group tables and NBA halves render conditional tabs with advancement badges', () => {
+  const f = fixture();
+  const groupTour = {
+    ...tour('tour-groups'),
+    phase: 'playoffs',
+    playoff: { format: 'groups16', draw: 'tiered', display: 'graph', reset_final: false, round_bo: {} },
+    group_tables: [
+      {
+        id: 'A',
+        complete: true,
+        rows: [
+          { id: 0, wins: 5, played: 6, game_wins: 16, game_losses: 6 },
+          { id: 1, wins: 4, played: 6, game_wins: 14, game_losses: 9 },
+          { id: 2, wins: 2, played: 6, game_wins: 9, game_losses: 14 },
+          { id: 3, wins: 1, played: 6, game_wins: 6, game_losses: 16 },
+        ],
+      },
+      {
+        id: 'B',
+        complete: false,
+        rows: [
+          { id: 4, wins: 3, played: 4, game_wins: 10, game_losses: 5 },
+          { id: 5, wins: 2, played: 4, game_wins: 8, game_losses: 8 },
+        ],
+      },
+    ],
+  };
+  f.scene.tournament = groupTour;
+  f.scene.view = 'tournament';
+  f.scene.tournamentTab = '小组';
+  f.render();
+  assert.ok(f.drawn.includes('小组'), 'groups16 tournament should expose 小组 tab');
+  assert.ok(f.drawn.includes('A 组积分表'));
+  assert.ok(f.drawn.includes('已结束'));
+  assert.ok(f.drawn.includes('+10'), 'game differential should display +10');
+  assert.ok(f.drawn.includes('晋级'));
+
+  const nbaTour = {
+    ...tour('tour-nba'),
+    phase: 'playoffs',
+    playoff: { format: 'nba16', draw: 'ranked', display: 'graph', reset_final: false, round_bo: {} },
+    nba_halves: [[0, 2, 4, 6, 8, 10, 12, 14], [1, 3, 5, 7, 9, 11, 13, 15]],
+  };
+  f.scene.tournament = nbaTour;
+  f.scene.tournamentTab = '半区';
+  f.render();
+  assert.ok(f.drawn.includes('半区'), 'nba16 tournament should expose 半区 tab');
+  assert.ok(f.drawn.some(s => s.includes('A 半区')));
+  assert.ok(f.drawn.some(s => s.includes('B 半区')));
+  assert.ok(f.drawn.includes('A1') && f.drawn.includes('B1'));
+  f.scene.onLeave();
+});
+
+test('bracket separates selection from registered team, locates current round, and routes series/round ops safely', async () => {
+  const f = fixture();
+  const series = [
+    { id: 'PI1', stage: '附加赛', a: 4, b: 5, team_a: 4, team_b: 5, best_of: 3, score: [2, 0], winner: 4, loser: 5, games: [] },
+    { id: 'QF1', stage: '八进四', a: 0, b: 'W:PI1', team_a: 0, team_b: 4, best_of: 5, score: [3, 1], winner: 0, loser: 4, games: [] },
+    { id: 'QF2', stage: '八进四', a: 1, b: 6, team_a: 1, team_b: 6, best_of: 5, score: [3, 2], winner: 1, loser: 6, games: [] },
+    { id: 'SF1', stage: '半决赛', a: 'W:QF1', b: 'W:QF2', team_a: 0, team_b: 1, best_of: 5, score: [3, 0], winner: 0, loser: 1, games: [] },
+    { id: 'FINAL', stage: '总决赛', a: 'W:SF1', b: 2, team_a: 0, team_b: 2, best_of: 7, score: [1, 1], winner: null, loser: null, games: [] },
+  ];
+  const t = {
+    ...tour('tour-bracket'),
+    phase: 'playoffs',
+    classic: { account_id: 'alice', claimed: false, sandbox: false, placement: null },
+    playoff: { format: 'playin12', draw: 'weighted', display: 'graph', reset_final: false, round_bo: {} },
+    series,
+  };
+  f.scene.tournament = t;
+  f.scene.view = 'tournament';
+  f.scene.tournamentTab = '赛图';
+  f.scene.bracketOffset = 0;
+  f.render();
+
+  // Clicking "定位当前" should jump to round offset containing FINAL (4 rounds -> max start = 1)
+  const locateBtn = f.stage.hitRegions.find(h => h.w === 98 && h.h === 36);
+  assert.ok(locateBtn, 'bracket should render 定位当前 button');
+  locateBtn.onTap(locateBtn.x + 10, locateBtn.y + 10);
+  assert.equal(f.scene.bracketOffset, 1);
+  assert.equal(f.scene.series, 'FINAL');
+
+  // Non-sandbox with registered team still active: shows 模拟本系列赛, does NOT show 模拟本轮, and moves 转为沙盒 to top-right
+  const calls = [];
+  f.scene.post = async (route, payload) => { calls.push({ route, payload }); return { ...f.scene.tournament, revision: 2 }; };
+  f.render();
+  assert.ok(f.drawn.includes('模拟本系列赛'));
+  assert.ok(!f.drawn.includes('模拟本轮'), 'non-sandbox active participation must not expose 模拟本轮');
+  assert.ok(f.drawn.includes('转为沙盒'), 'top-right secondary 转为沙盒 button should still be available');
+  const topSandboxHit = f.stage.hitRegions.find(h => h.y === 86 && h.w === 104 && h.h === 32);
+  assert.ok(topSandboxHit, '转为沙盒 should sit in top-right header bar');
+
+  // Sandbox mode exposes 模拟本轮 and sends op='round' / op='series'
+  f.scene.tournament = { ...t, classic: { account_id: 'alice', claimed: false, sandbox: true, placement: null } };
+  f.render();
+  assert.ok(f.drawn.includes('模拟本轮'));
+  await f.scene.advance('series');
+  await f.scene.advance('round');
+  assert.deepEqual(calls.map(c => c.payload.op), ['series', 'round']);
+  // Even when tapping an already-finished series (PI1), 模拟本轮 stays available!
+  f.scene.series = 'PI1';
+  f.render();
+  assert.ok(f.drawn.includes('模拟本轮'), '模拟本轮 must remain available when selecting a finished series');
+  assert.ok(!f.drawn.includes('模拟本系列赛'), 'finished series still hides single-series controls');
+  f.scene.onLeave();
+});
+
+test('results filter and dual-tab replay modal separate HP changes from detailed logs and support live turn replay', async () => {
+  const f = fixture();
+  const t = {
+    ...tour('tour-replay'),
+    phase: 'playoffs',
+    status: 'running',
+    operation: 'turn_game',
+    current: {
+      series: 'QF1',
+      match: { a: 0, b: 1 },
+      replay: ['第 1 回合  角色1 10/10 | 角色2 10/10'],
+    },
+    logs: ['角色1 使用 火焰斩 造成 4 点伤害'],
+    results: [
+      { match: { a: 2, b: 3 }, result: { winner: 'Y', rounds: 6 }, manual: false, replay_id: 'reg1' },
+    ],
+    series: [
+      {
+        id: 'QF1', stage: '八进四', a: 0, b: 1, team_a: 0, team_b: 1, best_of: 3, score: [1, 0],
+        games: [{ match: { a: 0, b: 1 }, result: { winner: 'Y', rounds: 8 }, manual: false, replay_id: 'po1' }],
+      },
+    ],
+  };
+  f.scene.tournament = t;
+  f.scene.view = 'tournament';
+  f.scene.tournamentTab = '赛果';
+  f.render();
+
+  // Top-right 实时战报 button opens live dual-tab replay modal
+  assert.ok(f.drawn.includes('实时战报'));
+  const liveBtn = f.stage.hitRegions.find(h => h.y === 86 && h.w === 108 && h.h === 32);
+  assert.ok(liveBtn);
+  liveBtn.onTap(liveBtn.x + 10, liveBtn.y + 10);
+  f.render();
+  assert.equal(f.scene.overlay, 'log');
+  assert.ok(f.drawn.some(s => s.includes('逐回合血量 (1)')));
+  assert.ok(f.drawn.some(s => s.includes('详细战斗记录 (1)')));
+  assert.ok(f.drawn.some(s => s.includes('第 1 回合')));
+
+  // Switch to detailed combat log tab
+  const detailTabBtn = f.stage.hitRegions.find(h => h.w === 172 && h.h === 34);
+  assert.ok(detailTabBtn);
+  detailTabBtn.onTap(detailTabBtn.x + 10, detailTabBtn.y + 10);
+  f.render();
+  assert.ok(f.drawn.some(s => s.includes('火焰斩')));
+
+  // Close modal and verify result filtering ("仅常规赛" hides playoff match, keeps regular match)
+  f.scene.closeOverlay();
+  assert.equal(f.scene.replayModal, null);
+  f.scene.resultFilter = 'regular';
+  f.render();
+  assert.ok(f.drawn.some(s => s.includes('角色3胜')));
+  assert.ok(!f.drawn.some(s => s.includes('大比分 1:0')));
+  f.scene.onLeave();
+});
+
+test('interleaved playoff results sort newest-first by game order while preserving series scores, and pause clears advanceAfterFollow', async () => {
+  const { buildTournamentResults, findFocusSeries } = bundle('minigame/src/components/classicTournament.ts');
+  const t = {
+    results: [{ match: { a: 0, b: 1 }, result: { winner: 'Y', rounds: 4 } }],
+    next_series: 'QF2',
+    series: [
+      {
+        id: 'QF1', stage: '八进四', a: 1, b: 2, team_a: 1, team_b: 2, best_of: 5, score: [2, 0],
+        games: [
+          { order: 1, match: { a: 1, b: 2 }, result: { winner: 'Y', rounds: 5 } },
+          { order: 3, match: { a: 1, b: 2 }, result: { winner: 'Y', rounds: 6 } },
+        ],
+      },
+      {
+        id: 'QF2', stage: '八进四', a: 3, b: 4, team_a: 3, team_b: 4, best_of: 5, score: [0, 1],
+        games: [
+          { order: 2, match: { a: 3, b: 4 }, result: { winner: 'X', rounds: 7 } },
+        ],
+      },
+    ],
+  };
+  const entries = buildTournamentResults(t, 'playoffs');
+  assert.deepEqual(
+    entries.map(e => [e.seriesId, e.gameIndex, e.seriesScore]),
+    [['QF1', 2, [2, 0]], ['QF2', 1, [0, 1]], ['QF1', 1, [1, 0]]],
+  );
+  // Focus falls back to next_series when player has no playable series.
+  assert.equal(findFocusSeries(t, '')?.id, 'QF2');
+
+  // Legacy saves without order retain original ordering.
+  const legacy = {
+    results: [],
+    series: [
+      { id: 'SF1', stage: '半决赛', games: [{ match: { a: 0, b: 1 }, result: { winner: 'Y' } }] },
+      { id: 'SF2', stage: '半决赛', games: [{ match: { a: 2, b: 3 }, result: { winner: 'X' } }] },
+    ],
+  };
+  assert.deepEqual(buildTournamentResults(legacy, 'playoffs').map(e => e.seriesId), ['SF2', 'SF1']);
+
+  // Pausing during follow clears advanceAfterFollow so poll does not auto-reenter.
+  const f = fixture();
+  f.scene.tournament = { id: 'tour-pause', revision: 1, phase: 'playoffs', status: 'running', series: [] };
+  f.scene.view = 'tournament';
+  f.scene.advanceAfterFollow = true;
+  f.scene.post = async () => ({ id: 'tour-pause', revision: 2, phase: 'playoffs', status: 'paused', series: [] });
+  await f.scene.advance('pause');
+  assert.equal(f.scene.advanceAfterFollow, false);
+  f.scene.onLeave();
+});

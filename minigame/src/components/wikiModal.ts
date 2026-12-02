@@ -1,10 +1,12 @@
 import {
   AUTOCHESS_ROLE_LABELS,
+  fetchAutoChessCatalog,
   fetchAutoChessStories,
   fetchAutoChessStoryDetail,
   resolveUnitWiki,
   type AutoChessAugment,
   type AutoChessCatalog,
+  type AutoChessRuleset,
   type AutoChessStoryDetail,
   type AutoChessStoryIndexItem,
   type AutoChessStoryParagraph,
@@ -13,6 +15,7 @@ import {
 } from '../net/autochessApi';
 import {
   PALETTE,
+  THEME,
   Stage,
   costColor,
   drawButton,
@@ -21,16 +24,26 @@ import {
   drawPill,
   fillRoundRect,
   getTextSizePreset,
+  getThemeId,
+  hexToRgba,
   resolveFontSize,
   strokeRoundRect,
+  themeAccent,
   type Rect,
 } from '../rendering/ui';
 import { clamp01, easeOutCubic } from '../rendering/motionPrimitives';
+import { drawPortraitWithEmblem, portraitRegistry } from '../rendering/portraits';
 import { resolveAutoChessSkillDetail } from '@shared/encyclopedia/skillDetail';
 import type { BgmSceneContext } from '@shared/shared/bgm';
 import { renderSkillDetailView } from './skillDetailView';
 
 export type WikiTab = 'units' | 'synergies' | 'augments' | 'stories';
+
+export interface WikiCatalogProvider {
+  getCatalog(ruleset: AutoChessRuleset): AutoChessCatalog | null;
+  setCatalog?(catalog: AutoChessCatalog): void;
+  fetchCatalog?(ruleset: AutoChessRuleset): Promise<AutoChessCatalog>;
+}
 
 interface CachedStoryLine {
   y: number;
@@ -142,6 +155,10 @@ function drawClippedScrollButton(
 export class WikiModal {
   private opened = false;
   private tab: WikiTab = 'units';
+  private ruleset: AutoChessRuleset = 'standard';
+  private rulesetInitialized = false;
+  private readonly localCatalogs = new Map<AutoChessRuleset, AutoChessCatalog>();
+  private loadingRuleset: AutoChessRuleset | null = null;
   private listScroll = 0;
   private detailScroll = 0;
   private skillDetailScroll = 0;
@@ -165,9 +182,15 @@ export class WikiModal {
   private prevBgmContext: BgmSceneContext | null = null;
   private lastDetailSig = '';
 
-  open(tab: WikiTab = 'units', unitSerial?: string, storyId?: string): void {
+  open(tab: WikiTab = 'units', unitSerial?: string, storyId?: string, initialRuleset?: AutoChessRuleset): void {
     this.opened = true;
     this.tab = tab;
+    if (initialRuleset) {
+      this.ruleset = initialRuleset;
+      this.rulesetInitialized = true;
+    } else {
+      this.rulesetInitialized = false;
+    }
     this.listScroll = 0;
     this.detailScroll = 0;
     this.skillDetailScroll = 0;
@@ -183,6 +206,147 @@ export class WikiModal {
       this.tab = 'stories';
       this.requestStoryLoad(storyId);
     }
+  }
+
+  getRuleset(): AutoChessRuleset {
+    return this.ruleset;
+  }
+
+  setRuleset(next: AutoChessRuleset, provider?: WikiCatalogProvider): void {
+    this.rulesetInitialized = true;
+    if (this.ruleset === next) return;
+    this.ruleset = next;
+    this.ensureRulesetCatalog(next, provider);
+  }
+
+  private ensureRulesetCatalog(target: AutoChessRuleset, provider?: WikiCatalogProvider): AutoChessCatalog | null {
+    const existing = provider?.getCatalog(target) ?? this.localCatalogs.get(target) ?? null;
+    if (existing) {
+      this.localCatalogs.set(target, existing);
+      return existing;
+    }
+    if (this.loadingRuleset === target) return null;
+    this.loadingRuleset = target;
+    const loader = provider?.fetchCatalog ?? fetchAutoChessCatalog;
+    Promise.resolve(loader(target))
+      .then(cat => {
+        const key: AutoChessRuleset = cat.ruleset ?? target;
+        this.localCatalogs.set(key, cat);
+        provider?.setCatalog?.(cat);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (this.loadingRuleset === target) {
+          this.loadingRuleset = null;
+        }
+      });
+    return null;
+  }
+
+  private resolveActiveCatalog(
+    catalog: AutoChessCatalog | null,
+    provider?: WikiCatalogProvider,
+  ): AutoChessCatalog | null {
+    if (catalog) {
+      const catRuleset: AutoChessRuleset = catalog.ruleset ?? 'standard';
+      this.localCatalogs.set(catRuleset, catalog);
+      if (!this.rulesetInitialized) {
+        this.ruleset = catRuleset;
+        this.rulesetInitialized = true;
+      }
+    }
+    const target = this.ruleset;
+    const resolved =
+      provider?.getCatalog(target) ??
+      this.localCatalogs.get(target) ??
+      (catalog && (catalog.ruleset ?? 'standard') === target ? catalog : null);
+    if (resolved) {
+      this.localCatalogs.set(target, resolved);
+      return resolved;
+    }
+    this.ensureRulesetCatalog(target, provider);
+    return catalog ?? this.localCatalogs.get('standard') ?? this.localCatalogs.get('half_hs') ?? null;
+  }
+
+  private renderModeToggle(
+    stage: Stage,
+    ctx: WxCanvasRenderingContext2D,
+    rightEdge: number,
+    y: number,
+    interactive: boolean,
+    provider?: WikiCatalogProvider,
+  ): void {
+    const w = 230;
+    const h = 38;
+    const x = rightEdge - w;
+    const isAwakened = this.ruleset === 'half_hs';
+
+    const modeAccent = themeAccent(isAwakened ? '#d882fa' : '#6d82cc');
+    fillRoundRect(ctx, x, y, w, h, 10, PALETTE.bgCard);
+    strokeRoundRect(ctx, x, y, w, h, 10, modeAccent, 1.2);
+    drawClippedText(
+      ctx,
+      '切换模式',
+      x + 48,
+      y + h / 2,
+      82,
+      modeAccent,
+      '700 15px "PingFang SC", sans-serif',
+      'center',
+      'middle',
+    );
+
+    if (interactive) {
+      stage.addHitRegion({
+        x,
+        y,
+        w: 92,
+        h,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+        onTap: () => {
+          this.setRuleset(this.ruleset === 'half_hs' ? 'standard' : 'half_hs', provider);
+        },
+      });
+    }
+
+    drawButton(
+      stage,
+      ctx,
+      { x: x + 94, y: y + 4, w: 64, h: 30 },
+      '常规',
+      () => this.setRuleset('standard', provider),
+      {
+        fontSize: 15,
+        radius: 7,
+        bg: !isAwakened ? '#475fc4' : PALETTE.bgPanel,
+        border: !isAwakened ? themeAccent('#a5beff') : PALETTE.border,
+        color: !isAwakened ? '#ffffff' : PALETTE.textMuted,
+        disabled: !interactive,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+        active: !isAwakened,
+      },
+    );
+
+    drawButton(
+      stage,
+      ctx,
+      { x: x + 162, y: y + 4, w: 64, h: 30 },
+      '觉醒',
+      () => this.setRuleset('half_hs', provider),
+      {
+        fontSize: 15,
+        radius: 7,
+        bg: isAwakened ? '#8a39b8' : PALETTE.bgPanel,
+        border: isAwakened ? themeAccent('#f0a6ff') : PALETTE.border,
+        color: isAwakened ? '#ffffff' : PALETTE.textMuted,
+        disabled: !interactive,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+        active: isAwakened,
+      },
+    );
   }
 
   close(): void {
@@ -269,7 +433,7 @@ export class WikiModal {
     this.requestStoryLoad(storyId, chapterId);
   }
 
-  render(stage: Stage, catalog: AutoChessCatalog | null): void {
+  render(stage: Stage, catalog: AutoChessCatalog | null, provider?: WikiCatalogProvider): void {
     if (this.opened) {
       if (this.prevBgmContext === null) {
         this.prevBgmContext = stage.bgm.sceneContext;
@@ -292,6 +456,10 @@ export class WikiModal {
     const interactive = this.opened;
     const minimal = stage.feedback.settings.quality === 'minimal';
     const ctx = stage.ctx;
+    const activeCatalog = this.resolveActiveCatalog(catalog, provider);
+    const effectiveRuleset: AutoChessRuleset = activeCatalog?.ruleset ?? this.ruleset;
+    const effectiveModeLabel = effectiveRuleset === 'half_hs' ? '觉醒' : '常规';
+    const switchingMode = this.loadingRuleset === this.ruleset && effectiveRuleset !== this.ruleset;
 
     const mw = 1120;
     const mh = 646;
@@ -309,7 +477,7 @@ export class WikiModal {
     ctx.save();
     try {
       ctx.globalAlpha *= modalT;
-      fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.82)');
+      fillRoundRect(ctx, 0, 0, 1280, 720, 0, THEME.surfaces.scrim);
       if (interactive) {
         stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, menuFeedback: true, menuCue: 'menu_close', onTap: () => this.close() });
       }
@@ -327,7 +495,7 @@ export class WikiModal {
         stage.addHitRegion({ x: mx, y: my, w: mw, h: mh, onTap: () => {} });
       }
 
-      const activeUnitWiki = catalog && this.selectedUnitSerial ? resolveUnitWiki(catalog, this.selectedUnitSerial) : null;
+      const activeUnitWiki = activeCatalog && this.selectedUnitSerial ? resolveUnitWiki(activeCatalog, this.selectedUnitSerial) : null;
       const activeSkillIdx =
         activeUnitWiki && this.selectedSkillKey
           ? (() => {
@@ -355,13 +523,15 @@ export class WikiModal {
         }, { fontSize: 17, disabled: !interactive, menuFeedback: true, menuCue: 'menu_tab' });
         drawClippedText(
           ctx,
-          `星序自走棋百科 · 技能详解 (${activeSkillIdx + 1}/${activeUnitWiki.skills.length})`,
+          `星序自走棋百科 · 技能详解 (${activeSkillIdx + 1}/${activeUnitWiki.skills.length})${switchingMode ? ' · 切换中…' : ''}`,
           mx + 170,
           my + 31,
-          560,
+          420,
           PALETTE.textMain,
-          '700 21px "PingFang SC", sans-serif',
+          '700 20px "PingFang SC", sans-serif',
         );
+        const toggleRight = activeUnitWiki.skills.length > 1 ? mx + mw - 280 : mx + mw - 70;
+        this.renderModeToggle(stage, ctx, toggleRight, my + 12, interactive, provider);
         if (activeUnitWiki.skills.length > 1) {
           drawButton(stage, ctx, { x: mx + mw - 270, y: my + 12, w: 96, h: 38 }, '‹ 上一技能', () => {
             const prev = activeUnitWiki.skills[(activeSkillIdx - 1 + activeUnitWiki.skills.length) % activeUnitWiki.skills.length];
@@ -380,23 +550,31 @@ export class WikiModal {
         }, { fontSize: 17, disabled: !interactive, menuFeedback: true, menuCue: 'menu_tab' });
         drawClippedText(
           ctx,
-          this.selectedStoryId ? '纯文字故事阅读' : '星序自走棋百科 · 详情',
+          this.selectedStoryId
+            ? '纯文字故事阅读'
+            : `星序自走棋百科 · 详情（${effectiveModeLabel}模式）${switchingMode ? ' · 切换中…' : ''}`,
           mx + 170,
           my + 31,
-          620,
+          560,
           PALETTE.textMain,
           '700 22px "PingFang SC", sans-serif',
         );
+        if (!this.selectedStoryId) {
+          this.renderModeToggle(stage, ctx, mx + mw - 70, my + 12, interactive, provider);
+        }
       } else {
         drawClippedText(
           ctx,
           '星序自走棋百科与故事阅读（点击条目查看）',
           mx + 24,
           my + 32,
-          720,
+          640,
           PALETTE.textMain,
           '700 23px "PingFang SC", sans-serif',
         );
+        if (this.tab === 'units') {
+          this.renderModeToggle(stage, ctx, mx + mw - 70, my + 12, interactive, provider);
+        }
       }
 
       drawButton(stage, ctx, { x: mx + mw - 58, y: my + 12, w: 42, h: 38 }, '✕', () => this.close(), {
@@ -406,7 +584,7 @@ export class WikiModal {
         menuCue: 'menu_close',
       });
 
-      if (!catalog) {
+      if (!activeCatalog) {
         drawClippedText(ctx, '正在加载图鉴数据…', mx + mw / 2, my + mh / 2, mw, PALETTE.textMuted, '19px "PingFang SC", sans-serif', 'center', 'middle');
         return;
       }
@@ -418,7 +596,7 @@ export class WikiModal {
           ctx.translate(detailSlide, 0);
         }
         if (this.selectedStoryId) {
-          this.renderStoryReader(stage, catalog, this.selectedStoryId, mx + 24, my + 60, mw - 48, mh - 76);
+          this.renderStoryReader(stage, activeCatalog, this.selectedStoryId, mx + 24, my + 60, mw - 48, mh - 76);
           return;
         }
 
@@ -426,7 +604,7 @@ export class WikiModal {
           if (activeUnitWiki) {
             if (inSkillDetail) {
               const sk = activeUnitWiki.skills[activeSkillIdx];
-              const detail = resolveAutoChessSkillDetail(catalog, activeUnitWiki, sk);
+              const detail = resolveAutoChessSkillDetail(activeCatalog, activeUnitWiki, sk);
               renderSkillDetailView(
                 stage,
                 { x: mx + 24, y: my + 62, w: mw - 48, h: mh - 80 },
@@ -443,7 +621,7 @@ export class WikiModal {
               return;
             }
             this.selectedSkillKey = null;
-            this.renderUnitDetail(stage, catalog, activeUnitWiki, mx + 24, my + 62, mw - 48, mh - 80, interactive);
+            this.renderUnitDetail(stage, activeCatalog, activeUnitWiki, mx + 24, my + 62, mw - 48, mh - 80, interactive);
             return;
           }
           this.selectedUnitSerial = null;
@@ -451,16 +629,16 @@ export class WikiModal {
         }
 
         if (this.selectedSynergyId) {
-          const syn = catalog.synergies.find(s => s.id === this.selectedSynergyId);
+          const syn = activeCatalog.synergies.find(s => s.id === this.selectedSynergyId);
           if (syn) {
-            this.renderSynergyDetail(stage, catalog, syn, mx + 24, my + 62, mw - 48, mh - 80);
+            this.renderSynergyDetail(stage, activeCatalog, syn, mx + 24, my + 62, mw - 48, mh - 80);
             return;
           }
           this.selectedSynergyId = null;
         }
 
         if (this.selectedAugmentId) {
-          const aug = catalog.augments.find(a => a.id === this.selectedAugmentId);
+          const aug = activeCatalog.augments.find(a => a.id === this.selectedAugmentId);
           if (aug) {
             this.renderAugmentDetail(stage, aug, mx + 24, my + 62, mw - 48, mh - 80);
             return;
@@ -468,7 +646,7 @@ export class WikiModal {
           this.selectedAugmentId = null;
         }
 
-        this.renderList(stage, catalog, mx, my, mw, mh);
+        this.renderList(stage, activeCatalog, mx, my, mw, mh);
       } finally {
         ctx.restore();
       }
@@ -551,7 +729,25 @@ export class WikiModal {
       if (this.tab === 'units') {
         const u = cat.units[i];
         const col = u.accent || costColor(u.cost);
-        drawEmblemBadge(ctx, listRect.x + 38, y + 49, 24, u.emblem || 'star', col);
+        const rowPortrait = portraitRegistry.get(u.serial);
+        if (rowPortrait) {
+          const px = listRect.x + 14;
+          const py = y + Math.round((rowH - 64) / 2);
+          drawPortraitWithEmblem(
+            ctx,
+            rowPortrait,
+            px,
+            py,
+            48,
+            64,
+            7,
+            { name: u.emblem || 'star', accent: col, border: col, corner: 'bottom-right', badgeRadius: 10 },
+            { focusY: 0.16 },
+          );
+          strokeRoundRect(ctx, px, py, 48, 64, 7, col, 1.2);
+        } else {
+          drawEmblemBadge(ctx, listRect.x + 38, y + 49, 24, u.emblem || 'star', col);
+        }
         drawClippedText(ctx, `${u.name} · ${u.cost}费 [${AUTOCHESS_ROLE_LABELS[u.role] || u.role}]`, listRect.x + 76, y + 27, 450, costColor(u.cost), '700 20px "PingFang SC", sans-serif');
         drawClippedText(ctx, `羁绊：${u.traits.join(' / ')} · 射程 ${u.range}`, listRect.x + 536, y + 27, 390, PALETTE.textSub, '17px "PingFang SC", sans-serif');
         drawClippedText(ctx, '查看详情 →', listRect.x + listRect.w - 18, y + 27, 120, PALETTE.cyan, '700 17px "PingFang SC", sans-serif', 'right', 'middle');
@@ -643,14 +839,25 @@ export class WikiModal {
     const ctx = stage.ctx;
     const contentW = w - 20;
     const bodyFs = resolveFontSize(17, { min: 14, max: 22 });
+    const noteFs = Math.max(13, bodyFs - 2);
     const lh = bodyFs + 8;
+    const noteLh = noteFs + 6;
     const textFont = `${bodyFs}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const noteFont = `${noteFs}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const modeLabel = (cat.ruleset ?? this.ruleset) === 'half_hs' ? '觉醒' : '常规';
     const blurbLines = wrapTextLines(ctx, `${u.tag} — ${u.blurb}`, contentW - 114, textFont);
     const headerH = Math.max(104, 58 + blurbLines.length * lh + 14);
 
     const skillLayouts = u.skills.map(sk => {
       const lines = wrapTextLines(ctx, sk.summary || '无额外描述', contentW - 32, textFont);
-      return { sk, lines, height: 52 + lines.length * lh + 14 };
+      const noteBlocks = (sk.autochess_notes || []).map(note =>
+        wrapTextLines(ctx, `※ ${note}`, contentW - 32, noteFont),
+      );
+      const notesH =
+        noteBlocks.length > 0
+          ? 6 + noteBlocks.reduce((sum, ls) => sum + ls.length * noteLh + 3, 0)
+          : 0;
+      return { sk, lines, noteBlocks, height: 52 + lines.length * lh + notesH + 14 };
     });
 
     const passiveLineBlocks = u.passives.map(p => wrapTextLines(ctx, `• ${p}`, contentW - 32, textFont));
@@ -740,7 +947,27 @@ export class WikiModal {
     // 1. Header summary card
     fillRoundRect(ctx, x, curY, contentW, headerH, 12, PALETTE.bgCard);
     strokeRoundRect(ctx, x, curY, contentW, headerH, 12, costColor(u.cost), 1.4);
-    drawEmblemBadge(ctx, x + 46, curY + 50, 28, u.emblem || 'star', accent);
+    const detailPortrait = portraitRegistry.get(u.serial);
+    if (detailPortrait) {
+      const ph = Math.min(82, headerH - 16);
+      const pw = Math.round(ph * 0.75);
+      const px = x + 16;
+      const py = curY + Math.round((headerH - ph) / 2);
+      drawPortraitWithEmblem(
+        ctx,
+        detailPortrait,
+        px,
+        py,
+        pw,
+        ph,
+        8,
+        { name: u.emblem || 'star', accent, border: accent, corner: 'bottom-right', badgeRadius: 12 },
+        { focusY: 0.16 },
+      );
+      strokeRoundRect(ctx, px, py, pw, ph, 8, accent, 1.4);
+    } else {
+      drawEmblemBadge(ctx, x + 46, curY + 50, 28, u.emblem || 'star', accent);
+    }
     drawClippedText(
       ctx,
       `${u.name}（${u.serial}）· ${u.cost}费 [${AUTOCHESS_ROLE_LABELS[u.role] || u.role}]`,
@@ -790,11 +1017,11 @@ export class WikiModal {
     // 3. Star scaling table
     fillRoundRect(ctx, x, curY, contentW, starTableH, 12, PALETTE.bgCard);
     strokeRoundRect(ctx, x, curY, contentW, starTableH, 12, PALETTE.border, 1);
-    drawClippedText(ctx, '星级成长（1★ / 2★ / 3★）', x + 18, curY + 24, 340, PALETTE.gold, '700 18px "PingFang SC", sans-serif');
+    drawClippedText(ctx, `星级成长（1★ / 2★ / 3★ · ${modeLabel}模式）`, x + 18, curY + 24, 440, PALETTE.gold, '700 18px "PingFang SC", sans-serif');
     starKeys.forEach((k, idx) => {
       const st = u.star_stats[k];
       const ry = curY + 48 + idx * starRowPitch;
-      fillRoundRect(ctx, x + 14, ry, contentW - 28, starRowH, 6, '#151a30');
+      fillRoundRect(ctx, x + 14, ry, contentW - 28, starRowH, 6, PALETTE.bgInput);
       const summonPart =
         st.summon_hp_mult !== 1 || st.summon_skill_bonus !== 0
           ? ` · 召唤HP×${st.summon_hp_mult}/技能+${st.summon_skill_bonus}`
@@ -866,7 +1093,7 @@ export class WikiModal {
             { x: x + 18, y: ly, w: 236, h: 36 },
             '在故事阅读中打开 →',
             () => this.openStory(lore.story_id!),
-            { bg: '#20294c', border: PALETTE.cyan, color: PALETTE.cyan, fontSize: 16 },
+            { bg: PALETTE.bgCard, border: PALETTE.cyan, color: PALETTE.cyan, fontSize: 16 },
           );
         }
       } else if (lore.story_mode === 'jump' && lore.story_id) {
@@ -898,7 +1125,7 @@ export class WikiModal {
             { x: x + 18, y: ly, w: 390, h: 38 },
             `阅读单列前传：${ex.title} →`,
             () => this.openStory(ex.id),
-            { bg: '#1d2747', border: PALETTE.cyan, color: PALETTE.cyan, fontSize: 16 },
+            { bg: PALETTE.bgCard, border: PALETTE.cyan, color: PALETTE.cyan, fontSize: 16 },
           );
           ly += 46;
         }
@@ -922,9 +1149,9 @@ export class WikiModal {
     curY += 38;
 
     for (const item of skillLayouts) {
-      const { sk, lines, height } = item;
+      const { sk, lines, noteBlocks, height } = item;
       fillRoundRect(ctx, x, curY, contentW, height, 10, PALETTE.bgCard);
-      strokeRoundRect(ctx, x, curY, contentW, height, 10, '#4d5b93', 1.2);
+      strokeRoundRect(ctx, x, curY, contentW, height, 10, PALETTE.borderBright, 1.2);
       drawClippedText(ctx, sk.name, x + 16, curY + 23, 300, PALETTE.textMain, '700 19px "PingFang SC", sans-serif');
       const meta = [
         sk.phase_label || `阶段${sk.phase}`,
@@ -946,8 +1173,15 @@ export class WikiModal {
         'right',
         'middle',
       );
-      drawPill(ctx, x + contentW - 100, curY + 11, 86, 24, '#2b2458', '#8d74e6', '详解 ›', '#d7c9ff', 13);
+      drawPill(ctx, x + contentW - 100, curY + 11, 86, 24, hexToRgba(PALETTE.violet, 0.16), PALETTE.violet, '详解 ›', PALETTE.violet, 13);
       drawLines(ctx, lines, x + 16, curY + 46, lh, PALETTE.textSub, textFont);
+      if (noteBlocks.length > 0) {
+        let ny = curY + 46 + lines.length * lh + 4;
+        for (const nLines of noteBlocks) {
+          drawLines(ctx, nLines, x + 16, ny, noteLh, PALETTE.gold, noteFont);
+          ny += nLines.length * noteLh + 3;
+        }
+      }
 
       if (interactive) {
         const visTop = Math.max(y, curY);
@@ -988,7 +1222,7 @@ export class WikiModal {
     contentW: number,
   ): CachedStoryLayout {
     const fs = this.resolvedStoryFontSize();
-    const cacheKey = `${storyId}::${chapterId}::${fs}::${contentW}`;
+    const cacheKey = `${storyId}::${chapterId}::${fs}::${contentW}::${getThemeId()}`;
     const cached = this.storyLayoutCache.get(cacheKey);
     if (cached) return cached;
 
@@ -1149,7 +1383,7 @@ export class WikiModal {
         this.tab = 'units';
         this.selectedUnitSerial = targetSerial;
         this.detailScroll = 0;
-      }, { fontSize: 16, bg: '#1d2747', border: PALETTE.cyan, color: PALETTE.cyan });
+      }, { fontSize: 16, bg: PALETTE.bgCard, border: PALETTE.cyan, color: PALETTE.cyan });
       rightX -= 6;
     }
 
@@ -1194,7 +1428,7 @@ export class WikiModal {
     const bodyH = h - barH - 10;
     const contentW = w - 24;
 
-    fillRoundRect(ctx, x, bodyY, w, bodyH, 12, '#12162b');
+    fillRoundRect(ctx, x, bodyY, w, bodyH, 12, PALETTE.bgInput);
     strokeRoundRect(ctx, x, bodyY, w, bodyH, 12, PALETTE.border, 1);
 
     if (this.storyLoading && (!activeChapter || !activeChapter.paragraphs)) {
@@ -1331,7 +1565,7 @@ export class WikiModal {
     drawClippedText(ctx, '激活档位', x + 18, curY + 24, 220, PALETTE.textMain, '700 19px "PingFang SC", sans-serif');
     syn.tiers.forEach((t, idx) => {
       const ty = curY + 46 + idx * tierRowPitch;
-      fillRoundRect(ctx, x + 14, ty, contentW - 28, tierRowH, 8, '#151a30');
+      fillRoundRect(ctx, x + 14, ty, contentW - 28, tierRowH, 8, PALETTE.bgInput);
       drawPill(ctx, x + 22, ty + 4, 84, 28, 'rgba(244,200,106,0.16)', PALETTE.gold, `${t.count} 棋子`, PALETTE.gold, 15);
       drawClippedText(ctx, t.label, x + 120, ty + tierRowH / 2, contentW - 144, PALETTE.textMain, '600 17px "PingFang SC", sans-serif');
     });

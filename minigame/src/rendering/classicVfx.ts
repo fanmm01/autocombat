@@ -4,7 +4,25 @@ import { gridPoint, type Point } from '@shared/autochess/playback/visuals';
 import { drawMotif } from '@shared/autochess/playback/SignatureVfx';
 import type { ClassicCue } from './classicPlayback';
 import { CombatMotion, type Quality } from './combatMotion';
+import { ballisticPopupOffset, classifyDamageTier, type ImpactTier } from './impactDirector';
+import { easeOutCubic, easeOutExpo } from './motionPrimitives';
 import { drawClippedText, fillRoundRect, PALETTE, resolveFontSize, strokeRoundRect } from './ui';
+
+export function classifyClassicCueImpact(step: PresentationStep, snapshot?: Snapshot | null): ImpactTier | null {
+  if (step.kind === 'impact') {
+    return step.crit ? 'crit' : 'light';
+  }
+  if (step.kind === 'resource' && step.resource === 'hp' && (step.before ?? 0) > (step.after ?? 0)) {
+    const dmg = (step.before ?? 0) - (step.after ?? 0);
+    const unit = snapshot?.units.find(u => u.uid === step.uid);
+    const tier = classifyDamageTier(Boolean(step.crit), dmg, unit?.hp_max ?? Math.max(step.before ?? 0, 40), (step.after ?? 0) <= 0);
+    return tier === 'light' ? null : tier;
+  }
+  if (step.kind === 'reaction' && step.outcome === '成功' && step.choice === 'block') return 'block';
+  if (step.kind === 'defeat' && step.change !== 'expire') return 'ko';
+  if (step.kind === 'sunset' && step.change === 'burst') return 'ko';
+  return null;
+}
 
 export interface ClassicPose {
   unit: Unit; x: number; y: number; alpha: number; sx: number; sy: number; lagHp: number; shield: number;
@@ -42,18 +60,51 @@ export function classicPoses(snapshot: Snapshot, cues: ClassicCue[], now: number
     if (attack && !reduced) {
       const t = clamp01((now - attack.start) / Math.max(1, attack.duration));
       const target = gridPoint(attack.step.target_coord ?? '');
-      if (target && !attack.step.ranged) {
+      if (target) {
         const d = Math.hypot(target.x - x, target.y - y) || 1;
-        const lunge = t < .22 ? -Math.sin(t / .22 * Math.PI) * .07 : Math.sin((t - .22) / .78 * Math.PI) * .32;
-        x += (target.x - x) / d * lunge; y += (target.y - y) / d * lunge;
+        const ux = (target.x - x) / d;
+        const uy = (target.y - y) / d;
+        if (!attack.step.ranged) {
+          // 3-phase anticipation pull-back -> snappy burst lunge -> elastic recovery
+          if (t < 0.24) {
+            const p = Math.sin((t / 0.24) * Math.PI * 0.5);
+            x -= ux * p * 0.14;
+            y -= uy * p * 0.14;
+            sx *= 1 - p * 0.11;
+            sy *= 1 + p * 0.1;
+          } else if (t < 0.52) {
+            const p = easeOutExpo((t - 0.24) / 0.28);
+            const lunge = -0.14 + p * 0.6;
+            x += ux * lunge;
+            y += uy * lunge;
+            sx *= 1 + p * 0.16;
+            sy *= 1 - p * 0.11;
+          } else {
+            const p = easeOutCubic((t - 0.52) / 0.48);
+            const lunge = 0.46 * (1 - p);
+            x += ux * lunge;
+            y += uy * lunge;
+            sx *= 1 + 0.16 * (1 - p);
+            sy *= 1 - 0.11 * (1 - p);
+          }
+        } else {
+          // Crisp ranged cast recoil & swell
+          const recoil = t < 0.28 ? easeOutExpo(t / 0.28) : 1 - easeOutCubic((t - 0.28) / 0.72);
+          x -= ux * recoil * 0.1;
+          y -= uy * recoil * 0.1;
+          sx += recoil * 0.12;
+          sy -= recoil * 0.08;
+        }
+      } else {
+        sx += Math.sin(t * Math.PI) * .12; sy -= Math.sin(t * Math.PI) * .07;
       }
-      sx += Math.sin(t * Math.PI) * .10; sy -= Math.sin(t * Math.PI) * .06;
     }
     const reaction = [...own].reverse().find(cue => cue.step.kind === 'reaction' && cue.step.outcome === '成功');
     if (reaction && !reduced) {
       const t = clamp01((now - reaction.start) / 220), pulse = Math.sin(t * Math.PI);
-      if (reaction.step.choice === 'dodge') { x += pulse * .16; y -= pulse * .08; }
-      if (reaction.step.choice === 'block') { sx *= 1 - pulse * .12; sy *= 1 + pulse * .08; }
+      if (reaction.step.choice === 'dodge') { x += pulse * .22; y -= pulse * .11; }
+      if (reaction.step.choice === 'block') { sx *= 1 - pulse * .15; sy *= 1 + pulse * .11; }
+      if (reaction.step.choice === 'counter') { x += pulse * .18; sx += pulse * .12; }
     }
     const entry = [...cues].reverse().find(cue => cue.step.kind === 'summon' && (cue.step.target ?? cue.step.uid) === unit.uid ||
       cue.step.kind === 'revive' && cue.step.uid === unit.uid);
@@ -177,30 +228,44 @@ export class ClassicVfx {
       const point = center(coord ?? ''); if (!point) continue;
       const lane = lanes.get(coord!) ?? 0; lanes.set(coord!, lane + 1);
       if (lane >= 4) continue;
-      const lift = quality === 'minimal' ? 0 : easeOut(t) * 18;
-      const offset = cell * .64 + lane * 19 + lift;
-      const x = Math.max(bounds.x + 60, Math.min(point.x, bounds.x + bounds.w - 60));
-      const y = point.y - offset < bounds.y + 18 ? Math.min(bounds.y + bounds.h - 14, point.y + offset) : point.y - offset;
-
       const isResource = step.kind === 'resource';
       const isDamage = isResource && step.resource === 'hp' && (step.after ?? 0) < (step.before ?? 0);
       const isHeal = isResource && step.resource === 'hp' && (step.after ?? 0) > (step.before ?? 0);
       const isShield = step.kind === 'shield' || step.kind === 'immune';
       const isTagPill = ['action', 'release', 'reaction', 'summon', 'transform', 'revive', 'sunset'].includes(step.kind);
-      const color = isDamage ? (step.crit ? '#ffcf70' : '#ff85a5')
+      const dmgVal = isDamage ? (step.before ?? 0) - (step.after ?? 0) : 0;
+      const targetUnit = uid ? snapshot.units.find(u => u.uid === uid) : undefined;
+      const dmgTier = isDamage
+        ? classifyDamageTier(Boolean(step.crit), dmgVal, targetUnit?.hp_max ?? Math.max(step.before ?? 0, 40), (step.after ?? 0) <= 0)
+        : 'light';
+      const ballistic = isDamage
+        ? ballisticPopupOffset(lane % 2 ? -1 : 1, -0.4, t, dmgTier, lane, quality === 'minimal')
+        : { ox: 0, oy: quality === 'minimal' ? 0 : -easeOut(t) * 18, scale: 1, tilt: 0 };
+
+      const baseOffsetY = cell * .62 + lane * 19;
+      const x = Math.max(bounds.x + 60, Math.min(point.x + ballistic.ox, bounds.x + bounds.w - 60));
+      const rawY = point.y - baseOffsetY + ballistic.oy;
+      const y = rawY < bounds.y + 18 ? Math.min(bounds.y + bounds.h - 14, point.y + baseOffsetY) : rawY;
+
+      const color = isDamage ? (step.crit || dmgTier === 'ko' ? '#ffdf78' : '#ff85a5')
         : isHeal ? '#6ef2ae'
           : isShield ? '#7ce8ff'
             : isResource ? '#b8aaff'
               : '#ffe3a3';
 
       ctx.save();
-      ctx.globalAlpha = quality === 'minimal' ? 1 : Math.min(1, (1 - t * t) * 1.15);
-      const pop = quality !== 'minimal' && (step.crit || isDamage) ? 1 + (1 - easeOut(Math.min(1, t * 4))) * (step.crit ? 0.34 : 0.16) : 1;
-      if (pop !== 1) { ctx.translate(x, y); ctx.scale(pop, pop); ctx.translate(-x, -y); }
+      ctx.globalAlpha = quality === 'minimal' ? 1 : Math.min(1, (1 - t * t) * 1.18);
+      const pop = quality === 'minimal' ? 1 : isDamage ? ballistic.scale : 1;
+      if (pop !== 1 || ballistic.tilt !== 0) {
+        ctx.translate(x, y);
+        if (ballistic.tilt !== 0) ctx.rotate(ballistic.tilt);
+        if (pop !== 1) ctx.scale(pop, pop);
+        ctx.translate(-x, -y);
+      }
 
-      const baseFs = step.crit ? 22 : isDamage || isHeal ? 18 : 16;
-      const fontSize = resolveFontSize(baseFs, { min: 13, max: 26 });
-      const font = `700 ${fontSize}px "PingFang SC", sans-serif`;
+      const baseFs = step.crit || dmgTier === 'ko' ? 24 : dmgTier === 'heavy' ? 20 : isDamage || isHeal ? 18 : 16;
+      const fontSize = resolveFontSize(baseFs, { min: 13, max: 28 });
+      const font = `800 ${fontSize}px "PingFang SC", sans-serif`;
       ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
       if (isTagPill) {
@@ -212,10 +277,10 @@ export class ClassicVfx {
         ctx.fillText(label, x, y + 0.5, pw - 10);
       } else {
         const maxW = Math.min(bounds.w - 16, 240);
-        ctx.lineWidth = step.crit ? 4.8 : 3.8;
-        ctx.strokeStyle = step.crit ? '#4a1829' : 'rgba(10, 13, 28, 0.92)';
+        ctx.lineWidth = step.crit || dmgTier === 'ko' ? 5.2 : dmgTier === 'heavy' ? 4.2 : 3.8;
+        ctx.strokeStyle = step.crit || dmgTier === 'ko' ? '#4c1426' : 'rgba(10, 13, 28, 0.94)';
         ctx.strokeText(label, x, y, maxW);
-        ctx.fillStyle = color;
+        ctx.fillStyle = (step.crit || dmgTier === 'ko') && t < 0.14 ? '#ffffff' : color;
         ctx.fillText(label, x, y, maxW);
       }
       ctx.restore();

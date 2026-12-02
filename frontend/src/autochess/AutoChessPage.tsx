@@ -136,7 +136,7 @@ export function AutoChessPage({
   storyOpenNonce = 0,
   onError,
 }: AutoChessPageProps) {
-  const [loadedCatalog, setCatalog] = useState<AutoChessCatalog | null>(null);
+  const [catalogsByRuleset, setCatalogsByRuleset] = useState<Partial<Record<AutoChessRuleset, AutoChessCatalog>>>({});
   const [matches, setMatches] = useState<AutoChessMatchSummary[]>([]);
   const [match, setMatch] = useState<AutoChessMatchState | null>(null);
   const [mode, setMode] = useState<'lobby4' | 'pve12'>('lobby4');
@@ -203,7 +203,11 @@ export function AutoChessPage({
   const roomView = useRef<string | null>(null);
 
   const activeMatch = room?.match ?? match;
-  const viewRuleset = activeMatch ? activeMatch.ruleset ?? 'standard' : ruleset;
+  const viewRuleset = activeMatch
+    ? activeMatch.ruleset ?? 'standard'
+    : room
+      ? room.ruleset ?? 'standard'
+      : ruleset;
   const speed = speedOverride ?? DEFAULT_COMBAT_SPEED;
   const audio = useAppAudio();
   const [startingCombat, setStartingCombat] = useState(false);
@@ -263,20 +267,31 @@ export function AutoChessPage({
     prepMotion.start(events);
   };
 
-  const catalog = (loadedCatalog?.ruleset ?? 'standard') === viewRuleset ? loadedCatalog : null;
+  const catalog = catalogsByRuleset[viewRuleset] ?? null;
   const halfHsLobby = ruleset === 'half_hs';
 
+  const handleWikiCatalogLoaded = useCallback((cat: AutoChessCatalog) => {
+    const key: AutoChessRuleset = cat.ruleset ?? 'standard';
+    setCatalogsByRuleset(prev => (prev[key] === cat ? prev : { ...prev, [key]: cat }));
+  }, []);
+
   useEffect(() => {
+    const cached = catalogsByRuleset[viewRuleset];
+    if (cached) {
+      onCatalogLoaded?.(cached);
+      return;
+    }
     let current = true;
     fetchAutoChessCatalog(viewRuleset).then(cat => {
       if (!current) return;
-      setCatalog(cat);
+      const key: AutoChessRuleset = cat.ruleset ?? viewRuleset;
+      setCatalogsByRuleset(prev => ({ ...prev, [key]: cat }));
       onCatalogLoaded?.(cat);
     }).catch(error => {
       if (current) onError((error as Error).message);
     });
     return () => { current = false; };
-  }, [viewRuleset, onCatalogLoaded, onError]);
+  }, [viewRuleset, catalogsByRuleset, onCatalogLoaded, onError]);
   const isPvpRoom = Boolean(room);
 
   const catalogBySerial = useMemo(() => {
@@ -358,6 +373,9 @@ export function AutoChessPage({
           if (prev?.code !== nextRoom.code || roomView.current !== spectateCid) return prev;
           if (prev.status === 'waiting' && nextRoom.status === 'playing') {
             setNotice('多人联机对局已开启！');
+          }
+          if ((nextRoom.ruleset ?? 'standard') !== (prev.ruleset ?? 'standard')) {
+            onRulesetChange(nextRoom.ruleset ?? 'standard');
           }
           return nextRoom;
         });
@@ -649,6 +667,7 @@ export function AutoChessPage({
     try {
       const created = await createRoom({
         name: roomName.trim() || undefined,
+        ruleset,
         arena_preset: roomArena,
         max_players: roomMaxPlayers,
         fill_bots: roomFillBots,
@@ -684,6 +703,7 @@ export function AutoChessPage({
       roomView.current = null;
       setSpectateCid(null);
       setRoom(joined);
+      onRulesetChange(joined.ruleset ?? 'standard');
       setSelectedId(null);
       setNotice(joined.status === 'waiting' ? `已加入联机房间 ${joined.code}` : `已重连至联机对局 ${joined.code}`);
     } catch (e) {
@@ -704,6 +724,7 @@ export function AutoChessPage({
         await refreshLobby();
       } else if (res.room) {
         setRoom(res.room);
+        onRulesetChange(res.room.ruleset ?? 'standard');
         if (res.message) setNotice(res.message);
       }
     } catch (e) {
@@ -832,6 +853,9 @@ export function AutoChessPage({
       {wikiTarget && (
         <AutoChessWikiModal
           catalog={catalog}
+          catalogs={catalogsByRuleset}
+          initialRuleset={viewRuleset}
+          onCatalogLoaded={handleWikiCatalogLoaded}
           initialTarget={wikiTarget}
           onClose={() => {
             audio.playMenuCue('menu_close');
@@ -886,6 +910,9 @@ export function AutoChessPage({
               <div className="ac-room-code-bar">
                 <span>
                   房间号：<strong className="ac-room-code-badge">{room.code}</strong>
+                </span>
+                <span className="ac-stat-chip">
+                  {room.ruleset === 'half_hs' ? '觉醒局 · 半变身（1/2 经典）' : '常态局 · 标准模式'}
                 </span>
                 <button type="button" className="button subtle compact-button" onClick={() => void copyText(room.code)}>
                   {copiedUrl === room.code ? <Check size={14} /> : <Copy size={14} />}
@@ -961,6 +988,18 @@ export function AutoChessPage({
             <div className="ac-room-config-panel">
               <h3>房间战场设置 {room.is_host ? '(房主可调)' : '(仅房主可改)'}</h3>
               <div className="ac-room-config-list">
+                <label className="ac-field">
+                  <span>对局规则</span>
+                  <select
+                    disabled={!room.is_host || busy}
+                    value={room.ruleset ?? 'standard'}
+                    onChange={e => void handleRoomControl('config', { ruleset: e.target.value })}
+                  >
+                    <option value="standard">标准模式（常态局）</option>
+                    <option value="half_hs">半变身模式（觉醒局 · 1/2 经典）</option>
+                  </select>
+                </label>
+
                 <label className="ac-field">
                   <span>对称棋盘形制</span>
                   <select
@@ -1043,6 +1082,8 @@ export function AutoChessPage({
                       ? '至少需要 2 名真人（或开启 AI 补位）'
                       : nonHostUnready.length > 0
                       ? `等待玩家准备 (${nonHostUnready.map(m => m.display_name).join('、')})`
+                      : room.ruleset === 'half_hs'
+                      ? '开启觉醒联机自走棋！'
                       : '开启多人自走棋！'}
                   </button>
                 )}
@@ -1137,7 +1178,6 @@ export function AutoChessPage({
               audio.playMenuCue('menu_tab');
               onRulesetChange('half_hs');
               setMode('lobby4');
-              if (lobbyMobileTab === 'pvp') setLobbyMobileTab('ranked');
             }}>半变身模式（1/2 经典）</button>
         </div>
 
@@ -1162,7 +1202,7 @@ export function AutoChessPage({
           >
             {halfHsLobby ? '演习大厅' : '⚔️ 单人 / PvE'}
           </button>
-          {!halfHsLobby && <button
+          <button
             type="button"
             role="tab"
             aria-selected={lobbyMobileTab === 'pvp'}
@@ -1171,7 +1211,7 @@ export function AutoChessPage({
             onClick={() => { audio.playMenuCue('menu_tab'); setLobbyMobileTab('pvp'); }}
           >
             👥 多人联机
-          </button>}
+          </button>
         </div>
 
         {/* Top Full-Width Ranked Mode Hero */}
@@ -1328,8 +1368,7 @@ export function AutoChessPage({
           );
         })()}
 
-        <div className={'ac-lobby-grid ' + (lobbyMobileTab !== 'ranked' ? 'ac-lobby-grid-mobile-active' : '')}
-          style={halfHsLobby ? { gridTemplateColumns: 'minmax(0, 1fr)' } : undefined}>
+        <div className={'ac-lobby-grid ' + (lobbyMobileTab !== 'ranked' ? 'ac-lobby-grid-mobile-active' : '')}>
           {/* Left Panel: Singleplayer / PvE (Available to Guests & Logged-in Accounts) */}
           <section className={'panel ac-pve-panel ac-lobby-tab-pane ' + (lobbyMobileTab === 'pve' ? 'ac-lobby-tab-active' : '')} style={{ padding: 16 }}>
             <div className="ac-pve-setup">
@@ -1443,11 +1482,11 @@ export function AutoChessPage({
           </section>
 
           {/* Right Panel: Multiplayer Room Mode (Login Required) */}
-          {!halfHsLobby && <section className={'panel ac-pvp-panel ac-lobby-tab-pane ' + (lobbyMobileTab === 'pvp' ? 'ac-lobby-tab-active' : '')} style={{ padding: 16 }}>
+          <section className={'panel ac-pvp-panel ac-lobby-tab-pane ' + (lobbyMobileTab === 'pvp' ? 'ac-lobby-tab-active' : '')} style={{ padding: 16 }}>
             <div className="ac-section-head" style={{ marginBottom: 8 }}>
               <h3 style={{ margin: 0 }}>
                 <Users size={17} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-                多人联机开房间 (PvP)
+                {halfHsLobby ? '半变身多人联机 (PvP)' : '多人联机开房间 (PvP)'}
               </h3>
               <span className={account ? 'ac-badge-unlocked' : 'ac-badge-locked'}>
                 {account ? `已登录 @${account.username}` : '需账号登录'}
@@ -1510,7 +1549,9 @@ export function AutoChessPage({
                 </form>
 
                 <div className="ac-create-room-box">
-                  <h4 style={{ margin: '0 0 8px' }}>创建多人联机房间</h4>
+                  <h4 style={{ margin: '0 0 8px' }}>
+                    {halfHsLobby ? '创建半变身联机房间（1/2 经典）' : '创建多人联机房间'}
+                  </h4>
                   <div className="ac-create-room-grid">
                     <label className="ac-field">
                       <span>房间名称（可选）</span>
@@ -1567,7 +1608,7 @@ export function AutoChessPage({
                     disabled={busy}
                     onClick={() => void handleCreateRoom()}
                   >
-                    <Users size={15} /> 创建房间并等待好友
+                    <Users size={15} /> {halfHsLobby ? '创建半变身房间并等待好友' : '创建房间并等待好友'}
                   </button>
                 </div>
 
@@ -1588,10 +1629,10 @@ export function AutoChessPage({
                         <div key={rm.code} className="ac-saved-item">
                           <div>
                             <strong>
-                              [{rm.code}] {rm.name}
+                              [{rm.code}] {rm.ruleset === 'half_hs' && '半变身 · '}{rm.name}
                             </strong>
                             <div className="muted" style={{ fontSize: '0.78rem' }}>
-                              房主：{rm.host_name || '玩家'} · {rm.member_count}/{rm.max_players}人 ·{' '}
+                              {rm.ruleset === 'half_hs' ? '觉醒局' : '常态局'} · 房主：{rm.host_name || '玩家'} · {rm.member_count}/{rm.max_players}人 ·{' '}
                               {rm.status === 'waiting' ? '等待开局' : rm.status === 'playing' ? '对战中（可重连）' : '已结束'}
                             </div>
                           </div>
@@ -1610,7 +1651,7 @@ export function AutoChessPage({
                 </div>
               </div>
             )}
-          </section>}
+          </section>
         </div>
 
         <AutoChessPracticeModal

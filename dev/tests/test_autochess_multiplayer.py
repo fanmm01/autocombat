@@ -346,6 +346,81 @@ class AutoChessMultiplayerTests(unittest.TestCase):
         self.assertEqual(dp['room']['match']['phase'], 'prep')
         self.assertEqual(dp['room']['match']['round_num'], 2)
 
+    def test_half_hs_awakened_multiplayer_room_lifecycle(self):
+        c1 = self.app.test_client()
+        c2 = self.app.test_client()
+
+        self._register(c1, 'awk1', 'pw_awk_111', display_name='觉醒房主')
+        self._register(c2, 'awk2', 'pw_awk_222', display_name='觉醒队友')
+
+        r_create = c1.post(
+            '/api/ui/autochess/rooms',
+            json={
+                'name': '觉醒联机测试房',
+                'ruleset': 'half_hs',
+                'arena_preset': 'autochess_standard',
+                'max_players': 2,
+                'fill_bots': False,
+                'prep_duration': 30,
+                'auto_step': False,
+            },
+        )
+        self.assertEqual(r_create.status_code, 200, r_create.get_data(as_text=True))
+        room = r_create.get_json()['room']
+        code = room['code']
+        self.created_rooms.append(code)
+        self.assertEqual(room['ruleset'], 'half_hs')
+
+        # Room list includes ruleset and supports optional ?ruleset= filter
+        listed_all = c2.get('/api/ui/autochess/rooms').get_json()['rooms']
+        item_all = next(item for item in listed_all if item['code'] == code)
+        self.assertEqual(item_all['ruleset'], 'half_hs')
+        listed_hhs = c2.get('/api/ui/autochess/rooms?ruleset=half_hs').get_json()['rooms']
+        self.assertTrue(any(item['code'] == code for item in listed_hhs))
+        listed_std = c2.get('/api/ui/autochess/rooms?ruleset=standard').get_json()['rooms']
+        self.assertFalse(any(item['code'] == code for item in listed_std))
+
+        # Host can toggle ruleset in waiting room via config op
+        r_cfg_std = c1.post(f'/api/ui/autochess/rooms/{code}/control', json={'op': 'config', 'ruleset': 'standard'})
+        self.assertEqual(r_cfg_std.status_code, 200)
+        self.assertEqual(r_cfg_std.get_json()['room']['ruleset'], 'standard')
+        r_cfg_hhs = c1.post(f'/api/ui/autochess/rooms/{code}/control', json={'op': 'config', 'ruleset': 'half_hs'})
+        self.assertEqual(r_cfg_hhs.status_code, 200)
+        self.assertEqual(r_cfg_hhs.get_json()['room']['ruleset'], 'half_hs')
+
+        # Second player joins, readies, host starts
+        self.assertEqual(c2.post(f'/api/ui/autochess/rooms/{code}/join').status_code, 200)
+        self.assertEqual(c2.post(f'/api/ui/autochess/rooms/{code}/control', json={'op': 'ready', 'ready': True}).status_code, 200)
+        r_start = c1.post(f'/api/ui/autochess/rooms/{code}/control', json={'op': 'start', 'seed': 10001})
+        self.assertEqual(r_start.status_code, 200, r_start.get_data(as_text=True))
+        started = r_start.get_json()['room']
+        self.assertEqual(started['status'], 'playing')
+        self.assertEqual(started['ruleset'], 'half_hs')
+        self.assertEqual(started['match']['mode'], 'pvp_room')
+        self.assertEqual(started['match']['ruleset'], 'half_hs')
+
+        # Evict in-memory cache and reload from SQLite to confirm persistence of half_hs pvp_room
+        with self.ac_ui.registry.locked('room', code):
+            self.ac_ui.rooms.pop(code, None)
+            self.ac_ui.room_matches.pop(code, None)
+        reloaded = c1.get(f'/api/ui/autochess/rooms/{code}').get_json()['room']
+        self.assertEqual(reloaded['ruleset'], 'half_hs')
+        self.assertEqual(reloaded['match']['ruleset'], 'half_hs')
+
+        # Both players ready combat, then skip combat to resolve a full half_hs PvP bout
+        for cli in (c1, c2):
+            self.assertTrue(cli.post(f'/api/ui/autochess/rooms/{code}/action', json={'action': 'ready_combat', 'ready': True}).get_json()['ok'])
+        for cli in (c1, c2):
+            self.assertTrue(cli.post(f'/api/ui/autochess/rooms/{code}/action', json={'action': 'skip_combat', 'skip': True}).get_json()['ok'])
+        cur = c1.get(f'/api/ui/autochess/rooms/{code}').get_json()['room']['match']
+        for _ in range(1000):
+            if cur['phase'] != 'combat':
+                break
+            time.sleep(0.01)
+            cur = c1.get(f'/api/ui/autochess/rooms/{code}').get_json()['room']['match']
+        self.assertEqual(cur['ruleset'], 'half_hs')
+        self.assertIn(cur['phase'], ('round_result', 'finished'))
+
 
 if __name__ == '__main__':
     unittest.main()

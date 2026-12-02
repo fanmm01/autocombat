@@ -76,12 +76,7 @@ def participant(t, source):
 
 
 def ready(t):
-    if t.get('playoff', {}).get('format') == 'nba16':
-        pending = [s for s in t['series'] if s.get('conference') and not playoffs.finished(s)]
-        if pending:
-            return [s for s in pending if participant(t, s['a']) is not None and participant(t, s['b']) is not None]
-    return [s for s in t['series'] if not playoffs.finished(s)
-            and participant(t, s['a']) is not None and participant(t, s['b']) is not None]
+    return playoffs.playable_series(t)
 
 
 class Tournaments:
@@ -141,6 +136,8 @@ class Tournaments:
         for s in result['series']:
             s['team_a'] = participant(t, s['a'])
             s['team_b'] = participant(t, s['b'])
+        next_s = playoffs.next_scheduled_series(t) if t.get('series') else None
+        result['next_series'] = next_s['id'] if next_s else None
         return result
 
     def preview(self):
@@ -352,8 +349,10 @@ class Tournaments:
                     raise Conflict('常规赛已结束')
                 selected = data.get('series')
                 available = ready(t) if t['phase'] == 'playoffs' else []
-                if op in ('game', 'series', 'round', 'turn_game') and not any(s['id'] == selected for s in available):
+                if op in ('game', 'series', 'turn_game') and not any(s['id'] == selected for s in available):
                     raise BadRequest('请选择已确定双方且尚未结束的系列赛')
+                if op == 'round' and not playoffs.next_scheduled_series(t):
+                    raise Conflict('当前没有可模拟的季后赛轮次')
                 t.update(status='queued' if op == 'regular' else 'running', operation=op, selected=selected)
             t['requests'] = (t['requests'] + [request_key])[-200:]
             self.save(t)
@@ -378,8 +377,7 @@ class Tournaments:
     def run(self, tid):
         try:
             t = self.store.get('tournament', tid)
-            selected = next((s for s in t['series'] if s['id'] == t.get('selected')), None)
-            stage = selected['stage'] if selected else None
+            target_wave = playoffs.active_wave(t) if t.get('operation') == 'round' else None
             if t['phase'] == 'regular':
                 self.run_regular(tid)
                 return
@@ -393,23 +391,24 @@ class Tournaments:
                         identifier = None
                     else:
                         available = ready(t)
-                        if t.get('classic') and t.get('operation') == 'follow':
-                            classic = self.c['app'].extensions['combat_ui']['classic']
-                            if classic.placement(t) is not None or any(
-                                    0 in (participant(t, s['a']), participant(t, s['b'])) for s in available):
-                                t.update(status='paused', message='已到报名队下一场，或报名队已结束比赛')
-                                self.save(t)
-                                return
-                            available = classic.follow_candidates(t, available)
-                        if t['operation'] in ('game', 'series', 'turn_game'):
-                            available = [s for s in available if s['id'] == t['selected']]
-                        elif t['operation'] == 'round':
-                            available = [s for s in available if s['stage'] == stage]
-                        if not available:
+                        op = t.get('operation')
+                        if op in ('game', 'series', 'turn_game'):
+                            s = next((item for item in available if item['id'] == t.get('selected')), None)
+                        elif op == 'round':
+                            s = playoffs.next_scheduled_series(t, wave=target_wave)
+                        else:
+                            s = playoffs.next_scheduled_series(t)
+                            if t.get('classic') and op == 'follow':
+                                classic = self.c['app'].extensions['combat_ui']['classic']
+                                if classic.placement(t) is not None or (
+                                        s is not None and 0 in (participant(t, s['a']), participant(t, s['b']))):
+                                    t.update(status='paused', message='已到报名队下一场，或报名队已结束比赛')
+                                    self.save(t)
+                                    return
+                        if s is None:
                             t['status'] = 'paused'
                             self.save(t)
                             return
-                        s = available[0]
                         identifier = s['id']
                         match = dict(a=participant(t, s['a']), b=participant(t, s['b']), map_size=t['settings']['KNOCKOUT_MAP_SIZE'],
                                      seed=t['seed'] + 10000 + t['series'].index(s)*100 + len(s['games']))
@@ -570,6 +569,9 @@ class Tournaments:
         else:
             s = next(s for s in t['series'] if s['id'] == identifier)
             side = 0 if winner == participant(t, s['a']) else 1
+            order = int(t.get('playoff_game_seq', 0) or 0) + 1
+            t['playoff_game_seq'] = order
+            record['order'] = order
             s['score'][side] += 1
             s['games'].append(record)
             if s['score'][side] > s['best_of']//2:
@@ -624,10 +626,9 @@ class Tournaments:
                 return jsonify(room=self.c['public'](current_room, True), tournament=self.public(t))
             if t['status'] != 'paused' or tid in self.threads:
                 raise Conflict('赛事正在推进，请先暂停')
-            available = ready(t)
-            if not available:
+            selected = playoffs.next_scheduled_series(t)
+            if not selected:
                 raise Conflict('锦标赛已结束，没有下一场')
-            selected = next((s for s in available if s['id'] == room['series_id']), available[0])
             response = self.open_watch(t, selected)
             room['next_room'] = response.get_json()['room']['code']
             return response

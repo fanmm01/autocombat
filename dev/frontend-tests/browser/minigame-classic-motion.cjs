@@ -160,10 +160,17 @@ async function setup(page) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: artifacts, size: { width: 1280, height: 720 } } });
     const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
     await setup(page);
+    const allowedCombatSfx = new Set(['hit', 'hit_crit', 'block', 'ko', 'cast']);
     for (const mode of ['classic', 'autochess']) for (const quality of ['standard', 'smooth', 'minimal']) for (const speed of [1, 2, 4]) {
       const report = await page.evaluate(({ mode, quality, speed }) => runCase(mode, quality, speed), { mode, quality, speed });
       assert.deepEqual(report.sequences, Array.from({ length: 11 }, (_, i) => i + 1));
-      assert.deepEqual(report.audio, []); assert.equal(report.retained, 0);
+      if (quality === 'minimal' || speed >= 4) {
+        assert.deepEqual(report.audio, [], `${mode}/${quality}/${speed} must stay silent`);
+      } else {
+        assert.ok(report.audio.length > 0, `${mode}/${quality}/${speed} should play throttled combat SFX`);
+        assert.ok(report.audio.every(cue => allowedCombatSfx.has(cue)), `Unexpected non-combat SFX: ${report.audio.join(',')}`);
+      }
+      assert.equal(report.retained, 0);
       assert.ok(report.particles <= (quality === 'standard' ? 160 : quality === 'smooth' ? 64 : 0));
       if (mode === 'classic') for (const kind of ['move', 'action', 'impact', 'resource', 'reaction', 'effect', 'prepare', 'release', 'item', 'summon', 'transform', 'defeat', 'revive', 'sunset', 'round'])
         assert.ok(report.kinds.includes(kind), `${quality}/${speed} did not play ${kind}`);

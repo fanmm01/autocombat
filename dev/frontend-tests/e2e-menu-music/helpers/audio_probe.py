@@ -22,6 +22,7 @@ CANONICAL_BGM_FILES = [
     "10_birds_fish_scherzo.mp3",
     "11_life_development.mp3",
     "16_doomed_earth.mp3",
+    "17_wonderland_capriccio.mp3",
 ]
 
 CANONICAL_BGM_IDS = [
@@ -30,6 +31,7 @@ CANONICAL_BGM_IDS = [
     "birds_fish_scherzo",
     "life_development",
     "doomed_earth",
+    "wonderland_capriccio",
 ]
 
 CORE_SFX_WAVS = [
@@ -63,6 +65,7 @@ SUBPKG_LAYOUT = {
     "subpkg-bgm-1": {"name": "bgm1", "files": ["00_overture.mp3", "06_paradise_dance.mp3"]},
     "subpkg-bgm-2": {"name": "bgm2", "files": ["10_birds_fish_scherzo.mp3", "11_life_development.mp3"]},
     "subpkg-bgm-3": {"name": "bgm3", "files": ["16_doomed_earth.mp3"]},
+    "subpkg-bgm-4": {"name": "bgm4", "files": ["17_wonderland_capriccio.mp3"]},
 }
 
 VALID_SAMPLE_RATES = {8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 96000}
@@ -264,7 +267,7 @@ def validate_audio_file(
     if min_duration is None:
         min_duration = 60.0 if kind == "bgm" else 0.02
     if max_duration is None:
-        max_duration = 240.0 if kind == "bgm" else (600.0 if kind == "stem" else 3.0)
+        max_duration = 600.0 if kind in ("bgm", "stem") else 3.0
 
     if dur < min_duration or dur > max_duration:
         errors.append(

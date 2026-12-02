@@ -275,7 +275,14 @@ export function resolveAutoChessSkillDetail(
     description = article.description;
   }
 
-  // Ensure AutoChess effective range & cooldown are always accurately shown.
+  // Ensure AutoChess effective range, cooldown & mode-specific MP cost are always accurately shown.
+  if (
+    catalog?.ruleset === 'half_hs' &&
+    typeof spell._mp_formula_transformed === 'string' &&
+    spell._mp_formula_transformed
+  ) {
+    upsertParam(parameters, '消耗', `${spell._mp_formula_transformed} MP`);
+  }
   if (skill.range !== null && skill.range !== undefined) {
     upsertParam(parameters, '射程', `${skill.range} 格`);
   } else if (!parameters.some(p => p.label === '射程')) {
@@ -295,6 +302,7 @@ export function resolveAutoChessSkillDetail(
   facts = facts.map(cleanFallback);
 
   const modeNotes = [...(skill.autochess_notes || [])];
+  const modeLabel = catalog?.ruleset === 'half_hs' ? '觉醒' : '常规';
 
   return {
     id: article?.id ?? JSON.stringify([unit.serial, skill.name, skill.phase]),
@@ -303,12 +311,12 @@ export function resolveAutoChessSkillDetail(
     phaseLabel: skill.phase_label || '',
     timing: skill.timing || article?.timing || '主动作',
     icon: article?.icon || '/ui/icons/star.svg',
-    ownerLabel: `${unit.serial} ${unit.name} · ${unit.cost}费`,
+    ownerLabel: `${unit.serial} ${unit.name} · ${unit.cost}费 · ${modeLabel}模式`,
     description,
     parameters,
     facts,
     factBlocks: parseEncyclopediaBlocks(facts),
     modeNotes,
-    modeNotesTitle: modeNotes.length ? '自走棋专属适配与星级说明' : undefined,
+    modeNotesTitle: modeNotes.length ? `自走棋专属适配与星级说明（${modeLabel}）` : undefined,
   };
 }

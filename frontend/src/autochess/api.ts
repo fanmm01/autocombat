@@ -264,6 +264,7 @@ export async function listRooms(): Promise<AutoChessRoomSummary[]> {
 
 export async function createRoom(params: {
   name?: string;
+  ruleset?: AutoChessRuleset;
   arena_preset: string;
   max_players: number;
   fill_bots: boolean;

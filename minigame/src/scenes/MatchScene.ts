@@ -33,22 +33,27 @@ import { LongPoller } from '../net/poller';
 import { ApiError } from '../platform/wechat/transport';
 import {
   PALETTE,
+  THEME,
   Stage,
   costColor,
   drawButton,
   drawClippedText,
+  drawEmblemBadge,
   drawGlassPanel,
   drawPill,
   drawProgressBar,
   drawWrappedText,
   fillRoundRect,
   getTextSizePreset,
+  getThemeId,
   pointInRect,
   resolveFontSize,
   roundRectPath,
   strokeRoundRect,
+  themeAccent,
   tierColor,
   type TextSizePreset,
+  type ThemeId,
 } from '../rendering/ui';
 import { VfxEngine } from '../rendering/vfx';
 import { WikiModal } from '../components/wikiModal';
@@ -70,6 +75,8 @@ import {
 import { PrepMotionController } from '../rendering/prepMotion';
 import { AutoChessCombatVfx, framePaceMultiplier } from '../rendering/autochessCombatVfx';
 import { EndgameChoreographer } from '../rendering/endgameMotion';
+import { drawPortraitRounded, portraitRegistry } from '../rendering/portraits';
+import { UltimateCutinPlayer } from '../rendering/ultimateCutin';
 import {
   autoChessBarWidth,
   autoChessUnitRadius,
@@ -85,6 +92,7 @@ export interface MatchHost {
   getAccount(): AutoChessAccount | null;
   setAccount(acc: AutoChessAccount | null): void;
   getCatalog(ruleset?: AutoChessRuleset): AutoChessCatalog | null;
+  setCatalog?(cat: AutoChessCatalog): void;
   backToLobby(): void;
 }
 
@@ -130,6 +138,7 @@ interface BoardCacheMeta {
   terrainSig: string;
   deploySig: string;
   textSize: TextSizePreset;
+  themeId: ThemeId;
   padLeft: number;
   padTop: number;
   canvas: WxCanvas;
@@ -215,6 +224,7 @@ export class MatchScene {
 
   private frameView = '';
   private readonly wikiModal = new WikiModal();
+  private readonly cutin = new UltimateCutinPlayer();
 
   constructor(host: MatchHost) {
     this.host = host;
@@ -226,7 +236,7 @@ export class MatchScene {
     if (!m) return false;
     const now = Date.now();
     if (m.phase === 'combat' || this.playback.pending > 0 || this.playback.settling) return true;
-    if (this.drag || this.uiMotion.hasActive || this.combatVfx.hasActiveFx || this.endgame.hasActive) return true;
+    if (this.drag || this.uiMotion.hasActive || this.combatVfx.hasActiveFx || this.endgame.hasActive || this.cutin.hasActive) return true;
     if (now - this.enterAt < 400 || now - this.phaseAt < 900 || now - this.shopAt < 500 || now - this.spectateAnimAt < 260) return true;
     if (m.phase === 'prep') {
       const left = this.getPrepRemainingSec(m);
@@ -254,6 +264,15 @@ export class MatchScene {
     const frames = match.combat_frames || [];
     this.motion.clear(now);
     this.combatVfx.clear(now);
+    this.cutin.clear();
+    void portraitRegistry.ensureSubpackage();
+    const catUnits = this.host.getCatalog(match.ruleset)?.units ?? [];
+    portraitRegistry.preload([
+      ...catUnits.map(u => u.serial),
+      ...(match.player.board ?? []).map(u => u.serial),
+      ...(match.player.bench ?? []).map(u => u.serial),
+      ...(match.player.shop ?? []).map(s => s?.serial),
+    ]);
     this.endgame.clear();
     this.qualityMonitor.reset();
     this.host.stage.feedback.setCombat(match.phase === 'combat');
@@ -323,6 +342,7 @@ export class MatchScene {
     this.boardCache = null;
     this.motion.clear();
     this.combatVfx.clear();
+    this.cutin.clear();
     this.endgame.clear();
     this.qualityMonitor.reset();
     badgeSpriteCache.clear();
@@ -348,6 +368,7 @@ export class MatchScene {
     this.host.stage.cancelTouch();
     this.motion.clear();
     this.combatVfx.clear();
+    this.cutin.clear();
     this.endgame.clear();
     if (!active) badgeSpriteCache.clear();
     this.playback.skipToLatest(this.authoritativeMatch?.live_snapshot ?? this.playback.snapshot);
@@ -443,6 +464,49 @@ export class MatchScene {
       this.boardGeometry?.cell ?? 46,
       this.host.stage.feedback.settings,
       this.combatSpeed,
+      (step, activeFrame, idx, siblingSteps) => {
+        if (!m || m.phase !== 'combat') return;
+        const uid = step.uid;
+        if (!uid) return;
+        const unit =
+          combatSnap?.units.find(u => u.uid === uid) ??
+          activeFrame.snapshot.units.find(u => u.uid === uid);
+        if (!unit || unit.is_summon || !unit.serial) return;
+        const triggered = this.cutin.observeStep(
+          step,
+          {
+            uid: unit.uid,
+            serial: unit.serial,
+            name: unit.name || unit.serial,
+            team: unit.team === 'X' ? 'X' : 'Y',
+            color: this.unitAccent(unit.serial),
+            emblem: this.unitEmblem(unit.serial),
+          },
+          `ac:${m.id}:${m.round_num}:${activeFrame.seq}:${idx}`,
+          now,
+          this.combatSpeed,
+          this.quality,
+          activeFrame.round,
+          siblingSteps,
+        );
+        if (triggered) {
+          this.combatVfx.triggerUltimateImpact(
+            unit.coord,
+            coord => this.cellCenterFor(coord),
+            this.boardGeometry?.cell ?? 46,
+            unit.team === 'X' ? 'X' : 'Y',
+            this.unitAccent(unit.serial),
+            visualNow,
+            this.quality,
+            this.combatSpeed,
+          );
+          this.host.stage.feedback.triggerCombatImpact('ultimate', this.combatSpeed, this.host.stage.bgm);
+        }
+      },
+      tier => {
+        if (!m || m.phase !== 'combat') return;
+        this.host.stage.feedback.triggerCombatImpact(tier, this.combatSpeed, this.host.stage.bgm);
+      },
     );
     // Keep motion.particles accurate for matrix tests (<= 72 / 24 / 0)
     this.motion.particles = this.combatVfx.sparks.active;
@@ -455,6 +519,7 @@ export class MatchScene {
       this.playback.skipToLatest(m.live_snapshot ?? this.playback.snapshot);
       this.motion.clear(now);
       this.combatVfx.clear(now);
+      this.cutin.clear();
       this.vfx.clear();
     }
 
@@ -724,6 +789,20 @@ export class MatchScene {
       if (prevPhase === 'prep' && next.phase === 'combat' && !this.baselineNext) {
         this.combatVfx.onCombatStart(now);
         this.host.stage.feedback.play('augment', true);
+        const aliveCount = (next.commanders || []).filter(c => !c.eliminated).length;
+        const isFinalDuel = next.mode !== 'pve12' && aliveCount === 2;
+        const isPveBoss = next.mode === 'pve12' && (next.round_num % 4 === 0 || next.round_num >= 12);
+        const opp = next.opponent_name || next.pve_wave?.name || next.arena_name || '';
+        this.host.stage.triggerBattleTransition({
+          kind: 'round_combat',
+          title: isFinalDuel
+            ? `★ 第 ${next.round_num} 回合 · 巅峰对决 ★`
+            : isPveBoss
+              ? `第 ${next.round_num} 关 · 星序首领战`
+              : `第 ${next.round_num} 回合 · 开战`,
+          subtitle: opp ? `VS ${opp}` : undefined,
+          accent: isFinalDuel ? '#ffe081' : isPveBoss ? '#ff7d6b' : PALETTE.gold,
+        });
       }
       if (next.phase === 'prep') {
         this.shopAt = now;
@@ -773,6 +852,7 @@ export class MatchScene {
     if (view !== this.frameView || this.baselineNext || next.phase === 'prep' || next.player.skip_combat) {
       this.motion.clear(now);
       this.combatVfx.clear(now);
+      this.cutin.clear();
       this.rawWall = 0;
       this.pacedClock = 0;
       this.playback.reset(view, snapshot, latest?.seq ?? -1);
@@ -786,6 +866,7 @@ export class MatchScene {
         this.vfx.clear();
         this.motion.clear(now);
         this.combatVfx.clear(now);
+        this.cutin.clear();
       }
     }
     this.frameView = view;
@@ -861,6 +942,7 @@ export class MatchScene {
     this.playback.dispose();
     this.vfx.clear();
     this.combatVfx.clear();
+    this.cutin.clear();
     this.uiMotion.clear();
     this.drag = null;
     this.dragTilt.snap(0);
@@ -931,6 +1013,7 @@ export class MatchScene {
       this.playback.skipToLatest(this.authoritativeMatch.live_snapshot ?? this.playback.snapshot);
       this.vfx.clear();
       this.combatVfx.clear();
+      this.cutin.clear();
       this.baselineNext = true;
     }
 
@@ -1263,7 +1346,7 @@ export class MatchScene {
       // Cancel drop zone
       const cancel = this.cancelDragRect;
       const cancelHover = pointInRect(drag.x, drag.y, cancel);
-      fillRoundRect(ctx, cancel.x, cancel.y, cancel.w, cancel.h, 12, cancelHover ? '#3c3e68' : 'rgba(26, 32, 56, 0.94)');
+      fillRoundRect(ctx, cancel.x, cancel.y, cancel.w, cancel.h, 12, cancelHover ? PALETTE.bgCardHover : PALETTE.bgCard);
       strokeRoundRect(ctx, cancel.x, cancel.y, cancel.w, cancel.h, 12, cancelHover ? PALETTE.gold : PALETTE.borderBright, cancelHover ? 2.4 : 1.6);
       drawClippedText(
         ctx,
@@ -1545,6 +1628,11 @@ export class MatchScene {
     // Diagonal astral combat opening ribbon banner
     this.renderCombatOpeningBanner(ctx, m, now);
 
+    // Ultimate skill portrait cut-in animation (above board & HUD, below modals, non-blocking)
+    if (m.phase === 'combat' && this.cutin.hasActive) {
+      this.cutin.render(ctx, now, this.quality);
+    }
+
     // Tap-to-skip overlay during brief post-combat damage volley
     const volleyBlocking =
       this.endgame.isVolleyBlocking(now) && ['round_result', 'finished'].includes(m.phase) && !this.playback.settling;
@@ -1577,7 +1665,10 @@ export class MatchScene {
     }
 
     stage.menuFeedback = true;
-    this.wikiModal.render(stage, this.host.getCatalog(m.ruleset));
+    this.wikiModal.render(stage, this.host.getCatalog(m.ruleset), {
+      getCatalog: ruleset => this.host.getCatalog(ruleset),
+      setCatalog: cat => this.host.setCatalog?.(cat),
+    });
     stage.menuFeedback = false;
 
     if (import.meta.env.DEV) {
@@ -1594,7 +1685,7 @@ export class MatchScene {
   }
 
   private renderCombatOpeningBanner(ctx: WxCanvasRenderingContext2D, m: AutoChessMatchState, now: number): void {
-    if (this.quality === 'minimal' || m.phase !== 'combat') return;
+    if (this.quality === 'minimal' || m.phase !== 'combat' || this.host.stage.battleTransition.active) return;
     const elapsed = now - this.phaseAt;
     if (elapsed < 0 || elapsed >= 740) return;
 
@@ -1621,10 +1712,10 @@ export class MatchScene {
     const cy = 294;
     const rh = 78;
     const grad = ctx.createLinearGradient(160, cy, 1120, cy);
-    grad.addColorStop(0, 'rgba(20, 18, 44, 0)');
-    grad.addColorStop(0.22, 'rgba(32, 24, 62, 0.92)');
-    grad.addColorStop(0.78, 'rgba(32, 24, 62, 0.92)');
-    grad.addColorStop(1, 'rgba(20, 18, 44, 0)');
+    grad.addColorStop(0, THEME.surfaces.ribbonEdge);
+    grad.addColorStop(0.22, THEME.surfaces.ribbonMid);
+    grad.addColorStop(0.78, THEME.surfaces.ribbonMid);
+    grad.addColorStop(1, THEME.surfaces.ribbonEdge);
     ctx.fillStyle = grad;
     ctx.fillRect(160, cy - rh / 2, 960, rh);
 
@@ -1647,9 +1738,9 @@ export class MatchScene {
   private renderTopHud(padX: number, rightX: number, m: AutoChessMatchState, now: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
-    fillRoundRect(ctx, 0, 0, 1280, 62, 0, 'rgba(16, 21, 42, 0.95)');
+    fillRoundRect(ctx, 0, 0, 1280, 62, 0, THEME.surfaces.topbarBg);
     stage.drawTopbarSheen(ctx, 62);
-    ctx.fillStyle = 'rgba(104, 124, 186, 0.35)';
+    ctx.fillStyle = THEME.surfaces.topbarBorder;
     ctx.fillRect(0, 61, 1280, 1);
 
     drawButton(
@@ -1832,9 +1923,9 @@ export class MatchScene {
       const hpW = Math.floor(92 * capScale);
       const hpHitFlash = !minimal && now - this.playerHpFlashAt < 450 ? 1 - (now - this.playerHpFlashAt) / 450 : 0;
       this.hpHudPoint = { x: cx + hpW / 2, y: 31 };
-      fillRoundRect(ctx, cx, 12, hpW, 38, 10, hpHitFlash > 0 ? hexToRgba(PALETTE.rose, 0.25 + hpHitFlash * 0.4) : 'rgba(22, 30, 54, 0.85)');
-      strokeRoundRect(ctx, cx, 12, hpW, 38, 10, hpHitFlash > 0 ? PALETTE.rose : p.hp <= 25 ? PALETTE.rose : 'rgba(72, 214, 141, 0.5)', 1.2);
-      drawClippedText(ctx, `♥ ${hpVal}`, cx + hpW / 2, 31.5, hpW - 8, p.hp <= 25 ? '#ff8ba7' : PALETTE.emerald, '700 17px sans-serif', 'center', 'middle');
+      fillRoundRect(ctx, cx, 12, hpW, 38, 10, hpHitFlash > 0 ? hexToRgba(PALETTE.rose, 0.25 + hpHitFlash * 0.4) : PALETTE.bgCard);
+      strokeRoundRect(ctx, cx, 12, hpW, 38, 10, hpHitFlash > 0 ? PALETTE.rose : p.hp <= 25 ? PALETTE.rose : hexToRgba(PALETTE.emerald, 0.55), 1.2);
+      drawClippedText(ctx, `♥ ${hpVal}`, cx + hpW / 2, 31.5, hpW - 8, p.hp <= 25 ? PALETTE.rose : PALETTE.emerald, '700 17px sans-serif', 'center', 'middle');
       cx += hpW + capGap;
 
       // 2. Gold Capsule (with rolling number + interest pips)
@@ -1847,8 +1938,8 @@ export class MatchScene {
         ctx.scale(1 + goldPulse * 0.09, 1 + goldPulse * 0.09);
         ctx.translate(-(cx + goldW / 2), -31);
       }
-      fillRoundRect(ctx, cx, 12, goldW, 38, 10, 'rgba(38, 30, 18, 0.82)');
-      strokeRoundRect(ctx, cx, 12, goldW, 38, 10, goldPulse > 0 ? '#ffe699' : PALETTE.goldSoft, 1.3);
+      fillRoundRect(ctx, cx, 12, goldW, 38, 10, hexToRgba(PALETTE.gold, THEME.isLight ? 0.14 : 0.18));
+      strokeRoundRect(ctx, cx, 12, goldW, 38, 10, goldPulse > 0 ? PALETTE.gold : PALETTE.goldSoft, 1.3);
       drawClippedText(ctx, `${goldVal} G`, cx + goldW / 2, 25.5, goldW - 8, PALETTE.gold, '700 17px sans-serif', 'center', 'middle');
       // Interest pips
       const maxInt = Math.min(7, p.max_interest || 5);
@@ -1858,7 +1949,7 @@ export class MatchScene {
       for (let i = 0; i < maxInt; i += 1) {
         ctx.beginPath();
         ctx.arc(pipStart + i * 7, 42.5, 2.2, 0, Math.PI * 2);
-        ctx.fillStyle = i < curInt ? PALETTE.gold : 'rgba(115, 126, 166, 0.35)';
+        ctx.fillStyle = i < curInt ? PALETTE.gold : THEME.surfaces.scrollTrack;
         ctx.fill();
       }
       ctx.restore();
@@ -1867,8 +1958,8 @@ export class MatchScene {
       // 3. Level & XP Progress Capsule
       const lvW = Math.floor(106 * capScale);
       const lvFlash = !minimal && now - this.levelUpAt < 650 ? 1 - (now - this.levelUpAt) / 650 : 0;
-      fillRoundRect(ctx, cx, 12, lvW, 38, 10, lvFlash > 0 ? hexToRgba(PALETTE.gold, 0.2 + lvFlash * 0.28) : 'rgba(22, 30, 54, 0.85)');
-      strokeRoundRect(ctx, cx, 12, lvW, 38, 10, lvFlash > 0 ? PALETTE.gold : 'rgba(156, 134, 236, 0.55)', 1.2);
+      fillRoundRect(ctx, cx, 12, lvW, 38, 10, lvFlash > 0 ? hexToRgba(PALETTE.gold, 0.2 + lvFlash * 0.28) : PALETTE.bgCard);
+      strokeRoundRect(ctx, cx, 12, lvW, 38, 10, lvFlash > 0 ? PALETTE.gold : hexToRgba(PALETTE.violet, 0.55), 1.2);
       drawClippedText(
         ctx,
         `Lv.${p.level} ${p.xp_to_next > 0 ? `${p.xp}/${p.xp_to_next}` : 'MAX'}`,
@@ -1881,14 +1972,14 @@ export class MatchScene {
         'middle',
       );
       const xpRatio = p.xp_to_next > 0 ? p.xp / Math.max(1, p.xp_to_next) : 1;
-      drawProgressBar(ctx, cx + 8, 39.5, lvW - 16, 4.5, xpRatio, '#10152a', PALETTE.violet, 2);
+      drawProgressBar(ctx, cx + 8, 39.5, lvW - 16, 4.5, xpRatio, PALETTE.bgInput, PALETTE.violet, 2);
       cx += lvW + capGap;
 
       // 4. Population Capsule (pulses gently when player has empty slot + bench units in prep)
       const popW = Math.floor(90 * capScale);
       const hasOpenSlot = m.phase === 'prep' && !m.lineup && p.board.length < p.max_pop && p.bench.length > 0;
       const popPulse = hasOpenSlot && !minimal ? 0.5 + 0.5 * Math.sin(now / 260) : 0;
-      fillRoundRect(ctx, cx, 12, popW, 38, 10, hasOpenSlot ? hexToRgba(PALETTE.cyan, 0.12 + popPulse * 0.14) : 'rgba(22, 30, 54, 0.85)');
+      fillRoundRect(ctx, cx, 12, popW, 38, 10, hasOpenSlot ? hexToRgba(PALETTE.cyan, 0.12 + popPulse * 0.14) : PALETTE.bgCard);
       strokeRoundRect(ctx, cx, 12, popW, 38, 10, hasOpenSlot ? PALETTE.cyan : PALETTE.borderBright, hasOpenSlot ? 1.5 : 1.1);
       drawClippedText(ctx, `人口 ${p.board.length}/${p.max_pop}`, cx + popW / 2, 31.5, popW - 6, hasOpenSlot ? PALETTE.cyan : PALETTE.textMain, '700 16px "PingFang SC", sans-serif', 'center', 'middle');
       cx += popW + capGap;
@@ -1898,10 +1989,10 @@ export class MatchScene {
       if (remW >= 72) {
         const winStreak = p.streak >= 2;
         const lossStreak = p.streak <= -2;
-        const sColor = winStreak ? '#ff9d47' : lossStreak ? '#78d2ff' : PALETTE.textSub;
+        const sColor = winStreak ? themeAccent('#ff9d47') : lossStreak ? themeAccent('#78d2ff') : PALETTE.textSub;
         const sText = p.streak > 0 ? `🔥${p.streak}连胜` : p.streak < 0 ? `❄${Math.abs(p.streak)}连败` : '连胜 0';
         const sw = Math.min(92, remW);
-        fillRoundRect(ctx, cx, 12, sw, 38, 10, winStreak ? 'rgba(255, 145, 55, 0.16)' : lossStreak ? 'rgba(110, 200, 255, 0.14)' : 'rgba(22, 30, 54, 0.72)');
+        fillRoundRect(ctx, cx, 12, sw, 38, 10, winStreak ? 'rgba(255, 145, 55, 0.16)' : lossStreak ? 'rgba(110, 200, 255, 0.14)' : PALETTE.bgCard);
         strokeRoundRect(ctx, cx, 12, sw, 38, 10, winStreak || lossStreak ? sColor : PALETTE.border, 1.1);
         drawClippedText(ctx, sText, cx + sw / 2, 31.5, sw - 6, sColor, '700 15px "PingFang SC", sans-serif', 'center', 'middle');
       }
@@ -1961,6 +2052,7 @@ export class MatchScene {
           ctx.scale(pop, pop);
           ctx.translate(-(x + w / 2), -(sy + 16));
         }
+        const synColor = themeAccent(theme.color);
         fillRoundRect(
           ctx,
           x + 10,
@@ -1968,7 +2060,7 @@ export class MatchScene {
           w - 20,
           32,
           8,
-          isHighlighted ? hexToRgba(theme.color, 0.24) : active ? hexToRgba(theme.color, 0.14) : 'rgba(22, 29, 52, 0.85)',
+          isHighlighted ? hexToRgba(synColor, 0.24) : active ? hexToRgba(synColor, 0.14) : PALETTE.bgCard,
         );
         strokeRoundRect(
           ctx,
@@ -1977,7 +2069,7 @@ export class MatchScene {
           w - 20,
           32,
           8,
-          isHighlighted ? PALETTE.gold : active ? hexToRgba(theme.color, 0.78) : PALETTE.border,
+          isHighlighted ? PALETTE.gold : active ? hexToRgba(synColor, 0.78) : PALETTE.border,
           isHighlighted || upT < 1 ? 1.7 : 1,
         );
         if (upT < 1) {
@@ -1986,7 +2078,7 @@ export class MatchScene {
 
         // Mini thematic motif emblem on left of synergy row
         ctx.save();
-        ctx.strokeStyle = active ? liftHex(theme.color, 0.2) : PALETTE.textMuted;
+        ctx.strokeStyle = active ? (THEME.isLight ? synColor : liftHex(theme.color, 0.2)) : PALETTE.textMuted;
         ctx.lineWidth = 1.4;
         drawMotif(ctx, theme.motif, x + 24, sy + 16, 7.5, 0);
         ctx.restore();
@@ -1997,7 +2089,7 @@ export class MatchScene {
           x + 38,
           sy + 16.5,
           w - 52,
-          active ? liftHex(theme.color, 0.3) : PALETTE.textSub,
+          active ? (THEME.isLight ? synColor : liftHex(theme.color, 0.3)) : PALETTE.textSub,
           '700 16px "PingFang SC", sans-serif',
         );
         ctx.restore();
@@ -2027,7 +2119,7 @@ export class MatchScene {
     const cardY = y + h - 186;
     drawGlassPanel(ctx, { x: x + 10, y: cardY, w: w - 20, h: 178 }, {
       radius: 10,
-      fill: 'rgba(24, 31, 56, 0.92)',
+      fill: PALETTE.bgCard,
       border: sel ? costColor(sel.cost) : PALETTE.border,
     });
 
@@ -2048,12 +2140,22 @@ export class MatchScene {
       return;
     }
 
+    const selPortrait = portraitRegistry.get(sel.serial);
+    if (selPortrait) {
+      drawPortraitRounded(ctx, selPortrait, x + 11, cardY + 1, w - 22, 176, 9, {
+        focusY: 0.16,
+        alpha: 0.24,
+        bottomScrim: 0.78,
+      });
+    }
+
+    drawEmblemBadge(ctx, x + 29, cardY + 23, 12, this.unitEmblem(sel.serial), this.unitAccent(sel.serial), costColor(sel.cost));
     drawClippedText(
       ctx,
       `${sel.name} ${'★'.repeat(sel.star)}`,
-      x + 18,
+      x + 46,
       cardY + 23,
-      w - 94,
+      w - 122,
       costColor(sel.cost),
       '700 19px "PingFang SC", sans-serif',
     );
@@ -2063,7 +2165,7 @@ export class MatchScene {
       { x: x + w - 74, y: cardY + 9, w: 56, h: 28 },
       '详情',
       () => {
-        this.wikiModal.open('units', sel.serial);
+        this.wikiModal.open('units', sel.serial, undefined, m.ruleset ?? 'standard');
       },
       { fontSize: 15, border: PALETTE.cyan, color: PALETTE.cyan, radius: 7 },
     );
@@ -2232,10 +2334,10 @@ export class MatchScene {
         anim.hitFlash > 0
           ? hexToRgba(PALETTE.rose, 0.25 + anim.hitFlash * 0.45)
           : isSpectating
-            ? '#2b244e'
+            ? hexToRgba(PALETTE.violet, THEME.isLight ? 0.16 : 0.28)
             : isMe
-              ? '#1e2c4b'
-              : 'rgba(26, 33, 58, 0.9)',
+              ? hexToRgba(PALETTE.cyan, THEME.isLight ? 0.14 : 0.22)
+              : PALETTE.bgCard,
       );
       strokeRoundRect(
         ctx,
@@ -2247,7 +2349,7 @@ export class MatchScene {
         anim.hitFlash > 0
           ? PALETTE.rose
           : c.eliminated
-            ? '#292c3e'
+            ? THEME.surfaces.disabledBorder
             : isSpectating
               ? PALETTE.gold
               : isMe
@@ -2368,6 +2470,7 @@ export class MatchScene {
       .join(',');
     const deploySig = deployColsY.join(',');
     const textSize = getTextSizePreset();
+    const themeId = getThemeId();
 
     if (
       this.boardCache &&
@@ -2379,7 +2482,8 @@ export class MatchScene {
       this.boardCache.canEditBoard === canEditBoard &&
       this.boardCache.terrainSig === terrainSig &&
       this.boardCache.deploySig === deploySig &&
-      this.boardCache.textSize === textSize
+      this.boardCache.textSize === textSize &&
+      this.boardCache.themeId === themeId
     ) {
       return this.boardCache;
     }
@@ -2394,9 +2498,10 @@ export class MatchScene {
     const cctx = canvas.getContext('2d');
     if (!cctx) return null;
 
+    const bt = THEME.surfaces.board;
     cctx.save();
     // Subtle outer frame around board grid
-    strokeRoundRect(cctx, padLeft - 2, padTop - 2, gridW + 4, gridH + 4, 6, 'rgba(98, 120, 184, 0.45)', 1.4);
+    strokeRoundRect(cctx, padLeft - 2, padTop - 2, gridW + 4, gridH + 4, 6, bt.frameBorder, 1.4);
 
     for (let r = 0; r < rows; r += 1) {
       drawClippedText(cctx, String(r + 1), padLeft - 14, padTop + r * cellSize + cellSize / 2, 22, PALETTE.textMuted, '600 15px sans-serif', 'center', 'middle');
@@ -2410,32 +2515,32 @@ export class MatchScene {
         const terr = terrain[coord];
         const isDeployY = canEditBoard && deployColsY.includes(c);
 
-        let fill = (c + r) % 2 === 0 ? '#18203a' : '#141a31';
-        if (terr === 'wall') fill = '#2b334f';
-        else if (terr === 'cover') fill = '#1c3748';
-        else if (terr === 'leyline') fill = '#2e2254';
-        else if (isDeployY) fill = (c + r) % 2 === 0 ? '#1e2c52' : '#192547';
+        let fill = (c + r) % 2 === 0 ? bt.cellLight : bt.cellDark;
+        if (terr === 'wall') fill = bt.wall;
+        else if (terr === 'cover') fill = bt.cover;
+        else if (terr === 'leyline') fill = bt.leyline;
+        else if (isDeployY) fill = (c + r) % 2 === 0 ? bt.deployLight : bt.deployDark;
 
         cctx.fillStyle = fill;
         cctx.fillRect(cx + 1, cy + 1, cellSize - 2, cellSize - 2);
-        cctx.strokeStyle = isDeployY ? 'rgba(84, 134, 214, 0.52)' : 'rgba(54, 68, 108, 0.48)';
+        cctx.strokeStyle = isDeployY ? bt.deployBorder : bt.cellBorder;
         cctx.lineWidth = 1;
         cctx.strokeRect(cx + 1, cy + 1, cellSize - 2, cellSize - 2);
 
         if (terr === 'wall') {
           // 2.5D raised bevel & diagonal rock hatch
-          cctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+          cctx.fillStyle = bt.wallBevelTop;
           cctx.fillRect(cx + 3, cy + 3, cellSize - 6, 4);
-          cctx.fillStyle = 'rgba(6, 8, 18, 0.35)';
+          cctx.fillStyle = bt.wallBevelBottom;
           cctx.fillRect(cx + 3, cy + cellSize - 6, cellSize - 6, 3);
-          cctx.strokeStyle = 'rgba(136, 152, 204, 0.28)';
+          cctx.strokeStyle = bt.wallHatch;
           cctx.beginPath();
           cctx.moveTo(cx + 7, cy + cellSize - 7);
           cctx.lineTo(cx + cellSize - 7, cy + 7);
           cctx.stroke();
         } else if (terr === 'cover') {
           // Subtle tactical shield chevron bevel
-          cctx.strokeStyle = 'rgba(92, 225, 208, 0.35)';
+          cctx.strokeStyle = bt.coverAccent;
           cctx.lineWidth = 1.4;
           cctx.beginPath();
           cctx.moveTo(cx + cellSize * 0.28, cy + cellSize * 0.62);
@@ -2444,7 +2549,7 @@ export class MatchScene {
           cctx.stroke();
         } else if (terr === 'leyline') {
           // Inlaid arcane ring
-          cctx.strokeStyle = 'rgba(182, 148, 255, 0.36)';
+          cctx.strokeStyle = bt.leylineRing;
           cctx.lineWidth = 1.2;
           cctx.beginPath();
           cctx.arc(cx + cellSize / 2, cy + cellSize / 2, cellSize * 0.32, 0, Math.PI * 2);
@@ -2453,7 +2558,7 @@ export class MatchScene {
 
         if (terr) {
           const terrTag = terr === 'wall' ? '墙' : terr === 'cover' ? '掩' : '脉';
-          drawClippedText(cctx, terrTag, cx + cellSize - 10, cy + 12, 18, 'rgba(255,255,255,0.42)', '600 14px sans-serif', 'center', 'middle');
+          drawClippedText(cctx, terrTag, cx + cellSize - 10, cy + 12, 18, bt.terrainTag, '600 14px sans-serif', 'center', 'middle');
         }
       }
     }
@@ -2462,7 +2567,7 @@ export class MatchScene {
     if (canEditBoard && deployColsY.length > 0) {
       const maxCol = Math.max(...deployColsY);
       const bx = padLeft + (maxCol + 1) * cellSize;
-      cctx.strokeStyle = 'rgba(92, 225, 208, 0.55)';
+      cctx.strokeStyle = bt.deployDivider;
       cctx.lineWidth = 2;
       cctx.beginPath();
       cctx.moveTo(bx, padTop);
@@ -2481,6 +2586,7 @@ export class MatchScene {
       terrainSig,
       deploySig,
       textSize,
+      themeId,
       padLeft,
       padTop,
       canvas,
@@ -2495,8 +2601,8 @@ export class MatchScene {
 
     drawGlassPanel(ctx, { x, y, w, h }, {
       radius: 14,
-      fill: 'rgba(16, 21, 40, 0.9)',
-      border: scouting ? PALETTE.violet : 'rgba(98, 118, 178, 0.42)',
+      fill: THEME.surfaces.glassFill,
+      border: scouting ? PALETTE.violet : THEME.surfaces.glassBorder,
     });
 
     const activeFrame = m.phase === 'prep' ? null : this.playback.frame;
@@ -2631,8 +2737,21 @@ export class MatchScene {
     ctx.rect(gx, gy, gridW, gridH);
     ctx.clip();
 
-    const shake = this.motion.shake(this.motion.time, stage.feedback.settings, this.quality);
-    if (shake !== 0) ctx.translate(shake, 0);
+    const cam = this.combatVfx.cameraOffset(this.motion.time, stage.feedback.settings, this.quality);
+    const fallbackShake = cam.x === 0 && cam.y === 0
+      ? this.motion.shake(this.motion.time, stage.feedback.settings, this.quality)
+      : 0;
+    const camX = cam.x + fallbackShake;
+    const camY = cam.y;
+    if (cam.scale !== 1) {
+      const cx = gx + gridW / 2;
+      const cy = gy + gridH / 2;
+      ctx.translate(cx + camX, cy + camY);
+      ctx.scale(cam.scale, cam.scale);
+      ctx.translate(-cx, -cy);
+    } else if (camX !== 0 || camY !== 0) {
+      ctx.translate(camX, camY);
+    }
 
     // Prep board sweep overlay (auto_arrange / level_up)
     if (m.phase === 'prep') {
@@ -2658,6 +2777,7 @@ export class MatchScene {
 
     if (combatSnap) {
       this.renderCombatUnits(ctx, combatSnap.units, cellCenter, cellSize, m, boardBounds);
+      this.combatVfx.renderVignette(ctx, boardBounds, this.motion.time, this.quality);
     } else {
       this.renderPrepBoardUnits(ctx, displayBoard, cellCenter, cellSize, canEditBoard, m, now);
     }
@@ -2832,6 +2952,8 @@ export class MatchScene {
       unitRadius: number;
       center: Point;
       entranceAlpha: number;
+      hpBarShake: number;
+      hpBarFlash: number;
     }[] = [];
     let enemyIndex = 0;
 
@@ -2852,12 +2974,21 @@ export class MatchScene {
         x: g.gx + (pose.x + 0.5) * cellSize,
         y: g.gy + (pose.y + 0.5) * cellSize + entrance.dropY,
       };
-      labels.push({ pose, stackCount, memberUids, unitRadius, center, entranceAlpha: entrance.alpha });
 
       const teamColor = u.team === 'Y' ? PALETTE.cyan : PALETTE.rose;
       const summonVisual = u.is_summon ? resolveSummonTokenVisual(u.name, this.unitAccent(u.serial)) : null;
       const accent = summonVisual ? summonVisual.accent : this.unitAccent(u.serial);
       const rig = this.combatVfx.unitTransform(u.uid, u.flying, now, this.quality);
+      labels.push({
+        pose,
+        stackCount,
+        memberUids,
+        unitRadius,
+        center,
+        entranceAlpha: entrance.alpha,
+        hpBarShake: rig.hpBarShake,
+        hpBarFlash: rig.hpBarFlash,
+      });
       const altitude = pose.height * cellSize + (rig.dy < 0 && u.flying ? -rig.dy : 0);
 
       ctx.save();
@@ -2941,13 +3072,13 @@ export class MatchScene {
 
     // L5: Tactical unit bars (HP + lag ghost + Shield + MP + Star + Name + Stack count) always above VFX
     const activeActorUid = this.playback.frame?.actor_uid;
-    for (const { pose, stackCount, memberUids, unitRadius, center, entranceAlpha } of labels) {
+    for (const { pose, stackCount, memberUids, unitRadius, center, entranceAlpha, hpBarShake, hpBarFlash } of labels) {
       const u = pose.unit;
       const barW = autoChessBarWidth(cellSize, u.is_summon, u.size ?? 1);
       const hpH = u.is_summon ? 4 : 5;
       const subH = u.is_summon ? 2 : 2.5;
       const subStep = subH + 1;
-      const barX = center.x - barW / 2;
+      const barX = center.x - barW / 2 + hpBarShake;
       const barY = center.y + unitRadius + 1;
       const maxHp = Math.max(1, u.max_hp);
       const maxMp = Math.max(1, u.max_mp || Math.max(10, u.mp));
@@ -2962,9 +3093,15 @@ export class MatchScene {
       const plateH = hpH + 2 + (hasMp ? subStep : 0) + (hasShield ? subStep : 0);
       fillRoundRect(ctx, barX - 1, barY - 1, barW + 2, plateH, 2.5, 'rgba(8, 11, 24, 0.86)');
 
-      // HP ghost bar + live HP bar
-      drawProgressBar(ctx, barX, barY, barW, hpH, pose.lagHp / maxHp, '#14192e', '#f4dca1', 2);
+      // HP ghost bar + live HP bar + impact white flash overlay
+      drawProgressBar(ctx, barX, barY, barW, hpH, pose.lagHp / maxHp, '#14192e', hpBarFlash > 0.2 ? '#ffffff' : '#f4dca1', 2);
       drawProgressBar(ctx, barX, barY, barW, hpH, pose.hp / maxHp, 'rgba(0,0,0,0)', u.team === 'Y' ? PALETTE.emerald : PALETTE.rose, 2);
+      if (hpBarFlash > 0.05) {
+        ctx.save();
+        ctx.globalAlpha = pose.alpha * entranceAlpha * hpBarFlash * 0.7;
+        fillRoundRect(ctx, barX, barY, barW, hpH, 2, '#ffffff');
+        ctx.restore();
+      }
 
       let nextBarY = barY + hpH + 1;
       if (hasMp) {
@@ -3038,7 +3175,7 @@ export class MatchScene {
       const selected = Boolean(unit && this.selectedUnitId === unit.id);
       const synMatch = Boolean(unit && this.highlightedSynergyId && unit.traits.includes(this.highlightedSynergyId));
 
-      fillRoundRect(ctx, sx, by0, slotW, slotH, 8, locked ? '#141724' : unit ? 'rgba(28, 35, 62, 0.94)' : 'rgba(17, 22, 42, 0.85)');
+      fillRoundRect(ctx, sx, by0, slotW, slotH, 8, locked ? THEME.surfaces.disabledBg : unit ? PALETTE.bgCard : THEME.surfaces.glassFillMuted);
       strokeRoundRect(
         ctx,
         sx,
@@ -3047,14 +3184,14 @@ export class MatchScene {
         slotH,
         8,
         locked
-          ? '#292c3a'
+          ? THEME.surfaces.disabledBorder
           : selected || synMatch
             ? PALETTE.gold
             : unit?.star && unit.star >= 3
-              ? '#ffe081'
+              ? PALETTE.gold
               : unit
                 ? costColor(unit.cost)
-                : '#273152',
+                : PALETTE.border,
         selected || synMatch ? 2 : 1.1,
       );
 
@@ -3257,9 +3394,9 @@ export class MatchScene {
       }
 
       if (!slot || slot.bought) {
-        fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#12172b');
-        strokeRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#232b47', 1);
-        drawClippedText(ctx, slot?.bought ? '已购入' : '空槽', cx + cardW / 2, shopY + ctrlH / 2, cardW - 12, '#434d73', '17px "PingFang SC", sans-serif', 'center', 'middle');
+        fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, THEME.surfaces.disabledBg);
+        strokeRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, THEME.surfaces.disabledBorder, 1);
+        drawClippedText(ctx, slot?.bought ? '已购入' : '空槽', cx + cardW / 2, shopY + ctrlH / 2, cardW - 12, THEME.surfaces.disabledText, '17px "PingFang SC", sans-serif', 'center', 'middle');
         ctx.restore();
         continue;
       }
@@ -3273,9 +3410,17 @@ export class MatchScene {
       const cardDisabled = !canPrepAct || cantAfford || noSpace;
       const cColor = costColor(slot.cost);
 
+      const shopPortrait = portraitRegistry.get(slot.serial);
       if (cardDisabled) {
-        fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#121626');
-        strokeRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#252c44', 1);
+        fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, THEME.surfaces.disabledBg);
+        if (shopPortrait) {
+          drawPortraitRounded(ctx, shopPortrait, cx + 1, shopY + 1, cardW - 2, ctrlH - 2, 9, {
+            focusY: 0.16,
+            alpha: 0.14,
+            bottomScrim: 0.72,
+          });
+        }
+        strokeRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, THEME.surfaces.disabledBorder, 1);
 
         ctx.save();
         ctx.globalAlpha *= 0.42;
@@ -3293,23 +3438,31 @@ export class MatchScene {
         drawClippedText(ctx, slot.traits.join(' · '), cx + 10, shopY + 56, cardW - 20, PALETTE.textMuted, '16px "PingFang SC", sans-serif');
         ctx.restore();
 
-        drawClippedText(ctx, `${slot.cost}G`, cx + cardW - 10, shopY + 24, 46, canPrepAct && cantAfford ? '#d96480' : '#5b6482', '700 18px sans-serif', 'right', 'middle');
+        drawClippedText(ctx, `${slot.cost}G`, cx + cardW - 10, shopY + 24, 46, canPrepAct && cantAfford ? PALETTE.rose : THEME.surfaces.disabledText, '700 18px sans-serif', 'right', 'middle');
 
         let bottomText: string;
         let bottomColor: string;
         if (canPrepAct && cantAfford) {
           bottomText = slot.hint ? `金币不足 · ${slot.hint}` : '金币不足';
-          bottomColor = '#c8647e';
+          bottomColor = PALETTE.rose;
         } else if (canPrepAct && noSpace) {
           bottomText = '席位已满';
-          bottomColor = '#c98c3a';
+          bottomColor = PALETTE.amber;
         } else {
           bottomText = slot.hint ? `▲ ${slot.hint}` : AUTOCHESS_ROLE_LABELS[slot.role] || slot.role;
-          bottomColor = '#4d5673';
+          bottomColor = THEME.surfaces.disabledSub;
         }
         drawClippedText(ctx, bottomText, cx + 10, shopY + 82, cardW - 20, bottomColor, '700 15px "PingFang SC", sans-serif');
       } else {
-        fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, willMergeThree ? '#2a224a' : 'rgba(28, 36, 64, 0.96)');
+        fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, willMergeThree ? hexToRgba(PALETTE.violet, THEME.isLight ? 0.16 : 0.30) : PALETTE.bgCard);
+        if (shopPortrait) {
+          drawPortraitRounded(ctx, shopPortrait, cx + 1, shopY + 1, cardW - 2, ctrlH - 2, 9, {
+            focusY: 0.16,
+            alpha: 0.34,
+            bottomScrim: 0.62,
+            leftScrim: 0.78,
+          });
+        }
         // Cost-colored top rarity bar
         fillRoundRect(ctx, cx + 12, shopY + 1, cardW - 24, 2.5, 1.5, cColor);
         strokeRoundRect(
@@ -3384,10 +3537,10 @@ export class MatchScene {
     const choices = m.player.pending_augments || [];
     const minimal = this.quality === 'minimal';
 
-    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 18, 0.82)');
+    fillRoundRect(ctx, 0, 0, 1280, 720, 0, THEME.surfaces.scrim);
     stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => {} });
 
-    drawClippedText(ctx, '星序海克斯祝福 · 请选择一项强化', 640, 96, 720, PALETTE.gold, '700 26px "PingFang SC", sans-serif', 'center', 'middle');
+    drawClippedText(ctx, '星序海克斯祝福 · 请选择一项强化', 640, 96, 720, THEME.isLight ? '#ffffff' : PALETTE.gold, '700 26px "PingFang SC", sans-serif', 'center', 'middle');
     const leftSec = this.getPrepRemainingSec(m);
     if (leftSec !== null) {
       drawClippedText(
@@ -3396,7 +3549,7 @@ export class MatchScene {
         640,
         132,
         680,
-        leftSec <= 5 ? PALETTE.rose : PALETTE.textSub,
+        leftSec <= 5 ? PALETTE.rose : THEME.isLight ? '#f3f5fc' : PALETTE.textSub,
         '600 17px "PingFang SC", sans-serif',
         'center',
         'middle',
@@ -3411,7 +3564,8 @@ export class MatchScene {
     choices.forEach((aug, idx) => {
       const cx = startX + idx * (cardW + gap);
       const cy = 160;
-      const theme = AUGMENT_THEMES[aug.tier ?? ''] ?? { color: PALETTE.gold, motif: 'star' as const };
+      const rawTheme = AUGMENT_THEMES[aug.tier ?? ''] ?? { color: PALETTE.gold, motif: 'star' as const };
+      const augColor = themeAccent(rawTheme.color);
       const cardT = minimal ? 1 : clamp01((now - this.augmentModalAt - idx * 80) / 280);
       const liftY = minimal ? 0 : (1 - easeOutBack(cardT, 1.3)) * 34;
 
@@ -3421,8 +3575,8 @@ export class MatchScene {
 
       drawGlassPanel(ctx, { x: cx, y: cy, w: cardW, h: cardH }, {
         radius: 16,
-        fill: 'rgba(20, 26, 48, 0.96)',
-        border: theme.color,
+        fill: THEME.surfaces.glassFillSolid,
+        border: augColor,
       });
 
       // Subtle flat tinted top band + static motif watermark (no radial gradient, no shimmer sweep)
@@ -3430,17 +3584,17 @@ export class MatchScene {
         ctx.save();
         roundRectPath(ctx, cx, cy, cardW, cardH, 16);
         ctx.clip();
-        ctx.fillStyle = hexToRgba(theme.color, 0.12);
+        ctx.fillStyle = hexToRgba(augColor, 0.12);
         ctx.fillRect(cx, cy, cardW, 78);
 
         ctx.globalAlpha = 0.11;
-        ctx.strokeStyle = theme.color;
+        ctx.strokeStyle = augColor;
         ctx.lineWidth = 2;
-        drawMotif(ctx, theme.motif, cx + cardW - 58, cy + 82, 42, 0);
+        drawMotif(ctx, rawTheme.motif, cx + cardW - 58, cy + 82, 42, 0);
         ctx.restore();
       }
 
-      drawPill(ctx, cx + 20, cy + 20, 108, 30, hexToRgba(theme.color, 0.18), theme.color, aug.tier || '星序祝福', liftHex(theme.color, 0.35), 15);
+      drawPill(ctx, cx + 20, cy + 20, 108, 30, hexToRgba(augColor, 0.16), augColor, aug.tier || '星序祝福', THEME.isLight ? augColor : liftHex(rawTheme.color, 0.35), 15);
       drawClippedText(ctx, aug.name, cx + 20, cy + 78, cardW - 40, PALETTE.textMain, '700 23px "PingFang SC", sans-serif');
       drawWrappedText(ctx, aug.desc || '', cx + 20, cy + 114, cardW - 40, 29, PALETTE.textSub, '18px "PingFang SC", sans-serif', 7);
       drawButton(
@@ -3452,12 +3606,12 @@ export class MatchScene {
           this.uiMotion.triggerAugmentChosen(
             { x: cx + cardW / 2, y: cy + cardH / 2 },
             { x: 640, y: 290 },
-            theme.color,
+            rawTheme.color,
             this.quality,
           );
           void this.dispatchAction('pick_augment', { augment_id: aug.id });
         },
-        { bg: PALETTE.violetDark, border: theme.color, fontSize: 19 },
+        { bg: PALETTE.violetDark, border: augColor, color: THEME.surfaces.onAccent, fontSize: 19 },
       );
       ctx.restore();
     });
@@ -3470,7 +3624,7 @@ export class MatchScene {
     if (!rep) return;
     const minimal = this.quality === 'minimal';
 
-    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 18, 0.74)');
+    fillRoundRect(ctx, 0, 0, 1280, 720, 0, THEME.surfaces.scrim);
     stage.addHitRegion({
       x: 0,
       y: 0,
@@ -3501,7 +3655,7 @@ export class MatchScene {
 
     drawGlassPanel(ctx, { x: mx, y: my, w: mw, h: mh }, {
       radius: 16,
-      fill: 'rgba(18, 23, 44, 0.97)',
+      fill: THEME.surfaces.glassFillSolid,
       border: rep.won ? PALETTE.emerald : PALETTE.rose,
     });
     fillRoundRect(ctx, mx + 24, my + 1, mw - 48, 3, 1.5, rep.won ? PALETTE.emerald : PALETTE.rose);
@@ -3530,7 +3684,7 @@ export class MatchScene {
 
     if (rep.mvp) {
       const mvpRect = { x: mx + 26, y: my + 96, w: mw - 52, h: 54 };
-      fillRoundRect(ctx, mvpRect.x, mvpRect.y, mvpRect.w, mvpRect.h, 10, 'rgba(44, 36, 72, 0.92)');
+      fillRoundRect(ctx, mvpRect.x, mvpRect.y, mvpRect.w, mvpRect.h, 10, hexToRgba(PALETTE.gold, THEME.isLight ? 0.14 : 0.18));
       strokeRoundRect(ctx, mvpRect.x, mvpRect.y, mvpRect.w, mvpRect.h, 10, PALETTE.goldSoft, 1.2);
       badgeSpriteCache.draw(
         ctx,
@@ -3541,7 +3695,7 @@ export class MatchScene {
         this.unitAccent(rep.mvp.serial),
         PALETTE.gold,
       );
-      drawPill(ctx, mvpRect.x + 54, mvpRect.y + 15, 50, 24, 'rgba(244,200,106,0.2)', PALETTE.gold, 'MVP', PALETTE.gold, 14);
+      drawPill(ctx, mvpRect.x + 54, mvpRect.y + 15, 50, 24, hexToRgba(PALETTE.gold, 0.2), PALETTE.gold, 'MVP', PALETTE.gold, 14);
       drawClippedText(
         ctx,
         `${rep.mvp.name} — 伤害 ${rep.mvp.dmg_dealt} · 治疗 ${rep.mvp.heal_done} · 击杀 ${rep.mvp.kills}`,
@@ -3557,10 +3711,20 @@ export class MatchScene {
     const maxDmg = Math.max(1, topRows[0]?.dmg_dealt ?? 1);
     topRows.forEach((row, i) => {
       const ry = my + 164 + i * 42;
-      fillRoundRect(ctx, mx + 26, ry, mw - 52, 36, 8, 'rgba(22, 28, 52, 0.9)');
+      fillRoundRect(ctx, mx + 26, ry, mw - 52, 36, 8, PALETTE.bgCard);
       const t = minimal ? 1 : easeOutCubic((now - this.phaseAt - i * 50) / 520);
       const fillW = Math.max(3, ((mw - 52) * row.dmg_dealt) / maxDmg * t);
-      fillRoundRect(ctx, mx + 26, ry, fillW, 36, 8, row.team === 'Y' ? 'rgba(56, 114, 134, 0.5)' : 'rgba(130, 48, 78, 0.48)');
+      fillRoundRect(
+        ctx,
+        mx + 26,
+        ry,
+        fillW,
+        36,
+        8,
+        row.team === 'Y'
+          ? hexToRgba(PALETTE.cyan, THEME.isLight ? 0.22 : 0.36)
+          : hexToRgba(PALETTE.rose, THEME.isLight ? 0.20 : 0.34),
+      );
       drawClippedText(ctx, `${row.team === 'Y' ? '[己]' : '[敌]'} ${row.name}`, mx + 38, ry + 18, 250, row.team === 'Y' ? PALETTE.cyan : PALETTE.rose, '600 17px "PingFang SC", sans-serif');
       const dispDmg = Math.round(row.dmg_dealt * t);
       const dispTaken = Math.round(row.dmg_taken * t);
@@ -3592,7 +3756,7 @@ export class MatchScene {
       () => {
         void this.dispatchAction('ready_next', this.room ? { ready: !m.player.next_ready } : {}, true);
       },
-      { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 19 },
+      { bg: PALETTE.violetDark, border: PALETTE.gold, color: THEME.surfaces.onAccent, fontSize: 19 },
     );
     ctx.restore();
   }
@@ -3602,7 +3766,7 @@ export class MatchScene {
     const ctx = stage.ctx;
     const minimal = this.quality === 'minimal';
 
-    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 18, 0.82)');
+    fillRoundRect(ctx, 0, 0, 1280, 720, 0, THEME.surfaces.scrim);
     stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => {} });
 
     const mw = 696;
@@ -3628,8 +3792,8 @@ export class MatchScene {
 
     drawGlassPanel(ctx, { x: mx, y: my, w: mw, h: mh }, {
       radius: 18,
-      fill: 'rgba(18, 23, 44, 0.97)',
-      border: won ? '#ffe081' : PALETTE.gold,
+      fill: THEME.surfaces.glassFillSolid,
+      border: PALETTE.gold,
     });
 
     drawClippedText(
@@ -3638,7 +3802,7 @@ export class MatchScene {
       mx + mw / 2,
       my + 52,
       mw - 48,
-      won ? '#ffe699' : PALETTE.textMain,
+      won ? PALETTE.gold : PALETTE.textMain,
       '700 28px "PingFang SC", sans-serif',
       'center',
       'middle',
@@ -3662,7 +3826,7 @@ export class MatchScene {
       const tColor = tierColor(rs.new_rank.tier_id);
       drawGlassPanel(ctx, { x: mx + 36, y: boxY, w: mw - 72, h: boxH }, {
         radius: 12,
-        fill: 'rgba(26, 33, 58, 0.92)',
+        fill: PALETTE.bgCard,
         border: tColor,
       });
 
@@ -3699,7 +3863,7 @@ export class MatchScene {
           ? lerp(startRatio, 1, lpT / 0.65)
           : lerp(0, endRatio, (lpT - 0.65) / 0.35)
         : lerp(startRatio, endRatio, lpT);
-      drawProgressBar(ctx, mx + 54, boxY + 60, mw - 108, 11, barRatio, '#11162a', tColor, 5.5);
+      drawProgressBar(ctx, mx + 54, boxY + 60, mw - 108, 11, barRatio, PALETTE.bgInput, tColor, 5.5);
 
       const dispCoins = Math.round((rs.coins_earned ?? 0) * lpT);
       drawClippedText(

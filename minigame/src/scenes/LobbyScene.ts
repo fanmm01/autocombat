@@ -24,6 +24,7 @@ import {
 import { getSavedPlayerName, setSavedPlayerName } from '../platform/wechat/transport';
 import {
   PALETTE,
+  THEME,
   Stage,
   confirmAction,
   drawButton,
@@ -37,6 +38,7 @@ import {
   promptInput,
   roundRectPath,
   strokeRoundRect,
+  themeAccent,
   tierColor,
   type Rect,
 } from '../rendering/ui';
@@ -45,6 +47,7 @@ import { WikiModal } from '../components/wikiModal';
 import {
   LOBBY_CATEGORIES,
   LOBBY_MODES,
+  PRACTICE_PLAYER_OPTIONS,
   computeStripSnapTarget,
   getCategoryById,
   getFlatCategoryStartIndex,
@@ -56,6 +59,7 @@ import {
   type LobbyCategoryDef,
   type LobbyCategoryId,
   type LobbyModeDef,
+  type PracticePlayerCount,
   type StripLayoutMetrics,
 } from '../components/lobbyConfig';
 
@@ -66,11 +70,13 @@ export interface LobbyHost {
   getCatalog(ruleset?: AutoChessRuleset): AutoChessCatalog | null;
   setCatalog(cat: AutoChessCatalog): void;
   openMatch(match: AutoChessMatchState): void;
-  openRooms(): void;
+  openRanked?(ruleset: AutoChessRuleset, selectedArena?: string): void;
+  openRooms(ruleset?: AutoChessRuleset): void;
   openClassic?(initialMode?: ClassicSetupMode): void;
+  openClassicMelee?(): void;
 }
 
-type ModalState = 'none' | 'auth' | 'leaderboard';
+type ModalState = 'none' | 'auth' | 'leaderboard' | 'practice';
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
@@ -92,6 +98,8 @@ export class LobbyScene {
   private ruleset: AutoChessRuleset = 'standard';
   private selectedArena = 'autochess_standard';
   private modal: ModalState = 'none';
+  private practicePlayerCount: PracticePlayerCount | null = null;
+  private practiceRuleset: AutoChessRuleset = 'standard';
   private leaderboard: AutoChessLeaderboardResponse | null = null;
   private lbTier = 'all';
   private lbScroll = 0;
@@ -250,7 +258,11 @@ export class LobbyScene {
     this.selectedArena = arenas[(idx + 1) % arenas.length].id;
   }
 
-  private async startMatch(mode: 'pve12' | 'lobby4' | 'ranked', ruleset: AutoChessRuleset = this.ruleset): Promise<void> {
+  private async startMatch(
+    mode: 'pve12' | 'lobby4' | 'ranked',
+    ruleset: AutoChessRuleset = this.ruleset,
+    playerCount?: PracticePlayerCount,
+  ): Promise<void> {
     await this.runBusy(async () => {
       if (!this.host.getCatalog(ruleset)) {
         const cat = await fetchAutoChessCatalog(ruleset);
@@ -269,6 +281,7 @@ export class LobbyScene {
           const rsLabel = getRulesetDisplayName(ruleset);
           this.host.stage.showToast(`已为你恢复进行中的 8 人${rsLabel}排位赛`);
         }
+        this.modal = 'none';
         this.host.openMatch(res.match);
         return;
       }
@@ -279,14 +292,31 @@ export class LobbyScene {
         ruleset,
         arena_preset: this.selectedArena,
         player_name: playerName,
+        ...(mode === 'lobby4' && playerCount ? { player_count: playerCount } : {}),
       });
+      this.modal = 'none';
       this.host.openMatch(match);
     });
   }
 
   private launchMode(mode: LobbyModeDef): void {
     const action = mode.action;
+    if (action.kind === 'autochess_practice') {
+      this.selectRuleset(action.ruleset);
+      this.practiceRuleset = action.ruleset;
+      this.practicePlayerCount = null;
+      this.drawerOpen = false;
+      this.modal = 'practice';
+      return;
+    }
     if (action.kind === 'autochess_match') {
+      if (action.matchMode === 'ranked' && this.host.openRanked) {
+        this.selectRuleset(action.ruleset);
+        this.drawerOpen = false;
+        this.modal = 'none';
+        this.host.openRanked(action.ruleset, this.selectedArena);
+        return;
+      }
       void this.startMatch(action.matchMode, action.ruleset);
       return;
     }
@@ -297,8 +327,8 @@ export class LobbyScene {
         this.host.stage.showToast('多人联机需要先登录或微信一键登录');
         return;
       }
-      this.ruleset = 'standard';
-      this.host.openRooms();
+      this.selectRuleset(action.ruleset);
+      this.host.openRooms(action.ruleset);
       return;
     }
     if (action.kind === 'classic') {
@@ -310,10 +340,27 @@ export class LobbyScene {
         return;
       }
       this.host.openClassic(action.classicMode);
+      return;
+    }
+    if (action.kind === 'classic_melee') {
+      if (!this.host.openClassicMelee) return;
+      if (!this.host.getAccount()) {
+        this.drawerOpen = false;
+        this.modal = 'auth';
+        this.host.stage.showToast('登录后可参与多队混战与保存金币');
+        return;
+      }
+      this.host.openClassicMelee();
     }
   }
 
   private findActiveMatchForMode(mode: LobbyModeDef): AutoChessMatchSummary | null {
+    if (mode.action.kind === 'autochess_practice') {
+      const ruleset = mode.action.ruleset;
+      return this.matches.find(
+        m => m.phase !== 'finished' && m.mode === 'lobby4' && (m.ruleset ?? 'standard') === ruleset,
+      ) ?? null;
+    }
     if (mode.action.kind !== 'autochess_match') return null;
     const { ruleset, matchMode } = mode.action;
     return this.matches.find(
@@ -427,7 +474,14 @@ export class LobbyScene {
     if (lbT > 0.02) {
       this.renderLeaderboardModal(lbT, this.modal === 'leaderboard');
     }
-    this.wikiModal.render(stage, this.host.getCatalog(this.ruleset));
+    const practiceT = stage.stepModalSpring('lobby-practice', this.modal === 'practice');
+    if (practiceT > 0.02) {
+      this.renderPracticeModal(practiceT, this.modal === 'practice');
+    }
+    this.wikiModal.render(stage, this.host.getCatalog(this.ruleset), {
+      getCatalog: ruleset => this.host.getCatalog(ruleset),
+      setCatalog: cat => this.host.setCatalog(cat),
+    });
   }
 
   private renderTopBar(padX: number, showDrawerToggle: boolean): void {
@@ -437,7 +491,7 @@ export class LobbyScene {
     const halfHs = this.ruleset === 'half_hs';
     const ranked = halfHs ? acc?.ranked_half_hs : acc?.ranked;
 
-    fillRoundRect(ctx, 0, 0, 1280, 68, 0, 'rgba(19, 24, 46, 0.94)');
+    fillRoundRect(ctx, 0, 0, 1280, 68, 0, THEME.surfaces.topbarBg);
     stage.drawTopbarSheen(ctx, 68);
     ctx.fillStyle = PALETTE.border;
     ctx.fillRect(0, 67, 1280, 1);
@@ -466,14 +520,14 @@ export class LobbyScene {
     drawButton(stage, ctx, { x: rx, y: 14, w: 90, h: 40 }, '百科图鉴', () => {
       this.modal = 'none';
       this.drawerOpen = false;
-      this.wikiModal.open('units');
+      this.wikiModal.open('units', undefined, undefined, this.ruleset);
     }, { fontSize: 16, menuFeedback: true, menuCue: 'menu_open' });
 
     rx -= 98;
     drawButton(stage, ctx, { x: rx, y: 14, w: 90, h: 40 }, '故事阅读', () => {
       this.modal = 'none';
       this.drawerOpen = false;
-      this.wikiModal.open('stories');
+      this.wikiModal.open('stories', undefined, undefined, this.ruleset);
     }, { fontSize: 16, border: PALETTE.cyan, color: PALETTE.cyan, menuFeedback: true, menuCue: 'menu_open' });
 
     rx -= 86;
@@ -491,9 +545,9 @@ export class LobbyScene {
         this.host.stage.pulseMenuMotion(260);
       }, {
         fontSize: 15,
-        bg: this.drawerOpen ? PALETTE.violetDark : activeSaves > 0 ? '#242046' : PALETTE.bgCard,
+        bg: this.drawerOpen ? PALETTE.violetDark : activeSaves > 0 ? THEME.surfaces.dockActiveBg : PALETTE.bgCard,
         border: this.drawerOpen ? PALETTE.gold : activeSaves > 0 ? PALETTE.violet : PALETTE.borderBright,
-        color: this.drawerOpen ? PALETTE.gold : PALETTE.textMain,
+        color: this.drawerOpen ? THEME.surfaces.activeTabText : PALETTE.textMain,
         menuFeedback: true,
         menuCue: this.drawerOpen ? 'menu_close' : 'menu_open',
         active: this.drawerOpen,
@@ -507,8 +561,8 @@ export class LobbyScene {
       this.modal = 'auth';
     }, {
       fontSize: 16,
-      bg: acc ? '#20294c' : PALETTE.violetDark,
-      border: acc ? PALETTE.violet : '#a995ff',
+      bg: acc ? PALETTE.bgCard : PALETTE.violetDark,
+      border: acc ? PALETTE.violet : PALETTE.violet,
       disabled: !this.connected || this.busy,
       menuFeedback: true,
       menuCue: 'menu_open',
@@ -520,10 +574,16 @@ export class LobbyScene {
       if (rx > padX + 320) {
         const rsTag = halfHs ? '觉醒' : '常态';
         drawButton(stage, ctx, { x: rx, y: 14, w: 146, h: 40 }, `${rsTag}·${rk.full_label}`, () => {
-          void this.loadLeaderboard('all', this.ruleset);
+          if (this.host.openRanked) {
+            this.drawerOpen = false;
+            this.modal = 'none';
+            this.host.openRanked(this.ruleset, this.selectedArena);
+          } else {
+            void this.loadLeaderboard('all', this.ruleset);
+          }
         }, {
           fontSize: 15,
-          bg: '#1c223b',
+          bg: PALETTE.bgCard,
           border: tierColor(rk.tier_id),
           color: tierColor(rk.tier_id),
           menuFeedback: true,
@@ -555,8 +615,8 @@ export class LobbyScene {
     this.stepStripAnimation(metrics.maxScroll);
 
     // Context Sub-bar
-    fillRoundRect(ctx, padX, subBarY, stageW, subBarH, 12, 'rgba(22, 27, 48, 0.90)');
-    strokeRoundRect(ctx, padX, subBarY, stageW, subBarH, 12, activeCat ? hexToRgba(activeCat.accent, 0.55) : PALETTE.border, 1.2);
+    fillRoundRect(ctx, padX, subBarY, stageW, subBarH, 12, THEME.surfaces.glassFill);
+    strokeRoundRect(ctx, padX, subBarY, stageW, subBarH, 12, activeCat ? hexToRgba(themeAccent(activeCat.accent), 0.55) : PALETTE.border, 1.2);
 
     if (isL1) {
       drawClippedText(ctx, '选择对战体系', padX + 18, subBarY + 24, 150, PALETTE.textMain, '700 19px "PingFang SC", sans-serif');
@@ -573,11 +633,12 @@ export class LobbyScene {
         stage.setSettingsOpen(true);
       }, { fontSize: 16, border: PALETTE.cyan, color: PALETTE.cyan, menuFeedback: true, menuCue: 'menu_open' });
     } else if (isTwoTier && activeCat) {
+      const catAccent = themeAccent(activeCat.accent);
       drawButton(stage, ctx, { x: padX + 10, y: subBarY + 7, w: 112, h: 34 }, '← 返回体系', () => {
         this.leaveCategory();
-      }, { fontSize: 15, bg: '#202848', border: PALETTE.borderBright, menuFeedback: true, menuCue: 'menu_close' });
+      }, { fontSize: 15, bg: PALETTE.bgCard, border: PALETTE.borderBright, menuFeedback: true, menuCue: 'menu_close' });
 
-      drawPill(ctx, padX + 132, subBarY + 10, 166, 28, hexToRgba(activeCat.accent, 0.18), activeCat.accent, activeCat.title, activeCat.accent, 15);
+      drawPill(ctx, padX + 132, subBarY + 10, 166, 28, hexToRgba(catAccent, 0.16), catAccent, activeCat.title, catAccent, 15);
       const isAutoChess = activeCat.id === 'standard' || activeCat.id === 'half_hs';
       const rightReserve = isAutoChess ? 378 : 148;
       drawClippedText(
@@ -763,15 +824,15 @@ export class LobbyScene {
       if (metrics.maxScroll > 0) {
         if (this.stripScroll > 6) {
           const leftFade = ctx.createLinearGradient(viewport.x, 0, viewport.x + 54, 0);
-          leftFade.addColorStop(0, 'rgba(11, 14, 27, 0.88)');
-          leftFade.addColorStop(1, 'rgba(11, 14, 27, 0)');
+          leftFade.addColorStop(0, `rgba(${THEME.surfaces.edgeFadeRgb}, 0.88)`);
+          leftFade.addColorStop(1, `rgba(${THEME.surfaces.edgeFadeRgb}, 0)`);
           ctx.fillStyle = leftFade;
           ctx.fillRect(viewport.x, viewport.y, 54, viewport.h);
         }
         if (this.stripScroll < metrics.maxScroll - 6) {
           const rightFade = ctx.createLinearGradient(viewport.x + viewport.w - 54, 0, viewport.x + viewport.w, 0);
-          rightFade.addColorStop(0, 'rgba(11, 14, 27, 0)');
-          rightFade.addColorStop(1, 'rgba(11, 14, 27, 0.88)');
+          rightFade.addColorStop(0, `rgba(${THEME.surfaces.edgeFadeRgb}, 0)`);
+          rightFade.addColorStop(1, `rgba(${THEME.surfaces.edgeFadeRgb}, 0.88)`);
           ctx.fillStyle = rightFade;
           ctx.fillRect(viewport.x + viewport.w - 54, viewport.y, 54, viewport.h);
         }
@@ -787,13 +848,13 @@ export class LobbyScene {
         drawCircleButton(stage, ctx, { cx: viewport.x + 26, cy: midY, r: 22 }, '‹', () => {
           const targetIdx = Math.max(0, focusedIndex - 1);
           this.animateStripTo(getItemScrollOffset(targetIdx, viewport.w, metrics, 'center'), metrics.maxScroll);
-        }, { bg: 'rgba(18, 22, 42, 0.94)', border: PALETTE.goldSoft, color: PALETTE.gold, fontSize: 24, menuFeedback: true });
+        }, { bg: THEME.surfaces.dockBg, border: PALETTE.goldSoft, color: PALETTE.gold, fontSize: 24, menuFeedback: true });
       }
       if (this.stripScroll < metrics.maxScroll - 6) {
         drawCircleButton(stage, ctx, { cx: viewport.x + viewport.w - 26, cy: midY, r: 22 }, '›', () => {
           const targetIdx = Math.min(itemCount - 1, focusedIndex + 1);
           this.animateStripTo(getItemScrollOffset(targetIdx, viewport.w, metrics, 'center'), metrics.maxScroll);
-        }, { bg: 'rgba(18, 22, 42, 0.94)', border: PALETTE.goldSoft, color: PALETTE.gold, fontSize: 24, menuFeedback: true });
+        }, { bg: THEME.surfaces.dockBg, border: PALETTE.goldSoft, color: PALETTE.gold, fontSize: 24, menuFeedback: true });
       }
     }
 
@@ -856,8 +917,12 @@ export class LobbyScene {
     enterProgress: number,
   ): void {
     const activeMatch = this.findActiveMatchForMode(mode);
+    const isPractice = mode.action.kind === 'autochess_practice';
+    const isRanked = mode.action.kind === 'autochess_match' && mode.action.matchMode === 'ranked';
     const liveMeta = activeMatch
-      ? `进行中：第 ${activeMatch.round_num} 回合 · HP ${activeMatch.hp}`
+      ? isPractice
+        ? `存档进行中：${activeMatch.player_count || 4}人演习 R${activeMatch.round_num}（档案可续玩）`
+        : `进行中：第 ${activeMatch.round_num} 回合 · HP ${activeMatch.hp}`
       : mode.requiresAuth
         ? (this.host.getAccount() ? '已登录 · 可立即参与' : '需要微信登录或账号登录')
         : '访客与账号均可直接开局';
@@ -875,7 +940,13 @@ export class LobbyScene {
         desc: mode.desc,
         highlights: mode.highlights,
         liveMeta,
-        ctaLabel: activeMatch ? '继续对局 →' : '点击进入 →',
+        ctaLabel: isPractice
+          ? '选择人数开局 →'
+          : isRanked && this.host.openRanked
+            ? (activeMatch ? '进入排位 · 可续玩 →' : '进入排位主页 →')
+            : activeMatch
+              ? '继续对局 →'
+              : '点击进入 →',
         focused,
         hasActiveSave: Boolean(activeMatch),
         enterProgress,
@@ -931,10 +1002,11 @@ export class LobbyScene {
       }
 
       // Card body gradient
+      const accent = themeAccent(spec.accent);
       const bgGrad = ctx.createLinearGradient(rect.x, rect.y, rect.x, rect.y + rect.h);
-      bgGrad.addColorStop(0, '#1d2442');
-      bgGrad.addColorStop(0.45, '#161c34');
-      bgGrad.addColorStop(1, '#11162a');
+      bgGrad.addColorStop(0, THEME.surfaces.cardGradTop);
+      bgGrad.addColorStop(0.45, THEME.surfaces.cardGradMid);
+      bgGrad.addColorStop(1, THEME.surfaces.cardGradBottom);
       fillRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, 16, bgGrad);
 
       // Clipped interior decorative glow & rings
@@ -951,19 +1023,19 @@ export class LobbyScene {
           rect.y + 106,
           rect.w * 0.72,
         );
-        topGlow.addColorStop(0, hexToRgba(spec.accent, spec.focused ? 0.24 : 0.16));
-        topGlow.addColorStop(1, hexToRgba(spec.accent, 0));
+        topGlow.addColorStop(0, hexToRgba(accent, spec.focused ? (THEME.isLight ? 0.16 : 0.24) : (THEME.isLight ? 0.10 : 0.16)));
+        topGlow.addColorStop(1, hexToRgba(accent, 0));
         ctx.fillStyle = topGlow;
         ctx.fillRect(rect.x, rect.y, rect.w, 240);
 
         // Subtle ornamental orbital rings behind emblem
-        ctx.strokeStyle = hexToRgba(spec.accent, 0.18);
+        ctx.strokeStyle = hexToRgba(accent, 0.18);
         ctx.lineWidth = 1.2;
         ctx.beginPath();
         ctx.arc(rect.x + rect.w / 2, rect.y + 122, compact ? 54 : 64, 0, Math.PI * 2);
         ctx.stroke();
 
-        ctx.strokeStyle = hexToRgba(spec.accent, 0.1);
+        ctx.strokeStyle = hexToRgba(accent, 0.12);
         ctx.setLineDash([4, 6]);
         ctx.beginPath();
         ctx.arc(rect.x + rect.w / 2, rect.y + 122, compact ? 72 : 86, 0, Math.PI * 2);
@@ -971,7 +1043,7 @@ export class LobbyScene {
         ctx.setLineDash([]);
 
         // Top accent bar
-        fillRoundRect(ctx, rect.x + 16, rect.y + 8, rect.w - 32, 4, 2, spec.accent);
+        fillRoundRect(ctx, rect.x + 16, rect.y + 8, rect.w - 32, 4, 2, accent);
       } finally {
         ctx.restore();
       }
@@ -984,14 +1056,14 @@ export class LobbyScene {
         rect.w,
         rect.h,
         16,
-        spec.focused ? spec.accent : hexToRgba(spec.accent, 0.58),
+        spec.focused ? accent : hexToRgba(accent, 0.58),
         spec.focused ? 2.2 : 1.4,
       );
 
       // Top badge & English subtitle
       const pad = compact ? 12 : 16;
       const badgeW = Math.min(rect.w - pad * 2, compact ? 124 : spec.badge.length > 6 ? 138 : 114);
-      drawPill(ctx, rect.x + pad, rect.y + 22, badgeW, 26, hexToRgba(spec.accent, 0.18), spec.accent, spec.badge, spec.accent, compact ? 13 : 14);
+      drawPill(ctx, rect.x + pad, rect.y + 22, badgeW, 26, hexToRgba(accent, 0.16), accent, spec.badge, accent, compact ? 13 : 14);
       if (!compact) {
         drawClippedText(
           ctx,
@@ -1065,8 +1137,8 @@ export class LobbyScene {
             tagY,
             tagW,
             24,
-            'rgba(255, 255, 255, 0.04)',
-            'rgba(170, 180, 214, 0.28)',
+            THEME.surfaces.subtleFill,
+            PALETTE.border,
             spec.highlights[i],
             PALETTE.textSub,
             13,
@@ -1090,8 +1162,8 @@ export class LobbyScene {
       // Bottom CTA footer bar
       const ctaY = rect.y + rect.h - 54;
       const ctaH = 40;
-      fillRoundRect(ctx, rect.x + pad, ctaY, rect.w - pad * 2, ctaH, 10, hexToRgba(spec.accent, spec.hasActiveSave ? 0.28 : 0.18));
-      strokeRoundRect(ctx, rect.x + pad, ctaY, rect.w - pad * 2, ctaH, 10, spec.accent, 1.3);
+      fillRoundRect(ctx, rect.x + pad, ctaY, rect.w - pad * 2, ctaH, 10, hexToRgba(accent, spec.hasActiveSave ? 0.24 : 0.15));
+      strokeRoundRect(ctx, rect.x + pad, ctaY, rect.w - pad * 2, ctaH, 10, accent, 1.3);
       const bob = minimal ? 0 : Math.sin(Date.now() * 0.004 + spec.shimmerOffset * 0.001) * 2;
       drawClippedText(
         ctx,
@@ -1099,7 +1171,7 @@ export class LobbyScene {
         rect.x + rect.w / 2 + bob,
         ctaY + ctaH / 2,
         rect.w - pad * 2 - 12,
-        spec.accent,
+        accent,
         '700 17px "PingFang SC", sans-serif',
         'center',
         'middle',
@@ -1141,7 +1213,7 @@ export class LobbyScene {
       // Progress track + clickable dots
       const trackW = 280;
       const trackX = centerX - trackW / 2;
-      fillRoundRect(ctx, trackX, footerY - 8, trackW, 5, 2.5, 'rgba(88, 103, 157, 0.28)');
+      fillRoundRect(ctx, trackX, footerY - 8, trackW, 5, 2.5, THEME.surfaces.scrollTrack);
       const thumbW = Math.max(36, Math.round(trackW * ((rightX - padX) / metrics.contentW)));
       const thumbX = trackX + Math.round((this.stripScroll / metrics.maxScroll) * (trackW - thumbW));
       fillRoundRect(ctx, thumbX, footerY - 8, thumbW, 5, 2.5, PALETTE.gold);
@@ -1153,7 +1225,7 @@ export class LobbyScene {
       for (let i = 0; i < itemCount; i += 1) {
         const dx = startX + i * dotGap;
         const active = i === focusedIndex;
-        ctx.fillStyle = active ? PALETTE.gold : 'rgba(170, 180, 214, 0.35)';
+        ctx.fillStyle = active ? PALETTE.gold : THEME.surfaces.scrollTrack;
         ctx.beginPath();
         ctx.arc(dx, footerY + 10, active ? 4.2 : 2.8, 0, Math.PI * 2);
         ctx.fill();
@@ -1212,7 +1284,7 @@ export class LobbyScene {
     ctx.save();
     try {
       ctx.globalAlpha *= drawerT;
-      fillRoundRect(ctx, 0, dy, 1280, dh, 0, 'rgba(6, 8, 16, 0.62)');
+      fillRoundRect(ctx, 0, dy, 1280, dh, 0, THEME.surfaces.scrimLight);
       if (interactive) {
         stage.addHitRegion({
           x: 0,
@@ -1225,7 +1297,7 @@ export class LobbyScene {
         });
       }
 
-      fillRoundRect(ctx, dx, dy, dw, dh, 0, 'rgba(20, 25, 46, 0.98)');
+      fillRoundRect(ctx, dx, dy, dw, dh, 0, THEME.surfaces.glassFillSolid);
       ctx.fillStyle = PALETTE.borderBright;
       ctx.fillRect(dx, dy, 1.5, dh);
       if (interactive) {
@@ -1263,7 +1335,7 @@ export class LobbyScene {
       const st = acc.stats;
       drawClippedText(
         ctx,
-        `对局 ${st.games} · 吃鸡 ${st.wins} · 前二 ${st.top2} · 试炼通关 ${st.pve_clears}`,
+        `对局 ${st.games} · 吃鸡 ${st.wins} · 前半段 ${st.top2} · 试炼通关 ${st.pve_clears}`,
         bounds.x + 14,
         bounds.y + 80,
         bounds.w - 28,
@@ -1351,7 +1423,12 @@ export class LobbyScene {
           if (iy + itemH < listRect.y || iy > listRect.y + listRect.h) return;
           fillRoundRect(ctx, listRect.x, iy, listRect.w, itemH, 10, PALETTE.bgCard);
           strokeRoundRect(ctx, listRect.x, iy, listRect.w, itemH, 10, PALETTE.border, 1);
-          const modeTitle = m.mode === 'ranked' ? '8人排位' : m.mode === 'pve12' ? '星界试炼' : '4人演习';
+          const modeTitle =
+            m.mode === 'ranked'
+              ? '8人排位'
+              : m.mode === 'pve12'
+                ? '星界试炼'
+                : `${m.player_count || 4}人演习`;
           const rulesetPrefix = m.ruleset === 'half_hs' ? '觉醒 · ' : '常态 · ';
           drawClippedText(ctx, `${rulesetPrefix}${modeTitle} · R${m.round_num}`, listRect.x + 14, iy + 27, listRect.w - 154, PALETTE.textMain, '700 18px "PingFang SC", sans-serif');
           drawClippedText(ctx, `阶段 ${m.phase} · HP ${m.hp}`, listRect.x + 14, iy + 57, listRect.w - 154, PALETTE.textSub, '15px "PingFang SC", sans-serif');
@@ -1451,14 +1528,14 @@ export class LobbyScene {
     });
 
     if (this.host.openClassic) {
-      drawButton(stage, ctx, { x: padX, y: 590, w: leftW, h: 68 }, '经典战术对决 · 自由对战／星光锦标赛／全角沙盒', () => {
+      drawButton(stage, ctx, { x: padX, y: 590, w: leftW, h: 68 }, '经典战术对决 · 自由／锦标赛／沙盒／3或5队混战', () => {
         if (!this.host.getAccount()) {
           this.modal = 'auth';
           this.host.stage.showToast('登录后可保存经典角色和金币');
         } else {
           this.host.openClassic?.();
         }
-      }, { fontSize: 21, color: PALETTE.gold, border: PALETTE.goldSoft, menuFeedback: true, menuCue: 'menu_tab' });
+      }, { fontSize: 20, color: PALETTE.gold, border: PALETTE.goldSoft, menuFeedback: true, menuCue: 'menu_tab' });
     }
 
     // Right Column: Account Summary + Saved Matches
@@ -1488,7 +1565,7 @@ export class LobbyScene {
     ctx.save();
     try {
       ctx.globalAlpha *= modalT;
-      fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.78)');
+      fillRoundRect(ctx, 0, 0, 1280, 720, 0, THEME.surfaces.scrim);
       if (interactive) {
         stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, menuFeedback: true, menuCue: 'menu_close', onTap: () => { this.modal = 'none'; } });
       }
@@ -1575,7 +1652,7 @@ export class LobbyScene {
     ctx.save();
     try {
       ctx.globalAlpha *= modalT;
-      fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.78)');
+      fillRoundRect(ctx, 0, 0, 1280, 720, 0, THEME.surfaces.scrim);
       if (interactive) {
         stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, menuFeedback: true, menuCue: 'menu_close', onTap: () => { this.modal = 'none'; } });
       }
@@ -1689,6 +1766,192 @@ export class LobbyScene {
       } finally {
         ctx.restore();
       }
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  private renderPracticeModal(modalT: number, interactive: boolean): void {
+    const stage = this.host.stage;
+    const ctx = stage.ctx;
+    const minimal = stage.feedback.settings.quality === 'minimal';
+    const halfHs = this.practiceRuleset === 'half_hs';
+    const accent = themeAccent(halfHs ? '#e07cf9' : '#7aa2ff');
+    const arena = this.currentArena();
+    const mw = 860;
+    const mh = 528;
+    const mx = (1280 - mw) / 2;
+    const my = (720 - mh) / 2;
+
+    ctx.save();
+    try {
+      ctx.globalAlpha *= modalT;
+      fillRoundRect(ctx, 0, 0, 1280, 720, 0, THEME.surfaces.scrim);
+      if (interactive) {
+        stage.addHitRegion({
+          x: 0,
+          y: 0,
+          w: 1280,
+          h: 720,
+          menuFeedback: true,
+          menuCue: 'menu_close',
+          onTap: () => {
+            if (!this.busy) this.modal = 'none';
+          },
+        });
+      }
+
+      const scale = minimal ? 1 : 0.96 + 0.04 * modalT;
+      const slideY = minimal ? 0 : (1 - modalT) * 12;
+      if (scale !== 1 || slideY !== 0) {
+        ctx.translate(mx + mw / 2, my + mh / 2 + slideY);
+        ctx.scale(scale, scale);
+        ctx.translate(-(mx + mw / 2), -(my + mh / 2));
+      }
+
+      fillRoundRect(ctx, mx, my, mw, mh, 18, PALETTE.bgPanel);
+      strokeRoundRect(ctx, mx, my, mw, mh, 18, accent, 1.8);
+      if (interactive) {
+        stage.addHitRegion({ x: mx, y: my, w: mw, h: mh, onTap: () => {} });
+      }
+
+      // Header pills & title
+      drawPill(
+        ctx,
+        mx + 24,
+        my + 16,
+        122,
+        24,
+        hexToRgba(accent, 0.2),
+        accent,
+        halfHs ? '觉醒局 · 半变身' : '常态局 · 原生',
+        accent,
+        13,
+      );
+      drawPill(
+        ctx,
+        mx + 154,
+        my + 16,
+        168,
+        24,
+        THEME.surfaces.subtleFillAlt,
+        PALETTE.border,
+        `棋盘：${arena ? arena.name : this.selectedArena}`,
+        PALETTE.textSub,
+        13,
+      );
+      drawClippedText(
+        ctx,
+        halfHs ? '选择觉醒演习人数' : '选择常态演习人数',
+        mx + 24,
+        my + 60,
+        mw - 108,
+        PALETTE.textMain,
+        '700 24px "PingFang SC", sans-serif',
+      );
+      drawClippedText(
+        ctx,
+        '人数未预先锁定，选择后自动适配共享卡池规模与初始血量',
+        mx + 24,
+        my + 84,
+        mw - 108,
+        PALETTE.textSub,
+        '15px "PingFang SC", sans-serif',
+      );
+      drawButton(
+        stage,
+        ctx,
+        { x: mx + mw - 60, y: my + 18, w: 42, h: 38 },
+        '✕',
+        () => {
+          this.modal = 'none';
+        },
+        { fontSize: 19, disabled: !interactive || this.busy, menuFeedback: true, menuCue: 'menu_close' },
+      );
+
+      // 2x2 player count cards (4 / 6 / 8 / 10)
+      const gap = 16;
+      const cw = (mw - 48 - gap) / 2;
+      const ch = 152;
+      const gridTop = my + 112;
+      PRACTICE_PLAYER_OPTIONS.forEach((opt, idx) => {
+        const col = idx % 2;
+        const row = Math.floor(idx / 2);
+        const cx = mx + 24 + col * (cw + gap);
+        const cy = gridTop + row * (ch + gap);
+        const active = this.practicePlayerCount === opt.count;
+        const optColor = themeAccent(opt.color);
+        fillRoundRect(ctx, cx, cy, cw, ch, 14, active ? hexToRgba(optColor, THEME.isLight ? 0.16 : 0.24) : PALETTE.bgCard);
+        strokeRoundRect(ctx, cx, cy, cw, ch, 14, active ? optColor : PALETTE.border, active ? 2.4 : 1.2);
+        if (interactive && !this.busy) {
+          stage.addHitRegion({
+            x: cx,
+            y: cy,
+            w: cw,
+            h: ch,
+            menuFeedback: true,
+            menuCue: 'menu_tab',
+            onTap: () => {
+              this.practicePlayerCount = opt.count;
+            },
+          });
+        }
+
+        drawClippedText(ctx, `${opt.count} 人局`, cx + 18, cy + 32, 136, optColor, '700 26px "PingFang SC", sans-serif');
+        drawPill(ctx, cx + 126, cy + 19, 86, 26, hexToRgba(optColor, 0.16), optColor, opt.badge, optColor, 14);
+        if (active) {
+          drawPill(ctx, cx + cw - 76, cy + 19, 60, 26, optColor, optColor, '✓ 已选', THEME.surfaces.onAccent, 13);
+        }
+        drawWrappedText(ctx, opt.desc, cx + 18, cy + 62, cw - 36, 23, PALETTE.textSub, '16px "PingFang SC", sans-serif', 2);
+        drawClippedText(
+          ctx,
+          `初始 ${opt.hp} HP · ${opt.pool} · 前 ${opt.count / 2} 名计前半段`,
+          cx + 18,
+          cy + ch - 20,
+          cw - 36,
+          PALETTE.textMuted,
+          '600 14px "PingFang SC", sans-serif',
+        );
+      });
+
+      // Footer confirm bar
+      const footerY = my + mh - 74;
+      ctx.fillStyle = THEME.surfaces.divider;
+      ctx.fillRect(mx + 24, footerY - 12, mw - 48, 1);
+
+      const hint = this.practicePlayerCount
+        ? `已选定 ${this.practicePlayerCount} 人${halfHs ? '觉醒' : '常态'}演习 · 前 ${this.practicePlayerCount / 2} 名计入前半段战绩`
+        : '请先点击上方卡片选择 4 / 6 / 8 / 10 人';
+      drawClippedText(
+        ctx,
+        hint,
+        mx + 24,
+        footerY + 24,
+        mw - 294,
+        this.practicePlayerCount ? PALETTE.textMain : PALETTE.textMuted,
+        '600 16px "PingFang SC", sans-serif',
+      );
+
+      drawButton(
+        stage,
+        ctx,
+        { x: mx + mw - 252, y: footerY + 2, w: 228, h: 46 },
+        this.practicePlayerCount ? `开启 ${this.practicePlayerCount} 人演习` : '请先选择人数',
+        () => {
+          if (this.practicePlayerCount) {
+            void this.startMatch('lobby4', this.practiceRuleset, this.practicePlayerCount);
+          }
+        },
+        {
+          fontSize: 19,
+          bg: this.practicePlayerCount ? PALETTE.violetDark : PALETTE.bgCard,
+          border: this.practicePlayerCount ? PALETTE.gold : PALETTE.border,
+          color: this.practicePlayerCount ? THEME.surfaces.onAccent : PALETTE.textMuted,
+          disabled: !interactive || this.busy || !this.practicePlayerCount,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+        },
+      );
     } finally {
       ctx.restore();
     }

@@ -87,10 +87,58 @@ export interface LobbyCategoryDef {
   ruleset?: AutoChessRuleset;
 }
 
+export type PracticePlayerCount = 4 | 6 | 8 | 10;
+
+export interface PracticePlayerOption {
+  count: PracticePlayerCount;
+  badge: string;
+  hp: number;
+  pool: string;
+  desc: string;
+  color: string;
+}
+
+export const PRACTICE_PLAYER_OPTIONS: readonly PracticePlayerOption[] = [
+  {
+    count: 4,
+    badge: '快节奏',
+    hp: 58,
+    pool: '标准紧凑池',
+    desc: '1 玩家 + 3 名经典策略 AI，快速试阵与追三星',
+    color: '#9c86ec',
+  },
+  {
+    count: 6,
+    badge: '中规模',
+    hp: 60,
+    pool: '中等扩容池',
+    desc: '1 玩家 + 5 名流派 AI，兼顾运营节奏与卡池博弈',
+    color: '#48d68d',
+  },
+  {
+    count: 8,
+    badge: '排位同规',
+    hp: 62,
+    pool: '排位同款池',
+    desc: '1 玩家 + 7 名差异化流派 AI，完整模拟排位赛体验',
+    color: '#f4c86a',
+  },
+  {
+    count: 10,
+    badge: '大混战',
+    hp: 65,
+    pool: '高容量大池',
+    desc: '1 玩家 + 9 名流派 AI 同台角逐，长线后期极限构筑',
+    color: '#f16c8d',
+  },
+];
+
 export type LobbyModeAction =
   | { kind: 'autochess_match'; ruleset: AutoChessRuleset; matchMode: 'pve12' | 'lobby4' | 'ranked' }
-  | { kind: 'autochess_rooms'; ruleset: 'standard' }
-  | { kind: 'classic'; classicMode: ClassicSetupMode };
+  | { kind: 'autochess_practice'; ruleset: AutoChessRuleset }
+  | { kind: 'autochess_rooms'; ruleset: AutoChessRuleset }
+  | { kind: 'classic'; classicMode: ClassicSetupMode }
+  | { kind: 'classic_melee' };
 
 export interface LobbyModeDef {
   id: string;
@@ -117,7 +165,7 @@ export const LOBBY_CATEGORIES: readonly LobbyCategoryDef[] = [
     en: 'STANDARD CHESS',
     badge: '原生面板',
     tagline: '原生面板 · 快节奏对决 · 全玩法齐备',
-    desc: '棋子以常态体格与原生血蓝出战，攻防紧凑、站位与先手爆发决定胜负；含 1~6 费完整卡池，开放 12 关试炼、4 人演习、8 人排位与好友联机。',
+    desc: '棋子以常态体格与原生血蓝出战，攻防紧凑、站位与先手爆发决定胜负；含 1~6 费完整卡池，开放 12 关试炼、多人数演习、8 人排位与好友联机。',
     summaryBar: '原生面板 · 1~6 费完整卡池 · 爆发紧凑、全玩法开放',
     highlights: ['1~6费卡池', '4种玩法', '全服天梯'],
     accent: '#7aa2ff',
@@ -131,9 +179,9 @@ export const LOBBY_CATEGORIES: readonly LobbyCategoryDef[] = [
     en: 'AWAKENED CHESS',
     badge: '1/2 经典变身',
     tagline: '全员开局变身强化 · 高血高机动拉锯',
-    desc: '全员开局自带「1/2 经典变身」强化：血蓝膨胀、行动力 +3、闪避与战技跃升，召唤物减半并采用独立 1~5 费卡池，主打持久技能拉锯。',
-    summaryBar: '半变身规则 · 全员血蓝机动强化 · 独立 1~5 费卡池与独立天梯',
-    highlights: ['全员变身', '独立5费池', '独立天梯'],
+    desc: '全员开局自带「1/2 经典变身」强化：血蓝膨胀、行动力 +3、闪避与战技跃升，召唤物减半并采用独立 1~5 费卡池，开放演习、独立排位与好友联机。',
+    summaryBar: '半变身规则 · 全员血蓝机动强化 · 独立 1~5 费卡池、独立天梯与好友联机',
+    highlights: ['全员变身', '3种玩法', '好友联机'],
     accent: '#e07cf9',
     emblem: 'bloodmoon',
     ruleset: 'half_hs',
@@ -145,9 +193,9 @@ export const LOBBY_CATEGORIES: readonly LobbyCategoryDef[] = [
     en: 'CLASSIC RPG',
     badge: '手动战棋',
     tagline: '亲手走位择招 · 原汁原味回合战棋',
-    desc: '告别自动托管，每回合亲手规划走位、释放招式并抉择闪避/反击/格挡反应；支持自由配队、完整季后赛锦标赛与全角色免费沙盒。',
-    summaryBar: '手动回合战棋 · 走位择招与攻防反应 · 自由对战 / 锦标赛 / 沙盒',
-    highlights: ['手动操控', '攻防反应', '3种玩法'],
+    desc: '告别自动托管，每回合亲手走位、释放招式并抉择攻防反应；支持自由对战、季后赛锦标赛、全角沙盒与 3/5 队多队混战联机。',
+    summaryBar: '手动回合战棋 · 亲自走位择招、攻防反应与多方混战联机',
+    highlights: ['手动操控', '3/5队混战', '4种玩法'],
     accent: '#f4c86a',
     emblem: 'scythe',
   },
@@ -174,18 +222,18 @@ export const LOBBY_MODES: readonly LobbyModeDef[] = [
   {
     id: 'std_lobby4',
     category: 'standard',
-    title: '4人常态演习',
-    shortTitle: '4人常态演习',
-    en: '4-PLAYER STANDARD',
-    badge: '快速对战',
+    title: '常态演习局',
+    shortTitle: '常态演习局',
+    en: 'CUSTOM PRACTICE',
+    badge: '自选人数',
     categoryTag: '常态局',
-    tagline: '1 人 + 3 流派 AI · 检验运营节奏',
-    desc: '与 3 名流派各异的 AI 同台博弈，快速磨练常态卡池的经济曲线、羁绊转型与追三星策略。',
-    highlights: ['4人混战', '1~6费卡池', '游客可玩'],
+    tagline: '自选 4 / 6 / 8 / 10 人 · 多流派 AI 演习',
+    desc: '点开自选 4 / 6 / 8 / 10 人局规模，自动适配对应血量与共享卡池容量，磨练常态经济曲线、羁绊转型与追三星策略。',
+    highlights: ['4/6/8/10人', '动态卡池', '游客可玩'],
     accent: '#9c86ec',
     emblem: 'star',
     requiresAuth: false,
-    action: { kind: 'autochess_match', ruleset: 'standard', matchMode: 'lobby4' },
+    action: { kind: 'autochess_practice', ruleset: 'standard' },
   },
   {
     id: 'std_ranked',
@@ -220,22 +268,22 @@ export const LOBBY_MODES: readonly LobbyModeDef[] = [
     action: { kind: 'autochess_rooms', ruleset: 'standard' },
   },
 
-  // Awakened (half_hs) Auto-Chess (2)
+  // Awakened (half_hs) Auto-Chess (3)
   {
     id: 'hhs_lobby4',
     category: 'half_hs',
-    title: '4人觉醒演习',
-    shortTitle: '4人觉醒演习',
-    en: 'AWAKENED 4-PLAYER',
-    badge: '半变身演习',
+    title: '觉醒演习局',
+    shortTitle: '觉醒演习局',
+    en: 'AWAKENED PRACTICE',
+    badge: '自选人数',
     categoryTag: '觉醒局',
-    tagline: '全员开局变身 · 体验高血高机动博弈',
-    desc: '在全员 1/2 经典变身强化规则下与 3 名 AI 演习，快速熟悉独立 1~5 费卡池、半量召唤物与技能拉锯节奏。',
-    highlights: ['全员变身', '独立5费池', '游客可玩'],
+    tagline: '自选 4 / 6 / 8 / 10 人 · 全员变身演习',
+    desc: '点开自选 4 / 6 / 8 / 10 人规模，在全员 1/2 经典变身规则下与多流派 AI 同台演习，熟悉独立 1~5 费卡池与高机动拉锯节奏。',
+    highlights: ['4/6/8/10人', '全员变身', '游客可玩'],
     accent: '#c084fc',
     emblem: 'phoenixleaf',
     requiresAuth: false,
-    action: { kind: 'autochess_match', ruleset: 'half_hs', matchMode: 'lobby4' },
+    action: { kind: 'autochess_practice', ruleset: 'half_hs' },
   },
   {
     id: 'hhs_ranked',
@@ -253,14 +301,30 @@ export const LOBBY_MODES: readonly LobbyModeDef[] = [
     requiresAuth: true,
     action: { kind: 'autochess_match', ruleset: 'half_hs', matchMode: 'ranked' },
   },
+  {
+    id: 'hhs_rooms',
+    category: 'half_hs',
+    title: '觉醒联机开黑',
+    shortTitle: '觉醒联机房间',
+    en: 'AWAKENED ROOM',
+    badge: '多人联机',
+    categoryTag: '觉醒局',
+    tagline: '全员变身规则开黑 · 6 位房间码与微信邀战',
+    desc: '在全员 1/2 经典变身规则下创建或输入 6 位房间码与好友同局对弈，支持微信好友卡片直达、AI 补位与实时观战。',
+    highlights: ['2~4人房', '全员变身', '需登录'],
+    accent: '#f472b6',
+    emblem: 'portal',
+    requiresAuth: true,
+    action: { kind: 'autochess_rooms', ruleset: 'half_hs' },
+  },
 
-  // Classic Tactical RPG (3)
+  // Classic Tactical RPG (4)
   {
     id: 'classic_free',
     category: 'classic',
     title: '自由对战',
     shortTitle: '经典自由对战',
-    en: 'CLASSIC FREE BATTLE',
+    en: 'CLASSIC FREE',
     badge: '手动对决',
     categoryTag: '经典对决',
     tagline: '1v1 至 4v4 自由配队 · 手动走位择招',
@@ -276,7 +340,7 @@ export const LOBBY_MODES: readonly LobbyModeDef[] = [
     category: 'classic',
     title: '星光锦标赛',
     shortTitle: '经典锦标赛',
-    en: 'CLASSIC TOURNAMENT',
+    en: 'TOURNAMENT',
     badge: '多轮赛制',
     categoryTag: '经典对决',
     tagline: '常规赛 + 季后赛 · 夺冠赢丰厚金币',
@@ -292,7 +356,7 @@ export const LOBBY_MODES: readonly LobbyModeDef[] = [
     category: 'classic',
     title: '全角沙盒实验',
     shortTitle: '经典沙盒',
-    en: 'CLASSIC SANDBOX',
+    en: 'SANDBOX',
     badge: '全角免费',
     categoryTag: '经典对决',
     tagline: '全角色无门槛开放 · 自由试招验机制',
@@ -302,6 +366,22 @@ export const LOBBY_MODES: readonly LobbyModeDef[] = [
     emblem: 'quill',
     requiresAuth: true,
     action: { kind: 'classic', classicMode: 'sandbox' },
+  },
+  {
+    id: 'classic_melee',
+    category: 'classic',
+    title: '3/5队多队混战',
+    shortTitle: '3/5队多队混战',
+    en: 'MULTI-TEAM MELEE',
+    badge: '多队大乱斗',
+    categoryTag: '经典对决',
+    tagline: '3 队 / 5 队同屏乱斗 · 单人与 3~5 人联机',
+    desc: '五色阵营极坐标同台混战，全图技能命中全场异队，顺序淘汰决出 1~5 名梯度金币；支持单人存档与好友房间码开黑。',
+    highlights: ['3/5队混战', '3~5人联机', '梯度金币'],
+    accent: '#fb7185',
+    emblem: 'horn',
+    requiresAuth: true,
+    action: { kind: 'classic_melee' },
   },
 ];
 
