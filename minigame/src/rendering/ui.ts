@@ -19,6 +19,46 @@ export const CLASSIC_WHEEL_LABELS: Record<ClassicWheelLayout, string> = {
 const CLASSIC_WHEEL_ORDER: ClassicWheelLayout[] = ['dual_arc', 'arc4', 'arc5'];
 const CLASSIC_WHEEL_STORAGE_KEY = 'classic-wheel-layout-v1';
 
+export type TextSizePreset = 'small' | 'medium' | 'large';
+
+export const TEXT_SIZE_LABELS: Record<TextSizePreset, string> = {
+  small: '小（紧凑）',
+  medium: '中（推荐）',
+  large: '大（超大）',
+};
+
+const TEXT_SIZE_ORDER: TextSizePreset[] = ['small', 'medium', 'large'];
+const TEXT_SIZE_STORAGE_KEY = 'text-size-preset-v1';
+
+let activeTextSize: TextSizePreset = 'medium';
+
+export function getTextSizePreset(): TextSizePreset {
+  return activeTextSize;
+}
+
+export function setTextSizePreset(preset: TextSizePreset): void {
+  activeTextSize = preset;
+}
+
+export function getTextSizeDelta(): number {
+  return activeTextSize === 'small' ? -2 : activeTextSize === 'large' ? 2 : 0;
+}
+
+export function resolveFontSize(basePx: number, opts?: { min?: number; max?: number }): number {
+  const delta = basePx >= 28 ? 0 : getTextSizeDelta();
+  const min = opts?.min ?? 10;
+  const max = opts?.max ?? 64;
+  return Math.max(min, Math.min(max, Math.round(basePx + delta)));
+}
+
+export function resolveFontString(font: string, opts?: { min?: number; max?: number }): string {
+  if (activeTextSize === 'medium') return font;
+  return font.replace(/\b(\d+(?:\.\d+)?)px\b/, (_, num) => {
+    const px = Number(num);
+    return `${resolveFontSize(px, opts)}px`;
+  });
+}
+
 export const VIRTUAL_W = 1280;
 export const VIRTUAL_H = 720;
 
@@ -188,17 +228,17 @@ export function drawPill(
   border: string,
   text: string,
   textColor: string,
-  fontSize = 14,
+  fontSize = 17,
 ): void {
   fillRoundRect(ctx, x, y, w, h, h / 2, bg);
   if (border) {
     strokeRoundRect(ctx, x, y, w, h, h / 2, border, 1.2);
   }
   ctx.fillStyle = textColor;
-  ctx.font = `600 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+  ctx.font = `600 ${resolveFontSize(fontSize)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, x + w / 2, y + h / 2 + 0.5, Math.max(10, w - 12));
+  ctx.fillText(text, x + w / 2, y + h / 2 + 0.5, Math.max(10, w - 8));
 }
 
 export function drawProgressBar(
@@ -226,16 +266,21 @@ export function drawClippedText(
   y: number,
   maxWidth: number,
   color: string,
-  font = '16px "PingFang SC", "Microsoft YaHei", sans-serif',
+  font = '19px "PingFang SC", "Microsoft YaHei", sans-serif',
   align: 'left' | 'center' | 'right' = 'left',
   baseline: 'top' | 'middle' | 'bottom' = 'middle',
 ): void {
   ctx.fillStyle = color;
-  ctx.font = font;
+  ctx.font = resolveFontString(font);
   ctx.textAlign = align;
   ctx.textBaseline = baseline;
-  if (ctx.measureText(text).width <= maxWidth) {
+  const measured = ctx.measureText(text).width;
+  if (measured <= maxWidth) {
     ctx.fillText(text, x, y);
+    return;
+  }
+  if (measured <= maxWidth * 1.18) {
+    ctx.fillText(text, x, y, maxWidth);
     return;
   }
   let out = text;
@@ -253,11 +298,12 @@ export function drawWrappedText(
   maxWidth: number,
   lineHeight: number,
   color: string,
-  font = '15px "PingFang SC", "Microsoft YaHei", sans-serif',
+  font = '18px "PingFang SC", "Microsoft YaHei", sans-serif',
   maxLines = 4,
 ): number {
+  const resolvedLh = Math.max(14, Math.round(lineHeight + getTextSizeDelta() * 1.25));
   ctx.fillStyle = color;
-  ctx.font = font;
+  ctx.font = resolveFontString(font);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   const paragraphs = String(text || '').split('\n');
@@ -274,10 +320,10 @@ export function drawWrappedText(
           while (trimmed.length > 1 && ctx.measureText(trimmed + '…').width > maxWidth) {
             trimmed = trimmed.slice(0, -1);
           }
-          ctx.fillText(trimmed + '…', x, y + linesDrawn * lineHeight);
+          ctx.fillText(trimmed + '…', x, y + linesDrawn * resolvedLh);
           return linesDrawn + 1;
         }
-        ctx.fillText(line, x, y + linesDrawn * lineHeight);
+        ctx.fillText(line, x, y + linesDrawn * resolvedLh);
         linesDrawn += 1;
         line = ch;
       } else {
@@ -286,7 +332,7 @@ export function drawWrappedText(
     }
     if (line.length > 0 || para.length === 0) {
       if (linesDrawn >= maxLines) break;
-      ctx.fillText(line, x, y + linesDrawn * lineHeight);
+      ctx.fillText(line, x, y + linesDrawn * resolvedLh);
       linesDrawn += 1;
       if (linesDrawn >= maxLines) break;
     }
@@ -470,7 +516,8 @@ export function drawCircleButton(
 
   // Centered label (with smart 2-line wrap + crisp dark outline for contrast)
   const onCooldown = Boolean(opts.cooldown && opts.cooldown > 0);
-  const baseFontSize = opts.fontSize ?? (r >= 38 ? 14 : r >= 30 ? 12 : 11);
+  const rawBaseFontSize = opts.fontSize ?? (r >= 38 ? 18 : r >= 30 ? 16 : 14);
+  const baseFontSize = resolveFontSize(rawBaseFontSize, { min: 11, max: 24 });
   const maxChars = r >= 36 ? 4 : 3;
   const lines = splitOrbLabel(label, maxChars);
   const textColor = disabled ? '#6b7494' : opts.color || PALETTE.textMain;
@@ -488,44 +535,50 @@ export function drawCircleButton(
   ctx.fillStyle = textColor;
   lines.forEach((line, i) => {
     const ly = startY + i * lineH;
-    ctx.strokeText(line, cx, ly, r * 1.66);
-    ctx.fillText(line, cx, ly, r * 1.66);
+    ctx.strokeText(line, cx, ly, r * 1.72);
+    ctx.fillText(line, cx, ly, r * 1.72);
   });
 
   if (opts.sublabel) {
-    const subSize = Math.max(9, baseFontSize - 2);
+    const subSize = resolveFontSize(Math.max(12, rawBaseFontSize - 3), { min: 10, max: 18 });
     ctx.font = `600 ${subSize}px "PingFang SC", "Microsoft YaHei", sans-serif`;
     ctx.fillStyle = disabled ? '#555f7d' : opts.sublabelColor || PALETTE.textSub;
-    ctx.strokeText(opts.sublabel, cx, cy + r * 0.56, r * 1.5);
-    ctx.fillText(opts.sublabel, cx, cy + r * 0.56, r * 1.5);
+    ctx.strokeText(opts.sublabel, cx, cy + r * 0.56, r * 1.56);
+    ctx.fillText(opts.sublabel, cx, cy + r * 0.56, r * 1.56);
   }
   ctx.restore();
 
   if (onCooldown) {
-    ctx.font = `700 ${Math.max(15, Math.round(r * 0.54))}px sans-serif`;
+    ctx.font = `700 ${Math.max(17, Math.round(r * 0.56))}px sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.strokeStyle = 'rgba(6, 8, 18, 0.96)';
     ctx.lineWidth = 3.8;
     ctx.fillStyle = PALETTE.amber;
-    ctx.strokeText(String(opts.cooldown), cx, cy - 3);
-    ctx.fillText(String(opts.cooldown), cx, cy - 3);
-    ctx.font = '600 9px "PingFang SC", sans-serif';
+    ctx.strokeText(String(opts.cooldown), cx, cy - 4);
+    ctx.fillText(String(opts.cooldown), cx, cy - 4);
+    ctx.font = `600 ${resolveFontSize(13, { min: 10, max: 16 })}px "PingFang SC", sans-serif`;
     ctx.fillStyle = '#ffd599';
-    ctx.strokeText('冷却', cx, cy + Math.max(11, r * 0.42));
-    ctx.fillText('冷却', cx, cy + Math.max(11, r * 0.42));
+    ctx.strokeText('冷却', cx, cy + Math.max(12, r * 0.44));
+    ctx.fillText('冷却', cx, cy + Math.max(12, r * 0.44));
   }
 
   // Optional corner micro-badge (MP cost / bonus tag / count)
   if (opts.badge) {
-    ctx.font = '700 10px "PingFang SC", sans-serif';
-    const bw = Math.max(20, Math.min(44, ctx.measureText(opts.badge).width + 10));
-    const bh = 16;
+    const badgeFontSize = resolveFontSize(13, { min: 10, max: 16 });
+    const badgeFont = `700 ${badgeFontSize}px "PingFang SC", sans-serif`;
+    ctx.font = badgeFont;
+    const bw = Math.max(24, Math.min(54, ctx.measureText(opts.badge).width + 10));
+    const bh = Math.max(19, badgeFontSize + 6);
     const bx = cx + r * 0.62 - bw / 2;
     const by = cy - r * 0.70 - bh / 2;
     fillRoundRect(ctx, bx, by, bw, bh, bh / 2, opts.badgeBg || '#141a33');
     strokeRoundRect(ctx, bx, by, bw, bh, bh / 2, disabled ? '#343d5e' : opts.badgeColor || accent, 1);
-    drawClippedText(ctx, opts.badge, bx + bw / 2, by + bh / 2 + 0.5, bw - 6, disabled ? '#6d7694' : opts.badgeColor || PALETTE.textMain, '700 10px "PingFang SC", sans-serif', 'center', 'middle');
+    ctx.fillStyle = disabled ? '#6d7694' : opts.badgeColor || PALETTE.textMain;
+    ctx.font = badgeFont;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(opts.badge, bx + bw / 2, by + bh / 2 + 0.5, bw - 6);
   }
 
   ctx.restore();
@@ -568,7 +621,7 @@ export function drawButton(
   const border = disabled ? '#252c44' : opts.border || PALETTE.borderBright;
   const color = disabled ? '#5b6482' : opts.color || PALETTE.textMain;
   const radius = opts.radius ?? 10;
-  const fontSize = opts.fontSize ?? 16;
+  const fontSize = opts.fontSize ?? 19;
 
   const pressed = !disabled && stage.isPressed(rect);
   const key = `${Math.round(rect.x)}:${Math.round(rect.y)}:${Math.round(rect.w)}:${Math.round(rect.h)}`;
@@ -594,8 +647,8 @@ export function drawButton(
         ctx,
         label,
         rect.x + rect.w / 2,
-        rect.y + rect.h * 0.37,
-        rect.w - 16,
+        rect.y + rect.h * 0.35,
+        rect.w - 12,
         color,
         `700 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`,
         'center',
@@ -605,10 +658,10 @@ export function drawButton(
         ctx,
         opts.sublabel,
         rect.x + rect.w / 2,
-        rect.y + rect.h * 0.72,
-        rect.w - 16,
+        rect.y + rect.h * 0.74,
+        rect.w - 12,
         opts.sublabelColor || (disabled ? '#4d5673' : PALETTE.textSub),
-        `500 ${Math.max(11, fontSize - 4)}px "PingFang SC", "Microsoft YaHei", sans-serif`,
+        `500 ${Math.max(14, fontSize - 3)}px "PingFang SC", "Microsoft YaHei", sans-serif`,
         'center',
         'middle',
       );
@@ -618,7 +671,7 @@ export function drawButton(
         label,
         rect.x + rect.w / 2,
         rect.y + rect.h / 2 + 0.5,
-        rect.w - 14,
+        rect.w - 12,
         color,
         `700 ${fontSize}px "PingFang SC", "Microsoft YaHei", sans-serif`,
         'center',
@@ -851,6 +904,7 @@ export class Stage {
   readonly bgm = new WxBgmPlayer();
   readonly gesture = new DragGesture<HitRegion>();
   classicWheelLayout: ClassicWheelLayout = 'dual_arc';
+  textSize: TextSizePreset = 'medium';
   private captured: HitRegion | null = null;
   private settingsOpen = false;
   private modalSpring = new SpringValue(0);
@@ -1044,6 +1098,15 @@ export class Stage {
     const idx = CLASSIC_WHEEL_ORDER.indexOf(this.classicWheelLayout);
     this.setClassicWheelLayout(CLASSIC_WHEEL_ORDER[(idx + 1) % CLASSIC_WHEEL_ORDER.length]);
   }
+  setTextSize(preset: TextSizePreset): void {
+    this.textSize = preset;
+    setTextSizePreset(preset);
+    writeStorage(TEXT_SIZE_STORAGE_KEY, preset);
+  }
+  cycleTextSize(): void {
+    const idx = TEXT_SIZE_ORDER.indexOf(this.textSize);
+    this.setTextSize(TEXT_SIZE_ORDER[(idx + 1) % TEXT_SIZE_ORDER.length]);
+  }
   cancelTouch(): void {
     this.clearHold(); this.held = false;
     this.captured?.onDragCancel?.(); this.captured = null; this.gesture.cancel();
@@ -1090,6 +1153,11 @@ export class Stage {
     if (typeof storedWheel === 'string' && CLASSIC_WHEEL_ORDER.includes(storedWheel as ClassicWheelLayout)) {
       this.classicWheelLayout = storedWheel as ClassicWheelLayout;
     }
+    const storedTextSize = readStorage<unknown>(TEXT_SIZE_STORAGE_KEY);
+    if (typeof storedTextSize === 'string' && TEXT_SIZE_ORDER.includes(storedTextSize as TextSizePreset)) {
+      this.textSize = storedTextSize as TextSizePreset;
+    }
+    setTextSizePreset(this.textSize);
     this.resize();
     this.loadLogo();
     this.bindTouch();
@@ -1256,7 +1324,7 @@ export class Stage {
       drawButton(
         this,
         ctx,
-        { x: 48, y: 684, w: 34, h: 28 },
+        { x: 48, y: 678, w: 36, h: 34 },
         enabled ? '♪' : '✕',
         () => {
           if (awaiting || this.bgm.wasJustUnlocked()) {
@@ -1266,7 +1334,7 @@ export class Stage {
           }
         },
         {
-          fontSize: 15,
+          fontSize: 18,
           bg: playing ? '#241f44' : PALETTE.bgPanel,
           border: playing ? PALETTE.goldSoft : PALETTE.border,
           color: playing ? PALETTE.gold : PALETTE.textMuted,
@@ -1277,7 +1345,7 @@ export class Stage {
       return;
     }
 
-    const dockRect: Rect = { x: 48, y: 684, w: 192, h: 28 };
+    const dockRect: Rect = { x: 48, y: 678, w: 228, h: 34 };
     const pressed = this.isPressed(dockRect);
     const scale = this.getPressScale('bgm-dock', pressed);
     ctx.save();
@@ -1293,7 +1361,7 @@ export class Stage {
         dockRect.y,
         dockRect.w,
         dockRect.h,
-        14,
+        17,
         playing ? 'rgba(30, 26, 58, 0.92)' : 'rgba(20, 25, 46, 0.90)',
       );
       strokeRoundRect(
@@ -1302,19 +1370,19 @@ export class Stage {
         dockRect.y,
         dockRect.w,
         dockRect.h,
-        14,
+        17,
         playing ? PALETTE.violet : awaiting ? PALETTE.goldSoft : PALETTE.border,
         1.2,
       );
 
       // 3-bar equalizer (30fps ambient) or pulsing note
       const eqX = dockRect.x + 12;
-      const eqBaseY = dockRect.y + 20;
+      const eqBaseY = dockRect.y + 23;
       if (playing) {
         const now = Date.now();
         for (let i = 0; i < 3; i += 1) {
           const wave = minimal ? 0.7 : 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now * 0.008 + i * 1.9));
-          const bh = Math.max(4, Math.round(12 * wave));
+          const bh = Math.max(4, Math.round(13 * wave));
           ctx.fillStyle = PALETTE.gold;
           ctx.fillRect(eqX + i * 4.5, eqBaseY - bh, 2.8, bh);
         }
@@ -1326,11 +1394,11 @@ export class Stage {
           drawClippedText(
             ctx,
             enabled ? '♪' : '✕',
-            eqX + 6,
-            dockRect.y + 14.5,
-            16,
+            eqX + 7,
+            dockRect.y + 17.5,
+            18,
             enabled ? PALETTE.gold : PALETTE.textMuted,
-            '700 13px sans-serif',
+            '700 16px sans-serif',
             'center',
             'middle',
           );
@@ -1347,11 +1415,11 @@ export class Stage {
       drawClippedText(
         ctx,
         label,
-        dockRect.x + 32,
-        dockRect.y + 14.5,
-        dockRect.w - 42,
+        dockRect.x + 34,
+        dockRect.y + 17.5,
+        dockRect.w - 44,
         playing ? PALETTE.textMain : awaiting ? PALETTE.gold : PALETTE.textMuted,
-        '600 12px "PingFang SC", sans-serif',
+        '600 15px "PingFang SC", sans-serif',
         'left',
         'middle',
       );
@@ -1375,14 +1443,14 @@ export class Stage {
     drawButton(
       this,
       ctx,
-      { x: 246, y: 684, w: 32, h: 28 },
+      { x: 282, y: 678, w: 36, h: 34 },
       '⏭',
       () => {
         this.bgm.cycleTrack();
       },
       {
-        fontSize: 13,
-        radius: 14,
+        fontSize: 16,
+        radius: 17,
         bg: 'rgba(24, 29, 54, 0.92)',
         border: PALETTE.borderBright,
         color: PALETTE.textSub,
@@ -1423,9 +1491,10 @@ export class Stage {
 
     ctx.save();
     ctx.globalAlpha = alpha;
-    ctx.font = '600 16px "PingFang SC", "Microsoft YaHei", sans-serif';
-    const w = Math.min(720, Math.max(200, ctx.measureText(text).width + 44));
-    const h = 42;
+    const toastFont = '600 20px "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = resolveFontString(toastFont);
+    const w = Math.min(860, Math.max(240, ctx.measureText(text).width + 52));
+    const h = 50;
     const cx = VIRTUAL_W / 2;
     const y = 74 + slideY;
     if (scale !== 1) {
@@ -1434,9 +1503,9 @@ export class Stage {
       ctx.translate(-cx, -(y + h / 2));
     }
     const x = cx - w / 2;
-    fillRoundRect(ctx, x, y, w, h, 21, 'rgba(18, 22, 42, 0.95)');
-    strokeRoundRect(ctx, x, y, w, h, 21, PALETTE.gold, 1.5);
-    drawClippedText(ctx, text, cx, y + h / 2, w - 24, PALETTE.gold, '600 16px "PingFang SC", "Microsoft YaHei", sans-serif', 'center', 'middle');
+    fillRoundRect(ctx, x, y, w, h, 25, 'rgba(18, 22, 42, 0.95)');
+    strokeRoundRect(ctx, x, y, w, h, 25, PALETTE.gold, 1.5);
+    drawClippedText(ctx, text, cx, y + h / 2, w - 28, PALETTE.gold, toastFont, 'center', 'middle');
     ctx.restore();
   }
 
@@ -1445,13 +1514,13 @@ export class Stage {
     drawButton(
       this,
       ctx,
-      { x: 8, y: 684, w: 34, h: 28 },
+      { x: 8, y: 678, w: 36, h: 34 },
       '⚙',
       () => {
         this.cancelTouch();
         this.setSettingsOpen(!this.settingsOpen);
       },
-      { fontSize: 17, menuFeedback: true, menuCue: this.settingsOpen ? 'menu_close' : 'menu_open' },
+      { fontSize: 20, menuFeedback: true, menuCue: this.settingsOpen ? 'menu_close' : 'menu_open' },
     );
     const modalT = this.feedback.settings.quality === 'minimal'
       ? (this.settingsOpen ? 1 : 0)
@@ -1474,7 +1543,7 @@ export class Stage {
           onTap: () => { this.setSettingsOpen(false); },
         });
       }
-      const panel = { x: 364, y: 46, w: 552, h: 628 };
+      const panel = { x: 336, y: 20, w: 608, h: 680 };
       const scale = this.feedback.settings.quality === 'minimal' ? 1 : 0.94 + 0.06 * modalT;
       if (scale !== 1) {
         ctx.translate(panel.x + panel.w / 2, panel.y + panel.h / 2);
@@ -1485,9 +1554,10 @@ export class Stage {
       if (this.settingsOpen) {
         this.addHitRegion({ x: panel.x, y: panel.y, w: panel.w, h: panel.h, onTap: () => {} });
       }
-      drawClippedText(ctx, '动效、反馈与操作设置', 396, 82, 480, PALETTE.gold, '700 21px "PingFang SC", sans-serif');
+      drawClippedText(ctx, '显示、动效与操作设置', 368, 54, 520, PALETTE.gold, '700 24px "PingFang SC", sans-serif');
       const settings = this.feedback.settings;
       const rows: [string, string, () => void][] = [
+        ['文字字号', TEXT_SIZE_LABELS[this.textSize], () => { this.cycleTextSize(); }],
         ['动效品质', { standard: '标准', smooth: '流畅', minimal: '极简' }[settings.quality], () => {
           settings.quality = settings.quality === 'standard' ? 'smooth' : settings.quality === 'smooth' ? 'minimal' : 'standard';
           this.feedback.save();
@@ -1503,10 +1573,12 @@ export class Stage {
         ['经典招式盘', CLASSIC_WHEEL_LABELS[this.classicWheelLayout], () => { this.cycleClassicWheelLayout(); }],
       ];
       rows.forEach(([label, value, change], i) => {
-        const ry = 128 + i * 47;
-        drawClippedText(ctx, label, 396, ry, 250, PALETTE.textMain, '15px "PingFang SC", sans-serif');
-        drawButton(this, ctx, { x: 678, y: ry - 18, w: 204, h: 36 }, value, change, {
-          fontSize: 14,
+        const ry = 98 + i * 47;
+        drawClippedText(ctx, label, 368, ry, 280, PALETTE.textMain, '19px "PingFang SC", sans-serif');
+        drawButton(this, ctx, { x: 676, y: ry - 19, w: 236, h: 38 }, value, change, {
+          fontSize: 17,
+          border: i === 0 ? PALETTE.goldSoft : undefined,
+          color: i === 0 ? PALETTE.gold : undefined,
           menuFeedback: true,
           menuCue: 'menu_tab',
           disabled: !this.settingsOpen,
@@ -1515,10 +1587,10 @@ export class Stage {
       drawButton(
         this,
         ctx,
-        { x: 396, y: 612, w: 486, h: 42 },
+        { x: 368, y: 636, w: 544, h: 46 },
         '完成',
         () => { this.setSettingsOpen(false); },
-        { bg: PALETTE.violetDark, border: PALETTE.gold, menuFeedback: true, menuCue: 'menu_close', disabled: !this.settingsOpen },
+        { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 20, menuFeedback: true, menuCue: 'menu_close', disabled: !this.settingsOpen },
       );
     } finally {
       ctx.restore();

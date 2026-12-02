@@ -979,6 +979,24 @@
   padding: 5px 7px;
 }
 
+.ac-wiki-pop-skill.clickable {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ac-wiki-pop-skill.clickable:hover,
+.ac-wiki-pop-skill.clickable:focus-visible {
+  border-color: #a993f2;
+  background: #f4f0fe;
+  box-shadow: 0 1px 4px rgba(124, 92, 255, 0.12);
+  outline: none;
+}
+
 .ac-wiki-pop-skill-top {
   display: flex;
   justify-content: space-between;
@@ -1332,6 +1350,13 @@
   line-height: 1.5;
 }
 
+.ac-wiki-skill-hint {
+  margin-left: 8px;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: #7c6ca6;
+}
+
 .ac-wiki-skill-list {
   display: flex;
   flex-direction: column;
@@ -1343,6 +1368,28 @@
   border-radius: 8px;
   border: 1px solid #e6e1f2;
   background: #fff;
+}
+
+.ac-wiki-skill-row.clickable {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+}
+
+.ac-wiki-skill-row.clickable:hover,
+.ac-wiki-skill-row.clickable:focus-visible {
+  border-color: #8f74f0;
+  background: #faf8ff;
+  box-shadow: 0 2px 8px rgba(124, 92, 255, 0.12);
+  outline: none;
+}
+
+.ac-wiki-skill-row.clickable:active {
+  transform: translateY(0.5px);
 }
 
 .ac-wiki-skill-row p {
@@ -1369,6 +1416,7 @@
 .ac-wiki-skill-tags {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 5px;
   font-size: 0.72rem;
 }
@@ -1378,6 +1426,202 @@
   border-radius: 5px;
   background: #f3f0fa;
   color: #5a527a;
+}
+
+.ac-wiki-skill-tags > span.ac-wiki-skill-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: #efeafc;
+  color: #6346d1;
+  font-weight: 600;
+}
+
+/* Secondary Skill Detail Modal (overlays AutoChessWikiModal) */
+.ac-wiki-skill-modal-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(24, 18, 42, 0.42);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.ac-wiki-skill-modal {
+  --character: #7c5cff;
+  --line: #e6e1f2;
+  width: min(680px, calc(100vw - 24px));
+  max-height: 86dvh;
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+  border: 1px solid #dfd8f2;
+  border-top: 3px solid #7c5cff;
+  box-shadow: 0 20px 48px rgba(24, 18, 46, 0.28);
+}
+
+.ac-wiki-skill-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #e6e1f2;
+}
+
+.ac-wiki-skill-modal-title-wrap {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ac-wiki-skill-modal-title-wrap h3 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #362f4f;
+  line-height: 1.3;
+}
+
+.ac-wiki-skill-modal-owner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.76rem;
+  color: #5c5477;
+}
+
+.ac-wiki-skill-modal-phase {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #efeafc;
+  color: #6346d1;
+  font-weight: 600;
+}
+
+.ac-wiki-skill-modal-timing {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #f3f0fa;
+  color: #534c70;
+  font-weight: 600;
+}
+
+.ac-wiki-skill-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ac-wiki-skill-modal-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 8px;
+  border: 1px solid #e4dff2;
+  background: #faf8fe;
+}
+
+.ac-wiki-skill-modal-pos {
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  color: #696088;
+  padding: 0 4px;
+}
+
+.ac-wiki-skill-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.ac-wiki-skill-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 14px 0 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #51445f;
+  border: 1px solid #e6e1f2;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #e6e1f2;
+}
+
+.ac-wiki-skill-meta > div {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 8px;
+  padding: 9px 12px;
+  background: #f8f6fa;
+}
+
+.ac-wiki-skill-meta dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: #81738d;
+}
+
+.ac-wiki-skill-meta dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.ac-wiki-skill-facts {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #e6e1f2;
+}
+
+.ac-wiki-skill-mode-notes {
+  margin-top: 14px;
+  padding: 11px 14px;
+  border-radius: 9px;
+  border: 1px solid #f0d7a2;
+  background: #fffbeb;
+  color: #784c0c;
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.ac-wiki-skill-mode-notes h5 {
+  margin: 0 0 6px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #92400e;
+}
+
+.ac-wiki-skill-mode-notes ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.ac-wiki-skill-mode-notes li {
+  margin: 3px 0;
+}
+
+@media (max-width: 640px) {
+  .ac-wiki-skill-modal {
+    padding: 16px;
+  }
+  .ac-wiki-skill-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .ac-wiki-syn-grid {

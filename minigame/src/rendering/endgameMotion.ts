@@ -330,7 +330,7 @@ export class EndgameChoreographer {
     if (alpha <= 0.02 || dmg < 4) return;
     ctx.save();
     ctx.globalAlpha = alpha;
-    drawClippedText(ctx, `-${dmg}`, x, y - lift, 54, '#ff6d8d', '700 14px sans-serif', 'right', 'middle');
+    drawClippedText(ctx, `-${dmg}`, x, y - lift, 64, '#ff6d8d', '700 18px sans-serif', 'right', 'middle');
     ctx.restore();
   }
 }

@@ -1,5 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, BookOpen, BookText, Compass, Search, Shield, Sparkles, Star, Trophy, Wind, X } from 'lucide-react';
+import {
+  ArrowRight,
+  BookOpen,
+  BookText,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Info,
+  Search,
+  Shield,
+  Sparkles,
+  Star,
+  Trophy,
+  Wind,
+  X,
+} from 'lucide-react';
+import { EncyclopediaProse } from '../encyclopedia/EncyclopediaProse';
+import { resolveAutoChessSkillDetail } from '../encyclopedia/skillDetail';
+import '../encyclopedia/encyclopedia.css';
 import { AutoChessStoryReader } from './AutoChessStoryReader';
 import {
   AUTOCHESS_ROLE_LABELS,
@@ -52,11 +70,15 @@ export function AutoChessWikiModal({
   const [search, setSearch] = useState<string>('');
   const [phaseFilter, setPhaseFilter] = useState<string>('all');
   const [augFilter, setAugFilter] = useState<string>('');
+  const [selectedSkillKey, setSelectedSkillKey] = useState<{ name: string; phase: number } | null>(() =>
+    initialTarget?.skillName ? { name: initialTarget.skillName, phase: initialTarget.skillPhase ?? 0 } : null,
+  );
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLElement | null>(null);
   const articleRef = useRef<HTMLElement | null>(null);
 
   const selectUnit = (serial: string) => {
+    setSelectedSkillKey(null);
     setActiveSerial(serial);
     window.requestAnimationFrame(() => {
       const article = articleRef.current;
@@ -71,6 +93,7 @@ export function AutoChessWikiModal({
   };
 
   const openStory = (storyId: string, chapterId?: string) => {
+    setSelectedSkillKey(null);
     setActiveStoryId(storyId);
     setActiveChapterId(chapterId || '');
     setTab('stories');
@@ -83,6 +106,9 @@ export function AutoChessWikiModal({
     if (initialTarget.synergyId !== undefined) setActiveSynergy(initialTarget.synergyId);
     if (initialTarget.storyId !== undefined) setActiveStoryId(initialTarget.storyId);
     if (initialTarget.chapterId !== undefined) setActiveChapterId(initialTarget.chapterId);
+    setSelectedSkillKey(
+      initialTarget.skillName ? { name: initialTarget.skillName, phase: initialTarget.skillPhase ?? 0 } : null,
+    );
     setPhaseFilter('all');
   }, [initialTarget]);
 
@@ -92,11 +118,16 @@ export function AutoChessWikiModal({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key !== 'Escape') return;
+      if (selectedSkillKey) {
+        setSelectedSkillKey(null);
+      } else {
+        onClose();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, [onClose, selectedSkillKey]);
 
   const filteredUnits = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -149,6 +180,33 @@ export function AutoChessWikiModal({
     return currentUnit.skills.filter(s => String(s.phase) === phaseFilter);
   }, [currentUnit, phaseFilter]);
 
+  const selectedSkillEntry = useMemo(() => {
+    if (!selectedSkillKey || !currentUnit) return null;
+    const pool = shownSkills.length ? shownSkills : currentUnit.skills;
+    const exactIdx = pool.findIndex(
+      s => s.name === selectedSkillKey.name && s.phase === selectedSkillKey.phase,
+    );
+    if (exactIdx >= 0) {
+      return { skill: pool[exactIdx], list: pool, index: exactIdx };
+    }
+    const allIdx = currentUnit.skills.findIndex(
+      s => s.name === selectedSkillKey.name && s.phase === selectedSkillKey.phase,
+    );
+    if (allIdx >= 0) {
+      return { skill: currentUnit.skills[allIdx], list: currentUnit.skills, index: allIdx };
+    }
+    const byNameIdx = currentUnit.skills.findIndex(s => s.name === selectedSkillKey.name);
+    if (byNameIdx >= 0) {
+      return { skill: currentUnit.skills[byNameIdx], list: currentUnit.skills, index: byNameIdx };
+    }
+    return null;
+  }, [selectedSkillKey, currentUnit, shownSkills]);
+
+  const selectedSkillDetail = useMemo(() => {
+    if (!selectedSkillEntry || !currentUnit) return null;
+    return resolveAutoChessSkillDetail(catalog, currentUnit, selectedSkillEntry.skill);
+  }, [catalog, currentUnit, selectedSkillEntry]);
+
   const filteredAugments = useMemo(() => {
     const q = augFilter.trim().toLowerCase();
     if (!q) return augments;
@@ -188,7 +246,10 @@ export function AutoChessWikiModal({
               key={id}
               type="button"
               className={'ac-wiki-tab ' + (tab === id ? 'active' : '')}
-              onClick={() => setTab(id)}
+              onClick={() => {
+                setSelectedSkillKey(null);
+                setTab(id);
+              }}
             >
               {label}
             </button>
@@ -458,7 +519,10 @@ export function AutoChessWikiModal({
 
                     <section className="ac-wiki-section">
                       <div className="ac-section-head" style={{ marginBottom: 6 }}>
-                        <h4 style={{ margin: 0 }}>自走棋技能列表（真实射程）</h4>
+                        <h4 style={{ margin: 0 }}>
+                          自走棋技能列表（真实射程）
+                          <small className="ac-wiki-skill-hint">点击任意技能查看详解</small>
+                        </h4>
                         {phaseOptions.length > 1 && (
                           <div className="ac-wiki-filter-pills">
                             <button
@@ -483,7 +547,12 @@ export function AutoChessWikiModal({
                       </div>
                       <div className="ac-wiki-skill-list">
                         {shownSkills.map((sk, idx) => (
-                          <div key={`${sk.name}_${idx}`} className="ac-wiki-skill-row">
+                          <button
+                            key={`${sk.name}_${sk.phase}_${idx}`}
+                            type="button"
+                            className="ac-wiki-skill-row clickable"
+                            onClick={() => setSelectedSkillKey({ name: sk.name, phase: sk.phase })}
+                          >
                             <div className="ac-wiki-skill-head">
                               <strong>
                                 {sk.name}
@@ -494,10 +563,13 @@ export function AutoChessWikiModal({
                                 <span>{sk.mp_cost !== 0 && sk.mp_cost !== '' ? `${sk.mp_cost} MP` : '0 MP'}</span>
                                 <span>{sk.range ? `射程 ${sk.range} 格` : '自身/无限制'}</span>
                                 {sk.cooldown > 0 && <span>冷却 {sk.cooldown} 轮</span>}
+                                <span className="ac-wiki-skill-more">
+                                  查看详解 <ChevronRight size={12} />
+                                </span>
                               </div>
                             </div>
                             <p>{sk.summary}</p>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     </section>
@@ -696,6 +768,7 @@ export function AutoChessWikiModal({
               initialStoryId={activeStoryId}
               initialChapterId={activeChapterId}
               onOpenUnit={serial => {
+                setSelectedSkillKey(null);
                 setTab('units');
                 setActiveSerial(serial);
               }}
@@ -703,6 +776,116 @@ export function AutoChessWikiModal({
           </div>
         )}
       </section>
+
+      {selectedSkillDetail && selectedSkillEntry && currentUnit && (
+        <div
+          className="ac-wiki-skill-modal-scrim"
+          onClick={e => {
+            e.stopPropagation();
+            setSelectedSkillKey(null);
+          }}
+        >
+          <section
+            className={`modal ac-wiki-skill-modal cost-${currentUnit.cost}`}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${selectedSkillDetail.name} 技能详解`}
+            onClick={e => e.stopPropagation()}
+          >
+            <header className="ac-wiki-skill-modal-head">
+              <div className="ac-wiki-skill-modal-title-wrap">
+                <div className="ac-wiki-skill-modal-owner">
+                  <span className="ac-wiki-serial">{currentUnit.serial}</span>
+                  <span>{currentUnit.name}</span>
+                  <span className={`ac-wiki-cost cost-${currentUnit.cost}`}>{currentUnit.cost}费</span>
+                  {selectedSkillDetail.phaseLabel && (
+                    <span className="ac-wiki-skill-modal-phase">{selectedSkillDetail.phaseLabel}</span>
+                  )}
+                  <span className="ac-wiki-skill-modal-timing">{selectedSkillDetail.timing}</span>
+                </div>
+                <h3>{selectedSkillDetail.name}</h3>
+              </div>
+              <div className="ac-wiki-skill-modal-actions">
+                {selectedSkillEntry.list.length > 1 && (
+                  <div className="ac-wiki-skill-modal-nav" aria-label="切换技能">
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="上一个技能"
+                      title="上一个技能"
+                      onClick={() => {
+                        const list = selectedSkillEntry.list;
+                        const prev = list[(selectedSkillEntry.index - 1 + list.length) % list.length];
+                        setSelectedSkillKey({ name: prev.name, phase: prev.phase });
+                      }}
+                    >
+                      <ChevronLeft size={16} />
+                    </button>
+                    <span className="ac-wiki-skill-modal-pos">
+                      {selectedSkillEntry.index + 1}/{selectedSkillEntry.list.length}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="下一个技能"
+                      title="下一个技能"
+                      onClick={() => {
+                        const list = selectedSkillEntry.list;
+                        const next = list[(selectedSkillEntry.index + 1) % list.length];
+                        setSelectedSkillKey({ name: next.name, phase: next.phase });
+                      }}
+                    >
+                      <ChevronRight size={16} />
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="关闭技能详解"
+                  onClick={() => setSelectedSkillKey(null)}
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </header>
+
+            <div className="ac-wiki-skill-modal-body">
+              <EncyclopediaProse content={selectedSkillDetail.description} />
+
+              {selectedSkillDetail.parameters.length > 0 && (
+                <dl className="skill-meta ac-wiki-skill-meta">
+                  {selectedSkillDetail.parameters.map(({ label, value }, i) => (
+                    <div key={`${label}_${i}`}>
+                      <dt>{label}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+
+              {selectedSkillDetail.facts.length > 0 && (
+                <div className="skill-facts ac-wiki-skill-facts">
+                  <EncyclopediaProse content={selectedSkillDetail.facts} />
+                </div>
+              )}
+
+              {selectedSkillDetail.modeNotes.length > 0 && (
+                <div className="ac-wiki-skill-mode-notes">
+                  <h5>
+                    <Info size={14} /> {selectedSkillDetail.modeNotesTitle || '自走棋适配说明'}
+                  </h5>
+                  <ul>
+                    {selectedSkillDetail.modeNotes.map((note, idx) => (
+                      <li key={idx}>{note}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

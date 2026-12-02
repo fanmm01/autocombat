@@ -27,6 +27,7 @@ class ClassicUI:
             ('/classic/rooms/<code>/choices', 'choices', ['GET', 'POST']),
             ('/tournaments/<tid>/participation', 'participation', ['POST']),
             ('/classic/tournaments/<tid>/next', 'next_match', ['POST']),
+            ('/classic/tournaments/<tid>/cancel_prep', 'cancel_prep', ['POST']),
         ]:
             bp.add_url_rule('/api/ui' + path, 'classic_' + name, getattr(self, name), methods=methods)
 
@@ -328,12 +329,26 @@ class ClassicUI:
     def finish_tournament_room(self, t, current, meta):
         tour = self.c['tournaments']
         result = dict(meta['result'], **meta.get('settlement_replay', {}))
+        series_obj = next((s for s in t.get('series', []) if s['id'] == current.get('series')), None)
         if meta.get('requires_decision') and not t['classic']['sandbox']:
             t['classic']['pending_result'] = dict(match=current['match'], series=current['series'],
                                                  result=result, match_id=meta['id'])
+            if series_obj:
+                base = list(series_obj.get('score', [0, 0]))
+                if result.get('winner') == 'Y':
+                    base[0] += 1
+                elif result.get('winner') == 'X':
+                    base[1] += 1
+                meta['series_score'] = base
+                meta['series_best_of'] = series_obj.get('best_of')
+                self.store.put('classic_match', meta)
             t.update(status='paused', message='检测到本场操控了对手：接受转沙盒计入赛果，或丢弃赛果重打')
         else:
             tour.commit(t, current['match'], current['series'], result, meta['participated'])
+            if series_obj:
+                meta['series_score'] = list(series_obj.get('score', [0, 0]))
+                meta['series_best_of'] = series_obj.get('best_of')
+                self.store.put('classic_match', meta)
             t['status'] = 'paused'
         tour.save(t)
 
@@ -357,13 +372,13 @@ class ClassicUI:
             uid = entry['userId']
             result = []
             spells = {spell['index']: spell for spell in eng.load_spells(uid)}
+            from config.classic_play import smart_blood_param_candidates, smart_merged_option_order
             for skill in (snap.get('turn') or {}).get('skills', []):
                 if not skill['available']:
                     continue
                 command = skill['command']
                 if data and data.get('command') != command:
                     continue
-                modifier = {'params': data['params']} if 'params' in data else {}
                 if skill.get('merged_options') and not data:
                     resolved_options = []
                     union_targets = []
@@ -391,26 +406,68 @@ class ClassicUI:
                         elif self.can_preview(room, eng, dict(command=opt_cmd)):
                             resolved_options.append(dict(**opt, targets=[], recommended=''))
                     if resolved_options:
+                        resolved_options = smart_merged_option_order(eng, uid, skill['name'], resolved_options)
                         result.append({
                             **skill,
                             'targets': union_targets,
                             'recommended': resolved_options[0]['recommended'],
+                            'recommended_command': resolved_options[0]['command'],
                             'merged_options': resolved_options,
                         })
                     continue
                 spell = spells.get(skill['index'])
                 candidates = skill.get('revive_candidates') or [u['uid'] for u in snap['units']]
-                targets = [target for target in candidates
-                           if self.can_preview(room, eng, dict(command=command, target=target, **modifier))]
-                if targets:
-                    clone = c['clone_engine'](eng)
-                    recommended = clone._smart_target(uid, spell) if spell else targets[0]
-                    recommended = eng._resolve_uid(recommended) if recommended else None
-                    result.append(dict(**skill, targets=targets,
-                                       recommended=recommended if recommended in targets else targets[0]))
-                elif (spell and not skill.get('revive_candidates') and
-                      self.can_preview(room, eng, dict(command=command, **modifier))):
-                    result.append(dict(**skill, targets=[], recommended=''))
+                param_candidates = [data['params']] if 'params' in data else (
+                    smart_blood_param_candidates(eng, uid, spell)
+                    if skill.get('inputs') else [None]
+                )
+                matched = False
+                for chosen_params in param_candidates:
+                    cur_mod = {'params': chosen_params} if chosen_params else {}
+                    targets = [target for target in candidates
+                               if self.can_preview(room, eng, dict(command=command, target=target, **cur_mod))]
+                    if targets:
+                        clone = c['clone_engine'](eng)
+                        eval_spell = dict(spell, _blood_options=chosen_params) if (spell and chosen_params) else spell
+                        recommended = clone._smart_target(uid, eval_spell) if eval_spell else targets[0]
+                        recommended = eng._resolve_uid(recommended) if recommended else None
+                        if recommended not in targets:
+                            if skill.get('revive_candidates'):
+                                graves_by_uid = {g['uid']: g for g in snap.get('graveyard', []) if g.get('uid')}
+                                recommended = max(
+                                    targets,
+                                    key=lambda t: (graves_by_uid.get(t, {}).get('hp_max') or 0),
+                                )
+                            else:
+                                recommended = targets[0]
+                        rec_cmd = f".s{skill['index']}" if (chosen_params or {}).get('mode') == 'throw' else command
+                        entry_choice = {
+                            **skill,
+                            'targets': targets,
+                            'recommended': recommended,
+                            'recommended_command': rec_cmd,
+                        }
+                        if chosen_params:
+                            entry_choice['recommended_params'] = chosen_params
+                        result.append(entry_choice)
+                        matched = True
+                        break
+                    elif (spell and not skill.get('revive_candidates') and
+                          self.can_preview(room, eng, dict(command=command, **cur_mod))):
+                        rec_cmd = f".s{skill['index']}" if (chosen_params or {}).get('mode') == 'throw' else command
+                        entry_choice = {
+                            **skill,
+                            'targets': [],
+                            'recommended': '',
+                            'recommended_command': rec_cmd,
+                        }
+                        if chosen_params:
+                            entry_choice['recommended_params'] = chosen_params
+                        result.append(entry_choice)
+                        matched = True
+                        break
+                if matched:
+                    continue
             cached = dict(revision=room['revision'], choices=result)
             if not data:
                 room['_classic_choices'] = cached
@@ -587,4 +644,43 @@ class ClassicUI:
             tour.save(t)
             tour.threads.add(tid)
             threading.Thread(target=tour.run, args=(tid,), daemon=True).start()
+            return jsonify(tournament=tour.public(t))
+
+    def cancel_prep(self, tid):
+        data = self.c['body']()
+        tour = self.c['tournaments']
+        with tour.lock, self.c['guard'], self.c['ns']['_lock']:
+            t = tour.lookup(tid, write=True)
+            if not t.get('classic'):
+                raise BadRequest('请选择经典赛事')
+            current = t.get('current') or {}
+            room_code = current.get('room', '')
+            requested_room = data.get('room')
+            if requested_room and room_code and requested_room != room_code:
+                raise Conflict('当前赛事房间已变更，请刷新后重试')
+            room = self.c['rooms'].get(room_code) if room_code else None
+            if room:
+                meta = room.get('classic') or {}
+                if meta.get('started') or meta.get('started_once') or meta.get('participated') or meta.get('result'):
+                    raise Conflict('比赛已经开始，无法取消开战准备')
+                self.c['rooms'].pop(room['code'], None)
+                self.c['ns']['_battles'].pop(room['battle_id'], None)
+                self.c['ns']['_pending_reactions'].pop(room['battle_id'], None)
+                if meta.get('id'):
+                    self.store.delete('classic_match', meta['id'])
+            elif room_code and current.get('series'):
+                series_obj = next((s for s in t.get('series', []) if s['id'] == current['series']), None)
+                if series_obj:
+                    mid = self.tournament_match_id(t, series_obj)
+                    doc = self.store.get('classic_match', mid)
+                    if doc and (doc.get('started') or doc.get('started_once') or doc.get('participated') or doc.get('result')):
+                        raise Conflict('比赛已经开始，无法取消开战准备')
+                    if doc:
+                        self.store.delete('classic_match', mid)
+            t['current'] = None
+            if t.get('status') == 'watching':
+                t['status'] = 'paused'
+            t['classic'].pop('retry_series', None)
+            t['message'] = '已从开战准备返回赛图，本场尚未开始'
+            tour.save(t)
             return jsonify(tournament=tour.public(t))

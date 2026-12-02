@@ -506,3 +506,82 @@ def classic_turn_skills(engine, uid, raw_skills: list[dict]) -> list[dict]:
             continue
         result.append(s)
     return result
+
+
+def smart_blood_param_candidates(engine, uid, spell: dict) -> list[dict]:
+    """Ordered parameter candidates for one-click smart casting Y17 spells."""
+    if not engine or not spell or not engine._is_y17(uid):
+        return [{}]
+    base = engine._resolve_uid(uid)
+    kind = engine._y17_spell_kind(base, spell)
+    allowed = set(BLOOD_INPUTS.get(kind, {}))
+    if not allowed:
+        return [{}]
+    if kind == 'spear':
+        spears = engine._y17_spears(base)
+        acts = engine._get_my_actions(uid)
+        if spears and acts.get('主动', 0) > 0:
+            return [{'mode': 'throw'}, {'mode': 'create'}]
+        return [{'mode': 'create'}, {'mode': 'throw'}]
+    if kind in ('arcana', 'sacrifice', 'war'):
+        return [{}]
+    try:
+        raw = engine._y17_ai_options(base, spell) or {}
+    except Exception:
+        raw = {}
+    filtered = {k: v for k, v in raw.items() if k in allowed}
+    if filtered:
+        return [filtered, {}]
+    return [{}]
+
+
+def smart_merged_option_order(engine, uid, skill_name: str, options: list[dict]) -> list[dict]:
+    """Order merged sub-options so index 0 is the smartest one-click default."""
+    if len(options) <= 1:
+        return options
+    base = engine._resolve_uid(uid)
+    char = engine.get_char(base)
+    serial = getattr(char, 'serial', '') if char else ''
+    preferred_index = None
+
+    if serial == 'Y14':
+        if skill_name == '卡带切换':
+            phase = getattr(char, 'phase', 2)
+            dist = _nearest_enemy_dist(engine, base)
+            hp = engine._get_combat_hp(base) or 0
+            hp_max = max(1, char.get_attr('体力上限', hp) or hp)
+            if phase == 2:
+                preferred_index = 3 if hp * 2 <= hp_max else 1
+            elif phase == 1:
+                preferred_index = 2 if (dist is not None and dist <= 3) else 3
+            else:
+                preferred_index = 2 if (dist is not None and dist <= 3) else 1
+        elif skill_name == 'S弹幕':
+            rec = options[0].get('recommended')
+            tgt = engine.characters.get(engine._resolve_uid(rec)) if rec else None
+            dodge = tgt.get_attr('闪避', 50) if tgt else 50
+            preferred_index = 6 if dodge >= 65 else 5
+        elif skill_name == '三连斩':
+            rec = options[0].get('recommended')
+            tgt = engine.characters.get(engine._resolve_uid(rec)) if rec else None
+            dodge = tgt.get_attr('闪避', 50) if tgt else 50
+            can_counter = tgt.get_attr('可反击', 0) if tgt else 0
+            preferred_index = 15 if (dodge >= 60 or can_counter) else 14
+    elif serial == 'Y16':
+        if skill_name == '切换兵武':
+            _, _, energy_tier = engine._y16_resource_state(base)
+            dist = _nearest_enemy_dist(engine, base)
+            if energy_tier == 2:
+                preferred_index = 9  # 剑 -> 月光王座
+            elif dist is not None and dist > 6:
+                preferred_index = 8  # 弓 -> 远程
+            else:
+                preferred_index = 7  # 法杖 -> 充能/护盾
+        elif skill_name == '月影召唤':
+            _, moon_alive, _ = engine._y16_resource_state(base)
+            preferred_index = 3 if moon_alive else 2
+
+    if preferred_index is None:
+        return options
+    return sorted(options, key=lambda opt: 0 if opt.get('index') == preferred_index else 1)
+

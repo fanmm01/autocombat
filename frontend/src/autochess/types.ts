@@ -389,6 +389,8 @@ export interface AutoChessWikiSkill {
   range: number | null;
   cooldown: number;
   summary: string;
+  spell?: Record<string, unknown>;
+  autochess_notes?: string[];
 }
 
 export interface AutoChessUnitWiki {
@@ -415,6 +417,13 @@ export interface AutoChessUnitWiki {
   flying: boolean;
   tuning_notes: string[];
   star_stats: Record<string, AutoChessStarStat>;
+  attrs?: Record<string, number>;
+  str_attrs?: Record<string, string>;
+  passive_rules?: Record<string, unknown>;
+  blood_rules?: Record<string, unknown>;
+  initial_phase?: number;
+  initial_weapon?: string;
+  初始血液?: number;
   basic_attack: {
     skill_name: string;
     skill_val: number;
@@ -500,6 +509,8 @@ export interface AutoChessWikiTarget {
   synergyId?: string;
   storyId?: string;
   chapterId?: string;
+  skillName?: string;
+  skillPhase?: number;
 }
 
 export function resolveUnitWiki(catalog: AutoChessCatalog | null, serial: string): AutoChessUnitWiki | null {
@@ -553,6 +564,8 @@ export interface AutoChessCatalog {
   units: AutoChessUnitMeta[];
   available_emblems?: AutoChessEmblemOption[];
   wiki_units?: Record<string, AutoChessUnitWiki>;
+  summon_templates?: Record<string, Record<string, unknown>>;
+  item_templates?: Record<string, Record<string, unknown>>;
   story_index?: AutoChessStoryIndexItem[];
   synergies: AutoChessSynergyDef[];
   augments: AutoChessAugment[];

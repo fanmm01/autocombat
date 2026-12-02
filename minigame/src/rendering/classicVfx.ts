@@ -4,7 +4,7 @@ import { gridPoint, type Point } from '@shared/autochess/playback/visuals';
 import { drawMotif } from '@shared/autochess/playback/SignatureVfx';
 import type { ClassicCue } from './classicPlayback';
 import { CombatMotion, type Quality } from './combatMotion';
-import { drawClippedText, fillRoundRect, PALETTE, strokeRoundRect } from './ui';
+import { drawClippedText, fillRoundRect, PALETTE, resolveFontSize, strokeRoundRect } from './ui';
 
 export interface ClassicPose {
   unit: Unit; x: number; y: number; alpha: number; sx: number; sy: number; lagHp: number; shield: number;
@@ -119,7 +119,7 @@ export class ClassicVfx {
       glow.addColorStop(0, 'rgba(255, 166, 102, 0.28)'); glow.addColorStop(1, 'rgba(255, 166, 102, 0)');
       ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(point.x, point.y, cell * .52, 0, Math.PI * 2); ctx.fill();
       drawMotif(ctx, 'sun', point.x, point.y, cell * .4, quality === 'minimal' ? 0 : now / 4000);
-      drawClippedText(ctx, `夕阳 · ${Math.max(0, 3 - (snapshot.state.round - cast.round))}`, point.x, point.y + cell * .52, cell * 2, '#ffc495', '700 11px "PingFang SC", sans-serif', 'center');
+      drawClippedText(ctx, `夕阳 · ${Math.max(0, 3 - (snapshot.state.round - cast.round))}`, point.x, point.y + cell * .52, cell * 2.2, '#ffc495', '700 15px "PingFang SC", sans-serif', 'center');
       ctx.restore();
     }
     for (const chant of snapshot.chants ?? []) {
@@ -138,7 +138,7 @@ export class ClassicVfx {
         ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(point.x, point.y); ctx.lineTo(target.x, target.y); ctx.stroke();
         ctx.setLineDash([]);
       }
-      drawClippedText(ctx, `吟唱 ${chant.remaining ?? ''}`, point.x, point.y - cell * .50, cell * 2, '#dccaff', '700 11px "PingFang SC", sans-serif', 'center');
+      drawClippedText(ctx, `吟唱 ${chant.remaining ?? ''}`, point.x, point.y - cell * .50, cell * 2.2, '#dccaff', '700 15px "PingFang SC", sans-serif', 'center');
       ctx.restore();
     }
     const reaction = snapshot.reaction;
@@ -163,11 +163,11 @@ export class ClassicVfx {
       if (step.kind === 'round') {
         ctx.save();
         ctx.globalAlpha = quality === 'minimal' ? 0.95 : Math.sin(Math.min(1, t) * Math.PI);
-        const rw = Math.min(bounds.w - 24, 176), rh = 30;
+        const rw = Math.min(bounds.w - 24, 210), rh = 36;
         const rx = bounds.x + bounds.w / 2 - rw / 2, ry = bounds.y + 12;
-        fillRoundRect(ctx, rx, ry, rw, rh, 15, 'rgba(18, 22, 44, 0.92)');
-        strokeRoundRect(ctx, rx, ry, rw, rh, 15, PALETTE.gold, 1.4);
-        drawClippedText(ctx, label, bounds.x + bounds.w / 2, ry + rh / 2 + 0.5, rw - 16, PALETTE.gold, '700 15px "PingFang SC", sans-serif', 'center', 'middle');
+        fillRoundRect(ctx, rx, ry, rw, rh, 18, 'rgba(18, 22, 44, 0.92)');
+        strokeRoundRect(ctx, rx, ry, rw, rh, 18, PALETTE.gold, 1.4);
+        drawClippedText(ctx, label, bounds.x + bounds.w / 2, ry + rh / 2 + 0.5, rw - 16, PALETTE.gold, '700 19px "PingFang SC", sans-serif', 'center', 'middle');
         ctx.restore();
         continue;
       }
@@ -198,21 +198,25 @@ export class ClassicVfx {
       const pop = quality !== 'minimal' && (step.crit || isDamage) ? 1 + (1 - easeOut(Math.min(1, t * 4))) * (step.crit ? 0.34 : 0.16) : 1;
       if (pop !== 1) { ctx.translate(x, y); ctx.scale(pop, pop); ctx.translate(-x, -y); }
 
-      const fontSize = step.crit ? 18 : isDamage || isHeal ? 14 : 12;
+      const baseFs = step.crit ? 22 : isDamage || isHeal ? 18 : 16;
+      const fontSize = resolveFontSize(baseFs, { min: 13, max: 26 });
       const font = `700 ${fontSize}px "PingFang SC", sans-serif`;
       ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
       if (isTagPill) {
-        const pw = Math.min(Math.min(bounds.w - 16, 196), Math.max(46, ctx.measureText(label).width + 18));
-        const ph = 20;
-        fillRoundRect(ctx, x - pw / 2, y - ph / 2, pw, ph, ph / 2, 'rgba(14, 18, 36, 0.86)');
+        const pw = Math.min(Math.min(bounds.w - 16, 236), Math.max(54, ctx.measureText(label).width + 20));
+        const ph = fontSize + 8;
+        fillRoundRect(ctx, x - pw / 2, y - ph / 2, pw, ph, ph / 2, 'rgba(14, 18, 36, 0.88)');
         strokeRoundRect(ctx, x - pw / 2, y - ph / 2, pw, ph, ph / 2, 'rgba(244, 200, 106, 0.55)', 1);
-        drawClippedText(ctx, label, x, y + 0.5, pw - 10, color, font, 'center', 'middle');
+        ctx.fillStyle = color;
+        ctx.fillText(label, x, y + 0.5, pw - 10);
       } else {
-        ctx.lineWidth = step.crit ? 4.5 : 3.6;
+        const maxW = Math.min(bounds.w - 16, 240);
+        ctx.lineWidth = step.crit ? 4.8 : 3.8;
         ctx.strokeStyle = step.crit ? '#4a1829' : 'rgba(10, 13, 28, 0.92)';
-        ctx.strokeText(label, x, y);
-        drawClippedText(ctx, label, x, y, Math.min(bounds.w - 16, 220), color, font, 'center', 'middle');
+        ctx.strokeText(label, x, y, maxW);
+        ctx.fillStyle = color;
+        ctx.fillText(label, x, y, maxW);
       }
       ctx.restore();
     }

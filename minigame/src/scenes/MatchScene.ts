@@ -43,10 +43,13 @@ import {
   drawProgressBar,
   drawWrappedText,
   fillRoundRect,
+  getTextSizePreset,
   pointInRect,
+  resolveFontSize,
   roundRectPath,
   strokeRoundRect,
   tierColor,
+  type TextSizePreset,
 } from '../rendering/ui';
 import { VfxEngine } from '../rendering/vfx';
 import { WikiModal } from '../components/wikiModal';
@@ -118,6 +121,7 @@ interface BoardCacheMeta {
   canEditBoard: boolean;
   terrainSig: string;
   deploySig: string;
+  textSize: TextSizePreset;
   padLeft: number;
   padTop: number;
   canvas: WxCanvas;
@@ -1258,7 +1262,7 @@ export class MatchScene {
         cancel.y + cancel.h / 2,
         cancel.w - 24,
         cancelHover ? PALETTE.gold : PALETTE.textMain,
-        '700 17px "PingFang SC", sans-serif',
+        '700 20px "PingFang SC", sans-serif',
         'center',
         'middle',
       );
@@ -1296,7 +1300,7 @@ export class MatchScene {
           rect.y + rect.h / 2,
           rect.w - 60,
           sellHover ? '#ffe49e' : PALETTE.rose,
-          `700 ${sellHover ? 23 : 21}px "PingFang SC", sans-serif`,
+          `700 ${sellHover ? 25 : 23}px "PingFang SC", sans-serif`,
           'center',
           'middle',
         );
@@ -1324,7 +1328,7 @@ export class MatchScene {
       this.unitCustomImage(source.serial, 'Y', false, match),
     );
     if (source.kind === 'owned' && source.star > 1) {
-      drawClippedText(ctx, '★'.repeat(source.star), 0, -badgeR - 8, 56, PALETTE.gold, '700 11px sans-serif', 'center', 'middle');
+      drawClippedText(ctx, '★'.repeat(source.star), 0, -badgeR - 9, 64, PALETTE.gold, '700 15px sans-serif', 'center', 'middle');
     }
     ctx.restore();
   }
@@ -1420,7 +1424,7 @@ export class MatchScene {
         : isScouting
           ? 'rgba(176, 128, 240, 0.5)'
           : 'rgba(92, 225, 208, 0.36)';
-    ctx.fillRect(0, 58, 1280, 2);
+    ctx.fillRect(0, 62, 1280, 2);
   }
 
   render(): void {
@@ -1445,10 +1449,10 @@ export class MatchScene {
     if (prepShake !== 0) ctx.translate(prepShake, 0);
 
     this.renderTopHud(padX, rightX, m, now);
-    this.renderLeftSidebar(padX, 66, 206, 456, m, now);
-    this.renderCommandersStrip(rightX - 216, 66, 216, 456, m, now);
-    this.renderBoardArea(padX + 216, 66, rightX - padX - 442, 456, m, now);
-    this.renderBottomDock(padX, rightX, 532, 178, m, now);
+    this.renderLeftSidebar(padX, 68, 244, 446, m, now);
+    this.renderCommandersStrip(rightX - 244, 68, 244, 446, m, now);
+    this.renderBoardArea(padX + 252, 68, rightX - padX - 504, 446, m, now);
+    this.renderBottomDock(padX, rightX, 522, 188, m, now);
     ctx.restore();
 
     // L6: Cross-region preparation flights, 2-star / 3-star merges, sell coins, synergy links
@@ -1489,10 +1493,10 @@ export class MatchScene {
         ctx,
         this.economyNotice,
         this.goldHudPoint.x,
-        58 - easeOutCubic(et) * 20,
-        280,
+        62 - easeOutCubic(et) * 20,
+        300,
         PALETTE.gold,
-        '700 15px "PingFang SC", sans-serif',
+        '700 19px "PingFang SC", sans-serif',
         'center',
         'middle',
       );
@@ -1522,10 +1526,10 @@ export class MatchScene {
     }
 
     if (m.motion_protocol !== 1) {
-      drawClippedText(ctx, '服务器兼容模式 · 部分动效需更新后端', 1100, 708, 310, PALETTE.textMuted, '10px sans-serif', 'center', 'middle');
+      drawClippedText(ctx, '服务器兼容模式 · 部分动效需更新后端', 1080, 708, 360, PALETTE.textMuted, '13px sans-serif', 'center', 'middle');
     }
     if (m.phase === 'combat' && this.playback.stalled) {
-      drawClippedText(ctx, '同步战况中…', 640, 510, 260, PALETTE.textMuted, '12px sans-serif', 'center', 'middle');
+      drawClippedText(ctx, '同步战况中…', 640, 502, 280, PALETTE.textMuted, '16px sans-serif', 'center', 'middle');
     }
 
     // Diagonal astral combat opening ribbon banner
@@ -1570,11 +1574,11 @@ export class MatchScene {
       drawClippedText(
         ctx,
         `帧 ${this.playback.playedSeq}/${this.playback.receivedSeq} · 队列 ${this.playback.pending} · 追赶 ${this.playback.catchups} · 粒子 ${this.combatVfx.sparks.active} · 画质 ${this.quality} · 声道 ${stage.feedback.mixer.voices}`,
-        70,
+        94,
         708,
-        1100,
+        1060,
         PALETTE.textMuted,
-        '10px sans-serif',
+        '13px sans-serif',
       );
     }
   }
@@ -1625,28 +1629,28 @@ export class MatchScene {
     ctx.lineTo(640 + lineW / 2, cy + rh / 2);
     ctx.stroke();
 
-    drawClippedText(ctx, title, 640 + slide * 0.4, cy - 11, 560, accent, '700 24px "PingFang SC", sans-serif', 'center', 'middle');
-    drawClippedText(ctx, sub, 640 - slide * 0.4, cy + 17, 460, PALETTE.textMain, '600 13px "PingFang SC", sans-serif', 'center', 'middle');
+    drawClippedText(ctx, title, 640 + slide * 0.4, cy - 13, 620, accent, '700 26px "PingFang SC", sans-serif', 'center', 'middle');
+    drawClippedText(ctx, sub, 640 - slide * 0.4, cy + 19, 520, PALETTE.textMain, '600 17px "PingFang SC", sans-serif', 'center', 'middle');
     ctx.restore();
   }
 
   private renderTopHud(padX: number, rightX: number, m: AutoChessMatchState, now: number): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
-    fillRoundRect(ctx, 0, 0, 1280, 58, 0, 'rgba(16, 21, 42, 0.95)');
-    stage.drawTopbarSheen(ctx, 58);
+    fillRoundRect(ctx, 0, 0, 1280, 62, 0, 'rgba(16, 21, 42, 0.95)');
+    stage.drawTopbarSheen(ctx, 62);
     ctx.fillStyle = 'rgba(104, 124, 186, 0.35)';
-    ctx.fillRect(0, 57, 1280, 1);
+    ctx.fillRect(0, 61, 1280, 1);
 
     drawButton(
       stage,
       ctx,
-      { x: padX, y: 11, w: 80, h: 36 },
+      { x: padX, y: 12, w: 92, h: 38 },
       '← 大厅',
       () => {
         this.host.backToLobby();
       },
-      { fontSize: 13, menuFeedback: true, menuCue: 'menu_tab' },
+      { fontSize: 17, menuFeedback: true, menuCue: 'menu_tab' },
     );
 
     const modeLabel =
@@ -1680,36 +1684,37 @@ export class MatchScene {
     const rulesetPrefix = m.ruleset === 'half_hs' ? '半变身·' : '';
     drawPill(
       ctx,
-      padX + 86,
+      padX + 98,
       15,
-      128,
-      28,
+      152,
+      32,
       'rgba(156,134,236,0.16)',
       PALETTE.violet,
       `${rulesetPrefix}${modeLabel}·R${m.round_num}`,
       PALETTE.textMain,
-      11,
+      15,
     );
 
     // Phase pill with urgent breathing pulse
-    const phasePillX = padX + 220;
+    const phasePillX = padX + 256;
+    const phasePillW = 106;
     const pulse = this.quality === 'minimal' ? 0.5 : 0.5 + 0.5 * Math.sin(now / 180);
     if (urgentPhase && this.quality !== 'minimal') {
       ctx.save();
-      strokeRoundRect(ctx, phasePillX - 2, 13, 92, 32, 16, hexToRgba(PALETTE.rose, 0.35 + pulse * 0.5), 2);
+      strokeRoundRect(ctx, phasePillX - 2, 13, phasePillW + 4, 36, 18, hexToRgba(PALETTE.rose, 0.35 + pulse * 0.5), 2);
       ctx.restore();
     }
     drawPill(
       ctx,
       phasePillX,
       15,
-      88,
-      28,
+      phasePillW,
+      32,
       urgentPhase ? 'rgba(241, 108, 141, 0.22)' : 'rgba(92,225,208,0.12)',
       urgentPhase ? PALETTE.rose : PALETTE.cyan,
       phaseLabel,
       urgentPhase ? '#ff9db5' : PALETTE.cyan,
-      12,
+      16,
     );
 
     const isEliminated = this.isPlayerEliminated(m);
@@ -1717,11 +1722,11 @@ export class MatchScene {
 
     let rx = stage.topbarRightEdge;
     if (m.phase !== 'finished') {
-      rx -= 72;
+      rx -= 78;
       drawButton(
         stage,
         ctx,
-        { x: rx, y: 11, w: 72, h: 36 },
+        { x: rx, y: 12, w: 78, h: 38 },
         '投降',
         () => {
           void (async () => {
@@ -1730,45 +1735,45 @@ export class MatchScene {
             }
           })();
         },
-        { fontSize: 13, border: PALETTE.rose, color: PALETTE.rose, disabled: isEliminated, menuFeedback: true, menuCue: 'menu_open' },
+        { fontSize: 17, border: PALETTE.rose, color: PALETTE.rose, disabled: isEliminated, menuFeedback: true, menuCue: 'menu_open' },
       );
     }
 
     if (m.phase === 'prep') {
-      rx -= 88;
+      rx -= 104;
       drawButton(
         stage,
         ctx,
-        { x: rx, y: 11, w: 82, h: 36 },
+        { x: rx, y: 12, w: 98, h: 38 },
         '一键布阵',
         () => {
           void this.dispatchAction('auto_arrange', {}, true);
         },
-        { fontSize: 12, disabled: !canPrepAct || Boolean(m.lineup) || m.player.board.length === 0 },
+        { fontSize: 16, disabled: !canPrepAct || Boolean(m.lineup) || m.player.board.length === 0 },
       );
     } else if (m.phase === 'combat') {
       if (!this.room) {
-        rx -= 74;
+        rx -= 82;
         drawButton(
           stage,
           ctx,
-          { x: rx, y: 11, w: 68, h: 36 },
+          { x: rx, y: 12, w: 76, h: 38 },
           '跳过',
           () => {
             void this.dispatchAction('resolve_combat', {}, true);
           },
-          { fontSize: 13, border: PALETTE.goldSoft, color: PALETTE.gold },
+          { fontSize: 17, border: PALETTE.goldSoft, color: PALETTE.gold },
         );
-        rx -= 78;
+        rx -= 94;
         drawButton(
           stage,
           ctx,
-          { x: rx, y: 11, w: 72, h: 36 },
+          { x: rx, y: 12, w: 88, h: 38 },
           `${this.combatSpeed}× 速度`,
           () => {
             this.combatSpeed = this.combatSpeed === 1 ? 2 : this.combatSpeed === 2 ? 4 : 1;
           },
-          { fontSize: 12, border: PALETTE.cyan, color: PALETTE.cyan },
+          { fontSize: 16, border: PALETTE.cyan, color: PALETTE.cyan },
         );
       } else {
         const aliveHumans = (m.commanders || []).filter(c => c.is_human && !c.eliminated);
@@ -1779,17 +1784,17 @@ export class MatchScene {
           : skippedCount > 0
             ? `跳过(${skippedCount}/${Math.max(1, aliveHumans.length)})`
             : '跳过战斗';
-        rx -= 116;
+        rx -= 130;
         drawButton(
           stage,
           ctx,
-          { x: rx, y: 11, w: 110, h: 36 },
+          { x: rx, y: 12, w: 124, h: 38 },
           skipLabel,
           () => {
             void this.dispatchAction('skip_combat', { skip: !mySkipped }, true);
           },
           {
-            fontSize: 12,
+            fontSize: 16,
             bg: mySkipped ? '#2d365a' : PALETTE.bgCard,
             border: mySkipped ? PALETTE.borderBright : PALETTE.goldSoft,
             color: mySkipped ? PALETTE.textSub : PALETTE.gold,
@@ -1801,37 +1806,39 @@ export class MatchScene {
 
     // Structured dynamic player status capsules in the center HUD region
     const p = m.player;
-    const statsStartX = phasePillX + 94;
+    const statsStartX = phasePillX + phasePillW + 8;
     const availW = Math.max(180, rx - statsStartX - 8);
     const minimal = this.quality === 'minimal';
     const hpVal = this.lastHp.value(now, minimal);
     const goldVal = this.lastGold.value(now, minimal);
 
-    if (availW >= 340) {
+    if (availW >= 320) {
       let cx = statsStartX;
+      const capGap = 6;
+      const capScale = Math.min(1, (availW - capGap * 3) / 384);
 
       // 1. HP Capsule
-      const hpW = 86;
+      const hpW = Math.floor(92 * capScale);
       const hpHitFlash = !minimal && now - this.playerHpFlashAt < 450 ? 1 - (now - this.playerHpFlashAt) / 450 : 0;
-      this.hpHudPoint = { x: cx + hpW / 2, y: 29 };
-      fillRoundRect(ctx, cx, 13, hpW, 32, 9, hpHitFlash > 0 ? hexToRgba(PALETTE.rose, 0.25 + hpHitFlash * 0.4) : 'rgba(22, 30, 54, 0.85)');
-      strokeRoundRect(ctx, cx, 13, hpW, 32, 9, hpHitFlash > 0 ? PALETTE.rose : p.hp <= 25 ? PALETTE.rose : 'rgba(72, 214, 141, 0.5)', 1.2);
-      drawClippedText(ctx, `♥ ${hpVal}`, cx + hpW / 2, 29.5, hpW - 10, p.hp <= 25 ? '#ff8ba7' : PALETTE.emerald, '700 13px sans-serif', 'center', 'middle');
-      cx += hpW + 6;
+      this.hpHudPoint = { x: cx + hpW / 2, y: 31 };
+      fillRoundRect(ctx, cx, 12, hpW, 38, 10, hpHitFlash > 0 ? hexToRgba(PALETTE.rose, 0.25 + hpHitFlash * 0.4) : 'rgba(22, 30, 54, 0.85)');
+      strokeRoundRect(ctx, cx, 12, hpW, 38, 10, hpHitFlash > 0 ? PALETTE.rose : p.hp <= 25 ? PALETTE.rose : 'rgba(72, 214, 141, 0.5)', 1.2);
+      drawClippedText(ctx, `♥ ${hpVal}`, cx + hpW / 2, 31.5, hpW - 8, p.hp <= 25 ? '#ff8ba7' : PALETTE.emerald, '700 17px sans-serif', 'center', 'middle');
+      cx += hpW + capGap;
 
       // 2. Gold Capsule (with rolling number + interest pips)
-      const goldW = 88;
+      const goldW = Math.floor(96 * capScale);
       const goldPulse = minimal ? 0 : this.lastGold.pulse(now);
-      this.goldHudPoint = { x: cx + goldW / 2, y: 29 };
+      this.goldHudPoint = { x: cx + goldW / 2, y: 31 };
       ctx.save();
       if (goldPulse > 0) {
-        ctx.translate(cx + goldW / 2, 29);
+        ctx.translate(cx + goldW / 2, 31);
         ctx.scale(1 + goldPulse * 0.09, 1 + goldPulse * 0.09);
-        ctx.translate(-(cx + goldW / 2), -29);
+        ctx.translate(-(cx + goldW / 2), -31);
       }
-      fillRoundRect(ctx, cx, 13, goldW, 32, 9, 'rgba(38, 30, 18, 0.82)');
-      strokeRoundRect(ctx, cx, 13, goldW, 32, 9, goldPulse > 0 ? '#ffe699' : PALETTE.goldSoft, 1.3);
-      drawClippedText(ctx, `${goldVal} G`, cx + goldW / 2, 24.5, goldW - 10, PALETTE.gold, '700 13px sans-serif', 'center', 'middle');
+      fillRoundRect(ctx, cx, 12, goldW, 38, 10, 'rgba(38, 30, 18, 0.82)');
+      strokeRoundRect(ctx, cx, 12, goldW, 38, 10, goldPulse > 0 ? '#ffe699' : PALETTE.goldSoft, 1.3);
+      drawClippedText(ctx, `${goldVal} G`, cx + goldW / 2, 25.5, goldW - 8, PALETTE.gold, '700 17px sans-serif', 'center', 'middle');
       // Interest pips
       const maxInt = Math.min(7, p.max_interest || 5);
       const curInt = Math.min(maxInt, Math.floor(p.gold / 10));
@@ -1839,58 +1846,59 @@ export class MatchScene {
       const pipStart = cx + (goldW - pipSpan) / 2 + 3;
       for (let i = 0; i < maxInt; i += 1) {
         ctx.beginPath();
-        ctx.arc(pipStart + i * 7, 38.5, 2.2, 0, Math.PI * 2);
+        ctx.arc(pipStart + i * 7, 42.5, 2.2, 0, Math.PI * 2);
         ctx.fillStyle = i < curInt ? PALETTE.gold : 'rgba(115, 126, 166, 0.35)';
         ctx.fill();
       }
       ctx.restore();
-      cx += goldW + 6;
+      cx += goldW + capGap;
 
       // 3. Level & XP Progress Capsule
-      const lvW = 94;
+      const lvW = Math.floor(106 * capScale);
       const lvFlash = !minimal && now - this.levelUpAt < 650 ? 1 - (now - this.levelUpAt) / 650 : 0;
-      fillRoundRect(ctx, cx, 13, lvW, 32, 9, lvFlash > 0 ? hexToRgba(PALETTE.gold, 0.2 + lvFlash * 0.28) : 'rgba(22, 30, 54, 0.85)');
-      strokeRoundRect(ctx, cx, 13, lvW, 32, 9, lvFlash > 0 ? PALETTE.gold : 'rgba(156, 134, 236, 0.55)', 1.2);
+      fillRoundRect(ctx, cx, 12, lvW, 38, 10, lvFlash > 0 ? hexToRgba(PALETTE.gold, 0.2 + lvFlash * 0.28) : 'rgba(22, 30, 54, 0.85)');
+      strokeRoundRect(ctx, cx, 12, lvW, 38, 10, lvFlash > 0 ? PALETTE.gold : 'rgba(156, 134, 236, 0.55)', 1.2);
       drawClippedText(
         ctx,
         `Lv.${p.level} ${p.xp_to_next > 0 ? `${p.xp}/${p.xp_to_next}` : 'MAX'}`,
         cx + lvW / 2,
-        24,
-        lvW - 10,
+        25,
+        lvW - 8,
         PALETTE.textMain,
-        '700 11px sans-serif',
+        '700 15px sans-serif',
         'center',
         'middle',
       );
       const xpRatio = p.xp_to_next > 0 ? p.xp / Math.max(1, p.xp_to_next) : 1;
-      drawProgressBar(ctx, cx + 8, 35, lvW - 16, 4.5, xpRatio, '#10152a', PALETTE.violet, 2);
-      cx += lvW + 6;
+      drawProgressBar(ctx, cx + 8, 39.5, lvW - 16, 4.5, xpRatio, '#10152a', PALETTE.violet, 2);
+      cx += lvW + capGap;
 
       // 4. Population Capsule (pulses gently when player has empty slot + bench units in prep)
-      const popW = 74;
+      const popW = Math.floor(90 * capScale);
       const hasOpenSlot = m.phase === 'prep' && !m.lineup && p.board.length < p.max_pop && p.bench.length > 0;
       const popPulse = hasOpenSlot && !minimal ? 0.5 + 0.5 * Math.sin(now / 260) : 0;
-      fillRoundRect(ctx, cx, 13, popW, 32, 9, hasOpenSlot ? hexToRgba(PALETTE.cyan, 0.12 + popPulse * 0.14) : 'rgba(22, 30, 54, 0.85)');
-      strokeRoundRect(ctx, cx, 13, popW, 32, 9, hasOpenSlot ? PALETTE.cyan : PALETTE.borderBright, hasOpenSlot ? 1.5 : 1.1);
-      drawClippedText(ctx, `人口 ${p.board.length}/${p.max_pop}`, cx + popW / 2, 29.5, popW - 8, hasOpenSlot ? PALETTE.cyan : PALETTE.textMain, '700 12px "PingFang SC", sans-serif', 'center', 'middle');
-      cx += popW + 6;
+      fillRoundRect(ctx, cx, 12, popW, 38, 10, hasOpenSlot ? hexToRgba(PALETTE.cyan, 0.12 + popPulse * 0.14) : 'rgba(22, 30, 54, 0.85)');
+      strokeRoundRect(ctx, cx, 12, popW, 38, 10, hasOpenSlot ? PALETTE.cyan : PALETTE.borderBright, hasOpenSlot ? 1.5 : 1.1);
+      drawClippedText(ctx, `人口 ${p.board.length}/${p.max_pop}`, cx + popW / 2, 31.5, popW - 6, hasOpenSlot ? PALETTE.cyan : PALETTE.textMain, '700 16px "PingFang SC", sans-serif', 'center', 'middle');
+      cx += popW + capGap;
 
       // 5. Streak Badge (if room permits and streak != 0)
       const remW = rx - 8 - cx;
-      if (remW >= 58) {
+      if (remW >= 72) {
         const winStreak = p.streak >= 2;
         const lossStreak = p.streak <= -2;
         const sColor = winStreak ? '#ff9d47' : lossStreak ? '#78d2ff' : PALETTE.textSub;
         const sText = p.streak > 0 ? `🔥${p.streak}连胜` : p.streak < 0 ? `❄${Math.abs(p.streak)}连败` : '连胜 0';
-        fillRoundRect(ctx, cx, 13, Math.min(76, remW), 32, 9, winStreak ? 'rgba(255, 145, 55, 0.16)' : lossStreak ? 'rgba(110, 200, 255, 0.14)' : 'rgba(22, 30, 54, 0.72)');
-        strokeRoundRect(ctx, cx, 13, Math.min(76, remW), 32, 9, winStreak || lossStreak ? sColor : PALETTE.border, 1.1);
-        drawClippedText(ctx, sText, cx + Math.min(76, remW) / 2, 29.5, Math.min(76, remW) - 8, sColor, '700 11px "PingFang SC", sans-serif', 'center', 'middle');
+        const sw = Math.min(92, remW);
+        fillRoundRect(ctx, cx, 12, sw, 38, 10, winStreak ? 'rgba(255, 145, 55, 0.16)' : lossStreak ? 'rgba(110, 200, 255, 0.14)' : 'rgba(22, 30, 54, 0.72)');
+        strokeRoundRect(ctx, cx, 12, sw, 38, 10, winStreak || lossStreak ? sColor : PALETTE.border, 1.1);
+        drawClippedText(ctx, sText, cx + sw / 2, 31.5, sw - 6, sColor, '700 15px "PingFang SC", sans-serif', 'center', 'middle');
       }
     } else {
       // Compact fallback for narrow topbarRightEdge
-      this.goldHudPoint = { x: statsStartX + 90, y: 29 };
+      this.goldHudPoint = { x: statsStartX + 90, y: 31 };
       const statsText = `♥${hpVal} · ${goldVal}G · Lv.${p.level} · 人口${p.board.length}/${p.max_pop}`;
-      drawClippedText(ctx, statsText, statsStartX, 29, availW, PALETTE.gold, '700 13px "PingFang SC", sans-serif');
+      drawClippedText(ctx, statsText, statsStartX, 31, availW, PALETTE.gold, '700 17px "PingFang SC", sans-serif');
     }
     void rightX;
   }
@@ -1907,7 +1915,7 @@ export class MatchScene {
       strokeRoundRect(ctx, x + 2, y + 2, w - 4, 248, 12, PALETTE.gold, 2);
       ctx.restore();
     }
-    drawClippedText(ctx, '当前羁绊', x + 14, y + 22, w - 28, PALETTE.textMain, '700 15px "PingFang SC", sans-serif');
+    drawClippedText(ctx, '当前羁绊', x + 14, y + 22, w - 28, PALETTE.textMain, '700 19px "PingFang SC", sans-serif');
 
     const synergies = m.lineup?.synergies ?? m.player.synergies ?? [];
     const maxSynergyRows = 6;
@@ -1920,14 +1928,14 @@ export class MatchScene {
         ctx,
         m.lineup ? '当前阵容暂无羁绊' : '上阵棋子激活羁绊',
         x + 14,
-        y + 54,
+        y + 56,
         w - 28,
         PALETTE.textMuted,
-        '12px "PingFang SC", sans-serif',
+        '16px "PingFang SC", sans-serif',
       );
     } else {
       synergies.slice(0, maxSynergyRows).forEach((s, idx) => {
-        const sy = y + 40 + idx * 36;
+        const sy = y + 38 + idx * 36;
         const active = Boolean(s.active_tier);
         const theme = SYNERGY_THEMES[s.id] ?? { color: PALETTE.gold, motif: 'star' as const };
         const upAt = this.upgradedSynergies.get(s.id) ?? -Infinity;
@@ -1938,16 +1946,16 @@ export class MatchScene {
         ctx.save();
         if (upT < 1) {
           const pop = 1 + Math.sin(upT * Math.PI) * 0.06;
-          ctx.translate(x + w / 2, sy + 15);
+          ctx.translate(x + w / 2, sy + 16);
           ctx.scale(pop, pop);
-          ctx.translate(-(x + w / 2), -(sy + 15));
+          ctx.translate(-(x + w / 2), -(sy + 16));
         }
         fillRoundRect(
           ctx,
           x + 10,
           sy,
           w - 20,
-          30,
+          32,
           8,
           isHighlighted ? hexToRgba(theme.color, 0.24) : active ? hexToRgba(theme.color, 0.14) : 'rgba(22, 29, 52, 0.85)',
         );
@@ -1956,30 +1964,30 @@ export class MatchScene {
           x + 10,
           sy,
           w - 20,
-          30,
+          32,
           8,
           isHighlighted ? PALETTE.gold : active ? hexToRgba(theme.color, 0.78) : PALETTE.border,
           isHighlighted || upT < 1 ? 1.7 : 1,
         );
         if (upT < 1) {
-          drawShimmerSweep(ctx, x + 10, sy, w - 20, 30, 8, upT, '#ffe699', 0.42);
+          drawShimmerSweep(ctx, x + 10, sy, w - 20, 32, 8, upT, '#ffe699', 0.42);
         }
 
         // Mini thematic motif emblem on left of synergy row
         ctx.save();
         ctx.strokeStyle = active ? liftHex(theme.color, 0.2) : PALETTE.textMuted;
         ctx.lineWidth = 1.4;
-        drawMotif(ctx, theme.motif, x + 24, sy + 15, 7, 0);
+        drawMotif(ctx, theme.motif, x + 24, sy + 16, 7.5, 0);
         ctx.restore();
 
         drawClippedText(
           ctx,
           `${s.name} ${s.count}${s.next_tier ? `/${s.next_tier}` : ''}`,
           x + 38,
-          sy + 15.5,
-          w - 56,
+          sy + 16.5,
+          w - 52,
           active ? liftHex(theme.color, 0.3) : PALETTE.textSub,
-          '700 12px "PingFang SC", sans-serif',
+          '700 16px "PingFang SC", sans-serif',
         );
         ctx.restore();
 
@@ -1989,7 +1997,7 @@ export class MatchScene {
             x: x + 10,
             y: sy,
             w: w - 20,
-            h: 30,
+            h: 32,
             onTap: () => {
               if (this.highlightedSynergyId === s.id) {
                 this.highlightedSynergyId = null;
@@ -2006,7 +2014,7 @@ export class MatchScene {
     // Selected unit inspector card at bottom of left sidebar
     const sel = this.selectedOwnedUnit(m);
     const cardY = y + h - 186;
-    drawGlassPanel(ctx, { x: x + 10, y: cardY, w: w - 20, h: 176 }, {
+    drawGlassPanel(ctx, { x: x + 10, y: cardY, w: w - 20, h: 178 }, {
       radius: 10,
       fill: 'rgba(24, 31, 56, 0.92)',
       border: sel ? costColor(sel.cost) : PALETTE.border,
@@ -2017,14 +2025,14 @@ export class MatchScene {
         ctx,
         m.lineup
           ? '点击排行切换视角，切回自己后可调整站位。'
-          : '操作提示：\n• 拖拽或点击棋子调整站位\n• 点击上方羁绊高亮同系棋子\n• 拖拽至底部红区可出售',
-        x + 20,
-        cardY + 18,
-        w - 40,
-        22,
+          : '操作提示：\n• 拖拽或点击棋子调整站位\n• 点击上方羁绊高亮同系\n• 拖拽至底部红区可出售',
+        x + 18,
+        cardY + 14,
+        w - 36,
+        25,
         PALETTE.textSub,
-        '12px "PingFang SC", sans-serif',
-        5,
+        '16px "PingFang SC", sans-serif',
+        6,
       );
       return;
     }
@@ -2032,39 +2040,39 @@ export class MatchScene {
     drawClippedText(
       ctx,
       `${sel.name} ${'★'.repeat(sel.star)}`,
-      x + 20,
-      cardY + 22,
-      w - 92,
+      x + 18,
+      cardY + 23,
+      w - 94,
       costColor(sel.cost),
-      '700 15px "PingFang SC", sans-serif',
+      '700 19px "PingFang SC", sans-serif',
     );
     drawButton(
       stage,
       ctx,
-      { x: x + w - 66, y: cardY + 10, w: 48, h: 24 },
+      { x: x + w - 74, y: cardY + 9, w: 56, h: 28 },
       '详情',
       () => {
         this.wikiModal.open('units', sel.serial);
       },
-      { fontSize: 11, border: PALETTE.cyan, color: PALETTE.cyan, radius: 6 },
+      { fontSize: 15, border: PALETTE.cyan, color: PALETTE.cyan, radius: 7 },
     );
     drawClippedText(
       ctx,
       `${AUTOCHESS_ROLE_LABELS[sel.role] || sel.role} · ${sel.traits.join('/')} · 射程${sel.range}`,
-      x + 20,
-      cardY + 44,
-      w - 40,
+      x + 18,
+      cardY + 48,
+      w - 36,
       PALETTE.textSub,
-      '12px "PingFang SC", sans-serif',
+      '15px "PingFang SC", sans-serif',
     );
     drawClippedText(
       ctx,
       `位置：${sel.location === 'board' ? sel.coord : `备战席#${(sel.bench_idx ?? 0) + 1}`}`,
-      x + 20,
-      cardY + 66,
-      w - 40,
+      x + 18,
+      cardY + 71,
+      w - 36,
       PALETTE.textMuted,
-      '12px "PingFang SC", sans-serif',
+      '15px "PingFang SC", sans-serif',
     );
 
     const isEliminated = this.isPlayerEliminated(m);
@@ -2078,52 +2086,52 @@ export class MatchScene {
     drawButton(
       stage,
       ctx,
-      { x: x + 18, y: cardY + 84, w: w - 36, h: 36 },
+      { x: x + 16, y: cardY + 89, w: w - 32, h: 37 },
       `姿态：${stanceLabel} (切换)`,
       () => {
         const nextStance = STANCE_ORDER[(STANCE_ORDER.indexOf(sel.stance) + 1) % STANCE_ORDER.length];
         void this.dispatchAction('set_stance', { unit_id: sel.id, stance: nextStance }, true);
       },
-      { fontSize: 12, border: stanceBorder, disabled: !canPrepAct },
+      { fontSize: 16, border: stanceBorder, disabled: !canPrepAct },
     );
 
     if (sel.location === 'board') {
       drawButton(
         stage,
         ctx,
-        { x: x + 18, y: cardY + 128, w: (w - 42) / 2, h: 36 },
+        { x: x + 16, y: cardY + 132, w: (w - 38) / 2, h: 37 },
         benchFull ? '备战已满' : '撤回席',
         () => {
           const uid = sel.id;
           this.selectedUnitId = null;
           void this.dispatchAction('recall', { unit_id: uid }, true);
         },
-        { fontSize: 12, disabled: !canPrepAct || benchFull },
+        { fontSize: 16, disabled: !canPrepAct || benchFull },
       );
       drawButton(
         stage,
         ctx,
-        { x: x + 24 + (w - 42) / 2, y: cardY + 128, w: (w - 42) / 2, h: 36 },
+        { x: x + 22 + (w - 38) / 2, y: cardY + 132, w: (w - 38) / 2, h: 37 },
         '出售',
         () => {
           const uid = sel.id;
           this.selectedUnitId = null;
           void this.dispatchAction('sell', { unit_id: uid }, true);
         },
-        { fontSize: 12, border: PALETTE.rose, color: PALETTE.rose, disabled: !canPrepAct },
+        { fontSize: 16, border: PALETTE.rose, color: PALETTE.rose, disabled: !canPrepAct },
       );
     } else {
       drawButton(
         stage,
         ctx,
-        { x: x + 18, y: cardY + 128, w: w - 36, h: 36 },
+        { x: x + 16, y: cardY + 132, w: w - 32, h: 37 },
         '出售该棋子',
         () => {
           const uid = sel.id;
           this.selectedUnitId = null;
           void this.dispatchAction('sell', { unit_id: uid }, true);
         },
-        { fontSize: 12, border: PALETTE.rose, color: PALETTE.rose, disabled: !canPrepAct },
+        { fontSize: 16, border: PALETTE.rose, color: PALETTE.rose, disabled: !canPrepAct },
       );
     }
   }
@@ -2135,18 +2143,18 @@ export class MatchScene {
     drawGlassPanel(ctx, { x, y, w, h }, { radius: 13 });
     drawClippedText(
       ctx,
-      this.room ? '玩家排行 (点击观战)' : '指挥官排行 (点击查看 / 观战)',
+      this.room ? '玩家排行 (点击观战)' : '指挥官排行 (点击观战)',
       x + 14,
       y + 22,
       w - 28,
       PALETTE.textMain,
-      '700 14px "PingFang SC", sans-serif',
+      '700 18px "PingFang SC", sans-serif',
     );
 
     const list = m.commanders || [];
     const maxRows = Math.min(8, list.length);
-    const rowH = Math.min(48, Math.floor((h - 46) / Math.max(1, maxRows)) - 4);
-    const pitch = rowH + 4;
+    const rowH = Math.min(47, Math.floor((h - 44) / Math.max(1, maxRows)) - 3);
+    const pitch = rowH + 3;
     this.endgame.syncCommanders(list.slice(0, maxRows), y + 38, pitch, now, this.quality);
     this.commanderPoints.clear();
 
@@ -2200,32 +2208,32 @@ export class MatchScene {
         ctx,
         `${c.name}${c.is_human && !isMe ? ' [人]' : ''}`,
         rx + 8,
-        ry + rowH * 0.34,
-        w - 86,
+        ry + rowH * 0.36,
+        w - 94,
         labelColor,
-        '700 12px "PingFang SC", sans-serif',
+        '700 16px "PingFang SC", sans-serif',
       );
 
       if (c.eliminated) {
         ctx.save();
         const sx = rx + w - 42;
-        const sy = ry + rowH * 0.34;
+        const sy = ry + rowH * 0.36;
         if (anim.elimStampScale !== 1) {
           ctx.translate(sx, sy);
           ctx.scale(anim.elimStampScale, anim.elimStampScale);
           ctx.translate(-sx, -sy);
         }
-        drawClippedText(ctx, `#${c.placement || '-'}`, rx + w - 28, sy, 56, PALETTE.rose, '700 12px sans-serif', 'right', 'middle');
+        drawClippedText(ctx, `#${c.placement || '-'}`, rx + w - 26, sy, 64, PALETTE.rose, '700 16px sans-serif', 'right', 'middle');
         ctx.restore();
       } else {
         drawClippedText(
           ctx,
           `${c.hp}HP`,
-          rx + w - 28,
-          ry + rowH * 0.34,
-          62,
+          rx + w - 26,
+          ry + rowH * 0.36,
+          72,
           c.hp <= 25 ? PALETTE.rose : PALETTE.emerald,
-          '700 12px sans-serif',
+          '700 16px sans-serif',
           'right',
           'middle',
         );
@@ -2234,11 +2242,11 @@ export class MatchScene {
       // Smooth HP bar with amber ghost trail
       const barW = w - 36;
       const maxHp = Math.max(1, c.max_hp);
-      drawProgressBar(ctx, rx + 8, ry + rowH - 10, barW, 4.5, anim.lagHp / maxHp, '#101528', '#f4dca1', 2);
+      drawProgressBar(ctx, rx + 8, ry + rowH - 9.5, barW, 4.5, anim.lagHp / maxHp, '#101528', '#f4dca1', 2);
       drawProgressBar(
         ctx,
         rx + 8,
-        ry + rowH - 10,
+        ry + rowH - 9.5,
         barW,
         4.5,
         c.hp / maxHp,
@@ -2267,11 +2275,11 @@ export class MatchScene {
       drawButton(
         stage,
         ctx,
-        { x: x + 10, y: y + 40 + maxRows * pitch, w: w - 20, h: 40 },
+        { x: x + 10, y: y + 40 + maxRows * pitch, w: w - 20, h: 42 },
         wave.name,
         () => this.selectSpectate(wave.id),
         {
-          fontSize: 12,
+          fontSize: 16,
           border: m.watching_cid === wave.id ? PALETTE.gold : PALETTE.border,
         },
       );
@@ -2293,6 +2301,7 @@ export class MatchScene {
       .map(k => `${k}:${terrain[k]}`)
       .join(',');
     const deploySig = deployColsY.join(',');
+    const textSize = getTextSizePreset();
 
     if (
       this.boardCache &&
@@ -2303,13 +2312,14 @@ export class MatchScene {
       this.boardCache.cellSize === cellSize &&
       this.boardCache.canEditBoard === canEditBoard &&
       this.boardCache.terrainSig === terrainSig &&
-      this.boardCache.deploySig === deploySig
+      this.boardCache.deploySig === deploySig &&
+      this.boardCache.textSize === textSize
     ) {
       return this.boardCache;
     }
 
-    const padLeft = 24;
-    const padTop = 22;
+    const padLeft = 28;
+    const padTop = 26;
     const gridW = cols * cellSize;
     const gridH = rows * cellSize;
     const canvas = wx.createCanvas();
@@ -2323,10 +2333,10 @@ export class MatchScene {
     strokeRoundRect(cctx, padLeft - 2, padTop - 2, gridW + 4, gridH + 4, 6, 'rgba(98, 120, 184, 0.45)', 1.4);
 
     for (let r = 0; r < rows; r += 1) {
-      drawClippedText(cctx, String(r + 1), padLeft - 12, padTop + r * cellSize + cellSize / 2, 16, PALETTE.textMuted, '600 11px sans-serif', 'center', 'middle');
+      drawClippedText(cctx, String(r + 1), padLeft - 14, padTop + r * cellSize + cellSize / 2, 22, PALETTE.textMuted, '600 15px sans-serif', 'center', 'middle');
       for (let c = 0; c < cols; c += 1) {
         if (r === 0) {
-          drawClippedText(cctx, String.fromCharCode(65 + c), padLeft + c * cellSize + cellSize / 2, padTop - 10, 18, PALETTE.textMuted, '600 11px sans-serif', 'center', 'middle');
+          drawClippedText(cctx, String.fromCharCode(65 + c), padLeft + c * cellSize + cellSize / 2, padTop - 12, 22, PALETTE.textMuted, '600 15px sans-serif', 'center', 'middle');
         }
         const coord = formatCoord(c, r);
         const cx = padLeft + c * cellSize;
@@ -2377,7 +2387,7 @@ export class MatchScene {
 
         if (terr) {
           const terrTag = terr === 'wall' ? '墙' : terr === 'cover' ? '掩' : '脉';
-          drawClippedText(cctx, terrTag, cx + cellSize - 8, cy + 10, 14, 'rgba(255,255,255,0.34)', '600 10px sans-serif', 'center', 'middle');
+          drawClippedText(cctx, terrTag, cx + cellSize - 10, cy + 12, 18, 'rgba(255,255,255,0.42)', '600 14px sans-serif', 'center', 'middle');
         }
       }
     }
@@ -2404,6 +2414,7 @@ export class MatchScene {
       canEditBoard,
       terrainSig,
       deploySig,
+      textSize,
       padLeft,
       padTop,
       canvas,
@@ -2454,14 +2465,14 @@ export class MatchScene {
           : `${m.arena_name} · ${this.selectedUnitId ? '点击己方蓝色格部署或点击棋子换位' : '拖拽或点击棋子调整站位'}`;
 
     if (m.lineup) {
-      drawClippedText(ctx, `${m.lineup.name} · ${bannerText}`, x + 14, y + 18, w - 118, '#cbbdff', '600 13px "PingFang SC", sans-serif');
-      drawButton(stage, ctx, { x: x + w - 98, y: y + 6, w: 84, h: 24 }, '切回自己', () => this.selectSpectate(m.player.id), { fontSize: 11, border: PALETTE.gold, color: PALETTE.gold });
+      drawClippedText(ctx, `${m.lineup.name} · ${bannerText}`, x + 14, y + 19, w - 126, '#cbbdff', '600 17px "PingFang SC", sans-serif');
+      drawButton(stage, ctx, { x: x + w - 106, y: y + 5, w: 94, h: 28 }, '切回自己', () => this.selectSpectate(m.player.id), { fontSize: 15, border: PALETTE.gold, color: PALETTE.gold });
     } else {
-      drawClippedText(ctx, bannerText, x + w / 2, y + 16, w - 32, m.phase === 'combat' ? PALETTE.textMain : PALETTE.textSub, '600 13px "PingFang SC", sans-serif', 'center', 'middle');
+      drawClippedText(ctx, bannerText, x + w / 2, y + 17, w - 32, m.phase === 'combat' ? PALETTE.textMain : PALETTE.textSub, '600 17px "PingFang SC", sans-serif', 'center', 'middle');
     }
 
     if (m.phase === 'combat' && combatSnap) {
-      this.combatVfx.renderTugOfWarBar(ctx, x, y + 29, w);
+      this.combatVfx.renderTugOfWarBar(ctx, x, y + 32, w);
     }
 
     // Spectate directional wipe transition
@@ -2700,8 +2711,22 @@ export class MatchScene {
       ctx.fill();
       ctx.stroke();
 
-      drawClippedText(ctx, '★'.repeat(u.star), center.x, center.y - radius - 7, cellSize, u.star >= 3 ? '#ffe699' : PALETTE.gold, '700 10px sans-serif', 'center', 'middle');
-      drawClippedText(ctx, u.name, center.x, center.y + radius + 5, cellSize + 8, PALETTE.textMain, '600 11px "PingFang SC", sans-serif', 'center', 'middle');
+      drawClippedText(ctx, '★'.repeat(u.star), center.x, center.y - radius - 8, cellSize + 8, u.star >= 3 ? '#ffe699' : PALETTE.gold, '700 14px sans-serif', 'center', 'middle');
+      const prepNameFs = resolveFontSize(15, { min: 12, max: 18 });
+      const prepNameY = center.y + radius + 7;
+      const prepMaxW = cellSize + 18;
+      let prepEstW = 0;
+      for (let ci = 0; ci < u.name.length; ci += 1) {
+        prepEstW += u.name.charCodeAt(ci) > 0x7f ? prepNameFs : prepNameFs * 0.6;
+      }
+      const prepPillW = Math.min(prepMaxW + 6, Math.max(28, prepEstW + 8));
+      const prepPillH = prepNameFs + 4;
+      fillRoundRect(ctx, center.x - prepPillW / 2, prepNameY - prepPillH / 2, prepPillW, prepPillH, 4, 'rgba(8, 11, 24, 0.78)');
+      ctx.font = `700 ${prepNameFs}px "PingFang SC", sans-serif`;
+      ctx.fillStyle = PALETTE.textMain;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(u.name, center.x, prepNameY + 0.5, prepMaxW);
       ctx.restore();
     }
   }
@@ -2859,18 +2884,20 @@ export class MatchScene {
       }
 
       // Star badge (for 2-star / 3-star champions) + lightweight pill-backed name (zero strokeText / measureText)
-      const nameY = center.y - radius - 7;
+      const nameFs = resolveFontSize(14, { min: 11, max: 17 });
+      const nameY = center.y - radius - 9;
       const isActor = u.uid === activeActorUid;
       const starPrefix = !u.is_summon && star >= 2 ? `${'★'.repeat(star)} ` : '';
       const displayLabel = `${starPrefix}${u.name}`;
-      const maxLabelW = cellSize + 14;
+      const maxLabelW = cellSize + 20;
       let estW = 0;
       for (let ci = 0; ci < displayLabel.length; ci += 1) {
-        estW += displayLabel.charCodeAt(ci) > 0x7f ? 10 : 6;
+        estW += displayLabel.charCodeAt(ci) > 0x7f ? nameFs : nameFs * 0.6;
       }
-      const pillW = Math.min(maxLabelW + 6, Math.max(24, estW + 8));
-      fillRoundRect(ctx, center.x - pillW / 2, nameY - 6.5, pillW, 13, 3.5, 'rgba(8, 11, 24, 0.74)');
-      ctx.font = '700 10px "PingFang SC", sans-serif';
+      const pillW = Math.min(maxLabelW + 8, Math.max(28, estW + 10));
+      const pillH = nameFs + 5;
+      fillRoundRect(ctx, center.x - pillW / 2, nameY - pillH / 2, pillW, pillH, 4, 'rgba(8, 11, 24, 0.78)');
+      ctx.font = `700 ${nameFs}px "PingFang SC", sans-serif`;
       ctx.fillStyle = isActor ? PALETTE.gold : PALETTE.textMain;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -2895,12 +2922,12 @@ export class MatchScene {
     // Top row inside dock: Bench slots
     const benchCap = p.bench_capacity ?? 6;
     const benchCount = Math.max(8, benchCap);
-    const benchAreaW = totalW - 240;
-    const slotGap = 8;
+    const benchAreaW = totalW - 232;
+    const slotGap = 7;
     const slotW = Math.floor((benchAreaW - (benchCount - 1) * slotGap) / benchCount);
-    const slotH = 54;
-    const bx0 = padX + 14;
-    const by0 = y + 10;
+    const slotH = 60;
+    const bx0 = padX + 12;
+    const by0 = y + 9;
 
     const ownedAll = this.allOwnedUnits(m);
 
@@ -2955,25 +2982,25 @@ export class MatchScene {
         const bounce = this.uiMotion.landingScale(unit.id, now, this.quality);
         ctx.save();
         if (bounce.sx !== 1 || bounce.sy !== 1) {
-          ctx.translate(sx + 22, by0 + slotH / 2);
+          ctx.translate(sx + 19, by0 + slotH / 2);
           ctx.scale(bounce.sx, bounce.sy);
-          ctx.translate(-(sx + 22), -(by0 + slotH / 2));
+          ctx.translate(-(sx + 19), -(by0 + slotH / 2));
         }
         badgeSpriteCache.draw(
           ctx,
-          sx + 22,
+          sx + 19,
           by0 + slotH / 2,
-          15,
+          14,
           this.unitEmblem(unit.serial),
           this.unitAccent(unit.serial),
           unit.star >= 3 ? '#ffe081' : undefined,
           this.unitCustomImage(unit.serial, 'Y', false, m),
         );
         ctx.restore();
-        drawClippedText(ctx, unit.name, sx + 42, by0 + 18, slotW - 48, PALETTE.textMain, '700 12px "PingFang SC", sans-serif');
-        drawClippedText(ctx, `${'★'.repeat(unit.star)} ${unit.cost}G`, sx + 42, by0 + 38, slotW - 48, unit.star >= 3 ? '#ffe699' : PALETTE.gold, '600 11px sans-serif');
+        drawClippedText(ctx, unit.name, sx + 37, by0 + 20, slotW - 41, PALETTE.textMain, '700 16px "PingFang SC", sans-serif');
+        drawClippedText(ctx, `${'★'.repeat(unit.star)} ${unit.cost}G`, sx + 37, by0 + 43, slotW - 41, unit.star >= 3 ? '#ffe699' : PALETTE.gold, '600 15px sans-serif');
       } else {
-        drawClippedText(ctx, locked ? '未解锁' : `席${i + 1}`, sx + slotW / 2, by0 + slotH / 2, slotW - 8, locked ? PALETTE.textMuted : '#3f4a70', '11px sans-serif', 'center', 'middle');
+        drawClippedText(ctx, locked ? '未解锁' : `席${i + 1}`, sx + slotW / 2, by0 + slotH / 2, slotW - 8, locked ? PALETTE.textMuted : '#48547d', '15px sans-serif', 'center', 'middle');
       }
     }
 
@@ -2993,7 +3020,7 @@ export class MatchScene {
       drawButton(
         stage,
         ctx,
-        { x: readyBtnX, y: by0, w: 196, h: slotH },
+        { x: readyBtnX, y: by0, w: 198, h: slotH },
         label,
         () => {
           void this.dispatchAction('ready_combat', this.room ? { ready: !p.ready } : {}, true);
@@ -3001,7 +3028,7 @@ export class MatchScene {
         {
           bg: p.ready ? '#2d365a' : '#1b644a',
           border: p.ready ? PALETTE.borderBright : PALETTE.emerald,
-          fontSize: 16,
+          fontSize: 20,
           disabled: isEliminated || hasPendingAugments,
         },
       );
@@ -3016,7 +3043,7 @@ export class MatchScene {
       drawButton(
         stage,
         ctx,
-        { x: readyBtnX, y: by0, w: 196, h: slotH },
+        { x: readyBtnX, y: by0, w: 198, h: slotH },
         nextLabel,
         () => {
           void this.dispatchAction('ready_next', this.room ? { ready: !p.next_ready } : {}, true);
@@ -3024,7 +3051,7 @@ export class MatchScene {
         {
           bg: p.next_ready ? '#2d365a' : PALETTE.violetDark,
           border: p.next_ready ? PALETTE.borderBright : PALETTE.gold,
-          fontSize: 15,
+          fontSize: 19,
           disabled: isEliminated,
         },
       );
@@ -3035,16 +3062,16 @@ export class MatchScene {
             ? '已跳过 · 等待结算'
             : '战斗演算中…'
           : '已结束';
-      drawButton(stage, ctx, { x: readyBtnX, y: by0, w: 196, h: slotH }, combatWaitLabel, () => {}, {
+      drawButton(stage, ctx, { x: readyBtnX, y: by0, w: 198, h: slotH }, combatWaitLabel, () => {}, {
         disabled: true,
-        fontSize: 14,
+        fontSize: 18,
       });
     }
 
     // Bottom row: Economy buttons + 5 Shop Cards
-    const ctrlX = padX + 14;
-    const shopY = y + 74;
-    const ctrlH = 92;
+    const ctrlX = padX + 12;
+    const shopY = y + 78;
+    const ctrlH = 100;
 
     const xpMaxed = p.xp_to_next <= 0;
     const xpNoGold = !xpMaxed && p.gold < 4;
@@ -3052,7 +3079,7 @@ export class MatchScene {
     drawButton(
       stage,
       ctx,
-      { x: ctrlX, y: shopY, w: 126, h: 42 },
+      { x: ctrlX, y: shopY, w: 132, h: 47 },
       xpMaxed ? '已达满级' : '升级 +4XP',
       () => {
         void this.dispatchAction('buy_xp', {}, true);
@@ -3060,7 +3087,7 @@ export class MatchScene {
       {
         sublabel: xpMaxed ? '满级' : xpNoGold && canPrepAct ? '4 金币 · 不足' : '4 金币',
         sublabelColor: xpNoGold && canPrepAct ? '#c8647e' : undefined,
-        fontSize: 13,
+        fontSize: 17,
         disabled: buyXpDisabled,
       },
     );
@@ -3072,7 +3099,7 @@ export class MatchScene {
     drawButton(
       stage,
       ctx,
-      { x: ctrlX, y: shopY + 48, w: 126, h: 44 },
+      { x: ctrlX, y: shopY + 53, w: 132, h: 47 },
       rerollLabel,
       () => {
         void this.dispatchAction('reroll', {}, true);
@@ -3080,7 +3107,7 @@ export class MatchScene {
       {
         sublabel: hasFreeReroll ? '0 金币' : rerollNoGold && canPrepAct ? '2 金币 · 不足' : '2 金币',
         sublabelColor: rerollNoGold && canPrepAct ? '#c8647e' : undefined,
-        fontSize: 13,
+        fontSize: 17,
         border: hasFreeReroll && canPrepAct ? PALETTE.cyan : undefined,
         disabled: rerollDisabled,
       },
@@ -3089,28 +3116,28 @@ export class MatchScene {
     drawButton(
       stage,
       ctx,
-      { x: ctrlX + 134, y: shopY, w: 72, h: 92 },
+      { x: ctrlX + 138, y: shopY, w: 74, h: ctrlH },
       p.shop_locked ? '已锁定' : '锁定',
       () => {
         void this.dispatchAction('lock_shop', {}, true);
       },
       {
         sublabel: '商店',
-        fontSize: 13,
+        fontSize: 17,
         bg: p.shop_locked ? '#3c2e1c' : PALETTE.bgCard,
         border: p.shop_locked ? PALETTE.gold : PALETTE.borderBright,
         disabled: !canPrepAct,
       },
     );
 
-    const shopStartX = ctrlX + 216;
-    const shopTotalW = rightX - 14 - shopStartX;
-    const cardGap = 10;
+    const shopStartX = ctrlX + 220;
+    const shopTotalW = rightX - 12 - shopStartX;
+    const cardGap = 9;
     const cardW = Math.floor((shopTotalW - 4 * cardGap) / 5);
     const benchFull = p.bench.length >= benchCap;
     const boardFull = p.board.length >= p.max_pop;
 
-    this.shopDragRect = { x: ctrlX, y: shopY, w: rightX - 14 - ctrlX, h: ctrlH };
+    this.shopDragRect = { x: ctrlX, y: shopY, w: rightX - 12 - ctrlX, h: ctrlH };
     this.shopPoints.clear();
 
     for (let i = 0; i < 5; i += 1) {
@@ -3134,7 +3161,7 @@ export class MatchScene {
       if (!slot || slot.bought) {
         fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#12172b');
         strokeRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, '#232b47', 1);
-        drawClippedText(ctx, slot?.bought ? '已购入' : '空槽', cx + cardW / 2, shopY + ctrlH / 2, cardW - 12, '#434d73', '13px "PingFang SC", sans-serif', 'center', 'middle');
+        drawClippedText(ctx, slot?.bought ? '已购入' : '空槽', cx + cardW / 2, shopY + ctrlH / 2, cardW - 12, '#434d73', '17px "PingFang SC", sans-serif', 'center', 'middle');
         ctx.restore();
         continue;
       }
@@ -3156,19 +3183,19 @@ export class MatchScene {
         ctx.globalAlpha *= 0.42;
         badgeSpriteCache.draw(
           ctx,
-          cx + 26,
-          shopY + 28,
-          16,
+          cx + 24,
+          shopY + 26,
+          15,
           this.unitEmblem(slot.serial),
           this.unitAccent(slot.serial),
           undefined,
           this.unitCustomImage(slot.serial, 'Y', false, m),
         );
-        drawClippedText(ctx, slot.name, cx + 50, shopY + 22, cardW - 92, PALETTE.textMuted, '700 14px "PingFang SC", sans-serif');
-        drawClippedText(ctx, slot.traits.join(' · '), cx + 12, shopY + 54, cardW - 24, PALETTE.textMuted, '12px "PingFang SC", sans-serif');
+        drawClippedText(ctx, slot.name, cx + 45, shopY + 24, cardW - 88, PALETTE.textMuted, '700 18px "PingFang SC", sans-serif');
+        drawClippedText(ctx, slot.traits.join(' · '), cx + 10, shopY + 56, cardW - 20, PALETTE.textMuted, '16px "PingFang SC", sans-serif');
         ctx.restore();
 
-        drawClippedText(ctx, `${slot.cost}G`, cx + cardW - 12, shopY + 22, 42, canPrepAct && cantAfford ? '#d96480' : '#5b6482', '700 14px sans-serif', 'right', 'middle');
+        drawClippedText(ctx, `${slot.cost}G`, cx + cardW - 10, shopY + 24, 46, canPrepAct && cantAfford ? '#d96480' : '#5b6482', '700 18px sans-serif', 'right', 'middle');
 
         let bottomText: string;
         let bottomColor: string;
@@ -3182,7 +3209,7 @@ export class MatchScene {
           bottomText = slot.hint ? `▲ ${slot.hint}` : AUTOCHESS_ROLE_LABELS[slot.role] || slot.role;
           bottomColor = '#4d5673';
         }
-        drawClippedText(ctx, bottomText, cx + 12, shopY + 76, cardW - 24, bottomColor, '700 11px "PingFang SC", sans-serif');
+        drawClippedText(ctx, bottomText, cx + 10, shopY + 82, cardW - 20, bottomColor, '700 15px "PingFang SC", sans-serif');
       } else {
         fillRoundRect(ctx, cx, shopY, cardW, ctrlH, 10, willMergeThree ? '#2a224a' : 'rgba(28, 36, 64, 0.96)');
         // Cost-colored top rarity bar
@@ -3208,17 +3235,17 @@ export class MatchScene {
 
         badgeSpriteCache.draw(
           ctx,
-          cx + 26,
-          shopY + 28,
-          16,
+          cx + 24,
+          shopY + 26,
+          15,
           this.unitEmblem(slot.serial),
           this.unitAccent(slot.serial),
           undefined,
           this.unitCustomImage(slot.serial, 'Y', false, m),
         );
-        drawClippedText(ctx, slot.name, cx + 50, shopY + 22, cardW - 92, PALETTE.textMain, '700 14px "PingFang SC", sans-serif');
-        drawClippedText(ctx, `${slot.cost}G`, cx + cardW - 12, shopY + 22, 42, PALETTE.gold, '700 14px sans-serif', 'right', 'middle');
-        drawClippedText(ctx, slot.traits.join(' · '), cx + 12, shopY + 54, cardW - 24, PALETTE.textSub, '12px "PingFang SC", sans-serif');
+        drawClippedText(ctx, slot.name, cx + 45, shopY + 24, cardW - 88, PALETTE.textMain, '700 18px "PingFang SC", sans-serif');
+        drawClippedText(ctx, `${slot.cost}G`, cx + cardW - 10, shopY + 24, 46, PALETTE.gold, '700 18px sans-serif', 'right', 'middle');
+        drawClippedText(ctx, slot.traits.join(' · '), cx + 10, shopY + 56, cardW - 20, PALETTE.textSub, '16px "PingFang SC", sans-serif');
 
         const footerText = willMergeThree
           ? '★ 追三听牌!'
@@ -3228,7 +3255,7 @@ export class MatchScene {
               ? `▲ ${slot.hint}`
               : AUTOCHESS_ROLE_LABELS[slot.role] || slot.role;
         const footerColor = willMergeThree ? '#ffe699' : willMerge || slot.hint ? PALETTE.gold : PALETTE.textMuted;
-        drawClippedText(ctx, footerText, cx + 12, shopY + 76, cardW - 24, footerColor, '700 11px "PingFang SC", sans-serif');
+        drawClippedText(ctx, footerText, cx + 10, shopY + 82, cardW - 20, footerColor, '700 15px "PingFang SC", sans-serif');
 
         stage.addHitRegion({
           x: cx,
@@ -3262,30 +3289,30 @@ export class MatchScene {
     fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 18, 0.82)');
     stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => {} });
 
-    drawClippedText(ctx, '星序海克斯祝福 · 请选择一项强化', 640, 114, 620, PALETTE.gold, '700 24px "PingFang SC", sans-serif', 'center', 'middle');
+    drawClippedText(ctx, '星序海克斯祝福 · 请选择一项强化', 640, 96, 720, PALETTE.gold, '700 26px "PingFang SC", sans-serif', 'center', 'middle');
     const leftSec = this.getPrepRemainingSec(m);
     if (leftSec !== null) {
       drawClippedText(
         ctx,
         `剩余 ${leftSec} 秒，超时自动选择第一项祝福并开战`,
         640,
-        146,
-        600,
+        132,
+        680,
         leftSec <= 5 ? PALETTE.rose : PALETTE.textSub,
-        '600 13px "PingFang SC", sans-serif',
+        '600 17px "PingFang SC", sans-serif',
         'center',
         'middle',
       );
     }
 
-    const cardW = 300;
-    const cardH = 348;
-    const gap = 28;
+    const cardW = 324;
+    const cardH = 392;
+    const gap = 26;
     const startX = (1280 - (choices.length * cardW + (choices.length - 1) * gap)) / 2;
 
     choices.forEach((aug, idx) => {
       const cx = startX + idx * (cardW + gap);
-      const cy = 172;
+      const cy = 160;
       const theme = AUGMENT_THEMES[aug.tier ?? ''] ?? { color: PALETTE.gold, motif: 'star' as const };
       const cardT = minimal ? 1 : clamp01((now - this.augmentModalAt - idx * 80) / 280);
       const liftY = minimal ? 0 : (1 - easeOutBack(cardT, 1.3)) * 34;
@@ -3306,22 +3333,22 @@ export class MatchScene {
         roundRectPath(ctx, cx, cy, cardW, cardH, 16);
         ctx.clip();
         ctx.fillStyle = hexToRgba(theme.color, 0.12);
-        ctx.fillRect(cx, cy, cardW, 74);
+        ctx.fillRect(cx, cy, cardW, 78);
 
         ctx.globalAlpha = 0.11;
         ctx.strokeStyle = theme.color;
         ctx.lineWidth = 2;
-        drawMotif(ctx, theme.motif, cx + cardW - 58, cy + 78, 42, 0);
+        drawMotif(ctx, theme.motif, cx + cardW - 58, cy + 82, 42, 0);
         ctx.restore();
       }
 
-      drawPill(ctx, cx + 22, cy + 24, 90, 26, hexToRgba(theme.color, 0.18), theme.color, aug.tier || '星序祝福', liftHex(theme.color, 0.35), 12);
-      drawClippedText(ctx, aug.name, cx + 22, cy + 78, cardW - 44, PALETTE.textMain, '700 20px "PingFang SC", sans-serif');
-      drawWrappedText(ctx, aug.desc || '', cx + 22, cy + 114, cardW - 44, 24, PALETTE.textSub, '14px "PingFang SC", sans-serif', 6);
+      drawPill(ctx, cx + 20, cy + 20, 108, 30, hexToRgba(theme.color, 0.18), theme.color, aug.tier || '星序祝福', liftHex(theme.color, 0.35), 15);
+      drawClippedText(ctx, aug.name, cx + 20, cy + 78, cardW - 40, PALETTE.textMain, '700 23px "PingFang SC", sans-serif');
+      drawWrappedText(ctx, aug.desc || '', cx + 20, cy + 114, cardW - 40, 29, PALETTE.textSub, '18px "PingFang SC", sans-serif', 7);
       drawButton(
         stage,
         ctx,
-        { x: cx + 22, y: cy + cardH - 64, w: cardW - 44, h: 44 },
+        { x: cx + 20, y: cy + cardH - 66, w: cardW - 40, h: 48 },
         '选择此祝福',
         () => {
           this.uiMotion.triggerAugmentChosen(
@@ -3332,7 +3359,7 @@ export class MatchScene {
           );
           void this.dispatchAction('pick_augment', { augment_id: aug.id });
         },
-        { bg: PALETTE.violetDark, border: theme.color, fontSize: 15 },
+        { bg: PALETTE.violetDark, border: theme.color, fontSize: 19 },
       );
       ctx.restore();
     });
@@ -3356,8 +3383,8 @@ export class MatchScene {
       },
     });
 
-    const mw = 688;
-    const mh = 438;
+    const mw = 760;
+    const mh = 490;
     const mx = (1280 - mw) / 2;
     const my = (720 - mh) / 2;
     const popT = minimal ? 1 : clamp01((now - this.phaseAt) / 240);
@@ -3387,9 +3414,9 @@ export class MatchScene {
       `第 ${rep.round} 回合 · ${rep.won ? '胜利！' : '惜败'}（vs ${rep.opponent_name}）`,
       mx + 26,
       my + 36,
-      mw - 100,
+      mw - 60,
       rep.won ? PALETTE.emerald : PALETTE.rose,
-      '700 20px "PingFang SC", sans-serif',
+      '700 24px "PingFang SC", sans-serif',
     );
     const resultLeftSec = this.getRoundResultRemainingSec(m);
     const resultCountdownNote = resultLeftSec !== null ? ` · ${resultLeftSec}s 后自动进入下回合` : '';
@@ -3397,61 +3424,61 @@ export class MatchScene {
       ctx,
       `激战 ${rep.battle_rounds} 轮${rep.timeout ? '（超时判定）' : ''} · 指挥官 HP 扣减 ${rep.hp_damage}${resultCountdownNote}`,
       mx + 26,
-      my + 68,
+      my + 72,
       mw - 52,
       resultLeftSec !== null && resultLeftSec <= 3 ? PALETTE.rose : PALETTE.textSub,
-      '14px "PingFang SC", sans-serif',
+      '18px "PingFang SC", sans-serif',
     );
 
     if (rep.mvp) {
-      const mvpRect = { x: mx + 26, y: my + 90, w: mw - 52, h: 48 };
+      const mvpRect = { x: mx + 26, y: my + 96, w: mw - 52, h: 54 };
       fillRoundRect(ctx, mvpRect.x, mvpRect.y, mvpRect.w, mvpRect.h, 10, 'rgba(44, 36, 72, 0.92)');
       strokeRoundRect(ctx, mvpRect.x, mvpRect.y, mvpRect.w, mvpRect.h, 10, PALETTE.goldSoft, 1.2);
       badgeSpriteCache.draw(
         ctx,
-        mvpRect.x + 26,
-        mvpRect.y + 24,
-        16,
+        mvpRect.x + 28,
+        mvpRect.y + 27,
+        18,
         this.unitEmblem(rep.mvp.serial),
         this.unitAccent(rep.mvp.serial),
         PALETTE.gold,
       );
-      drawPill(ctx, mvpRect.x + 50, mvpRect.y + 14, 42, 20, 'rgba(244,200,106,0.2)', PALETTE.gold, 'MVP', PALETTE.gold, 10);
+      drawPill(ctx, mvpRect.x + 54, mvpRect.y + 15, 50, 24, 'rgba(244,200,106,0.2)', PALETTE.gold, 'MVP', PALETTE.gold, 14);
       drawClippedText(
         ctx,
         `${rep.mvp.name} — 伤害 ${rep.mvp.dmg_dealt} · 治疗 ${rep.mvp.heal_done} · 击杀 ${rep.mvp.kills}`,
-        mvpRect.x + 100,
-        mvpRect.y + 24,
-        mvpRect.w - 114,
+        mvpRect.x + 114,
+        mvpRect.y + 27,
+        mvpRect.w - 128,
         PALETTE.gold,
-        '700 14px "PingFang SC", sans-serif',
+        '700 18px "PingFang SC", sans-serif',
       );
     }
 
     const topRows = [...(rep.telemetry || [])].sort((a, b) => b.dmg_dealt - a.dmg_dealt).slice(0, 5);
     const maxDmg = Math.max(1, topRows[0]?.dmg_dealt ?? 1);
     topRows.forEach((row, i) => {
-      const ry = my + 150 + i * 37;
-      fillRoundRect(ctx, mx + 26, ry, mw - 52, 31, 7, 'rgba(22, 28, 52, 0.9)');
+      const ry = my + 164 + i * 42;
+      fillRoundRect(ctx, mx + 26, ry, mw - 52, 36, 8, 'rgba(22, 28, 52, 0.9)');
       const t = minimal ? 1 : easeOutCubic((now - this.phaseAt - i * 50) / 520);
       const fillW = Math.max(3, ((mw - 52) * row.dmg_dealt) / maxDmg * t);
-      fillRoundRect(ctx, mx + 26, ry, fillW, 31, 7, row.team === 'Y' ? 'rgba(56, 114, 134, 0.5)' : 'rgba(130, 48, 78, 0.48)');
-      drawClippedText(ctx, `${row.team === 'Y' ? '[己]' : '[敌]'} ${row.name}`, mx + 38, ry + 15.5, 220, row.team === 'Y' ? PALETTE.cyan : PALETTE.rose, '600 13px "PingFang SC", sans-serif');
+      fillRoundRect(ctx, mx + 26, ry, fillW, 36, 8, row.team === 'Y' ? 'rgba(56, 114, 134, 0.5)' : 'rgba(130, 48, 78, 0.48)');
+      drawClippedText(ctx, `${row.team === 'Y' ? '[己]' : '[敌]'} ${row.name}`, mx + 38, ry + 18, 250, row.team === 'Y' ? PALETTE.cyan : PALETTE.rose, '600 17px "PingFang SC", sans-serif');
       const dispDmg = Math.round(row.dmg_dealt * t);
       const dispTaken = Math.round(row.dmg_taken * t);
       const dispHeal = Math.round(row.heal_done * t);
-      drawClippedText(ctx, `输出 ${dispDmg} · 承伤 ${dispTaken} · 治疗 ${dispHeal}`, mx + mw - 38, ry + 15.5, 340, PALETTE.textSub, '12px "PingFang SC", sans-serif', 'right', 'middle');
+      drawClippedText(ctx, `输出 ${dispDmg} · 承伤 ${dispTaken} · 治疗 ${dispHeal}`, mx + mw - 38, ry + 18, 410, PALETTE.textSub, '16px "PingFang SC", sans-serif', 'right', 'middle');
     });
 
     drawButton(
       stage,
       ctx,
-      { x: mx + 26, y: my + mh - 64, w: 180, h: 42 },
+      { x: mx + 26, y: my + mh - 68, w: 196, h: 46 },
       '查看棋盘',
       () => {
         this.hideRoundResult = true;
       },
-      { fontSize: 14 },
+      { fontSize: 18 },
     );
 
     const nextLabel = this.room
@@ -3462,12 +3489,12 @@ export class MatchScene {
     drawButton(
       stage,
       ctx,
-      { x: mx + mw - 236, y: my + mh - 64, w: 210, h: 42 },
+      { x: mx + mw - 252, y: my + mh - 68, w: 226, h: 46 },
       nextLabel,
       () => {
         void this.dispatchAction('ready_next', this.room ? { ready: !m.player.next_ready } : {}, true);
       },
-      { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 15 },
+      { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 19 },
     );
     ctx.restore();
   }
@@ -3480,8 +3507,8 @@ export class MatchScene {
     fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 18, 0.82)');
     stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => {} });
 
-    const mw = 636;
-    const mh = 412;
+    const mw = 696;
+    const mh = 452;
     const mx = (1280 - mw) / 2;
     const my = (720 - mh) / 2;
     const place = m.player.placement || (m.winner_id === m.player.id ? 1 : 4);
@@ -3514,7 +3541,7 @@ export class MatchScene {
       my + 52,
       mw - 48,
       won ? '#ffe699' : PALETTE.textMain,
-      '700 27px "PingFang SC", sans-serif',
+      '700 28px "PingFang SC", sans-serif',
       'center',
       'middle',
     );
@@ -3522,18 +3549,18 @@ export class MatchScene {
       ctx,
       `总回合 R${m.round_num} · 剩余 HP ${m.player.hp}`,
       mx + mw / 2,
-      my + 92,
+      my + 94,
       mw - 48,
       PALETTE.textSub,
-      '15px "PingFang SC", sans-serif',
+      '19px "PingFang SC", sans-serif',
       'center',
       'middle',
     );
 
     const rs = m.ranked_settlement;
     if (rs) {
-      const boxY = my + 122;
-      const boxH = 166;
+      const boxY = my + 126;
+      const boxH = 186;
       const tColor = tierColor(rs.new_rank.tier_id);
       drawGlassPanel(ctx, { x: mx + 36, y: boxY, w: mw - 72, h: boxH }, {
         radius: 12,
@@ -3550,18 +3577,18 @@ export class MatchScene {
 
       ctx.save();
       if (promoPop !== 1) {
-        ctx.translate(mx + 54, boxY + 32);
+        ctx.translate(mx + 54, boxY + 34);
         ctx.scale(promoPop, promoPop);
-        ctx.translate(-(mx + 54), -(boxY + 32));
+        ctx.translate(-(mx + 54), -(boxY + 34));
       }
       drawClippedText(
         ctx,
         `排位结算：${rs.new_rank.full_label} (${dispLp} LP，${deltaStr})`,
         mx + 54,
-        boxY + 32,
+        boxY + 34,
         mw - 108,
         tColor,
-        '700 17px "PingFang SC", sans-serif',
+        '700 21px "PingFang SC", sans-serif',
       );
       ctx.restore();
 
@@ -3574,38 +3601,38 @@ export class MatchScene {
           ? lerp(startRatio, 1, lpT / 0.65)
           : lerp(0, endRatio, (lpT - 0.65) / 0.35)
         : lerp(startRatio, endRatio, lpT);
-      drawProgressBar(ctx, mx + 54, boxY + 54, mw - 108, 10, barRatio, '#11162a', tColor, 5);
+      drawProgressBar(ctx, mx + 54, boxY + 60, mw - 108, 11, barRatio, '#11162a', tColor, 5.5);
 
       const dispCoins = Math.round((rs.coins_earned ?? 0) * lpT);
       drawClippedText(
         ctx,
         `局外星币 +${dispCoins}（当前 ${rs.coins_after}） · 保段卡 ${rs.shield_cards_after}`,
         mx + 54,
-        boxY + 88,
+        boxY + 98,
         mw - 108,
         PALETTE.gold,
-        '14px "PingFang SC", sans-serif',
+        '18px "PingFang SC", sans-serif',
       );
 
       if (rs.shield_card_used) {
-        drawClippedText(ctx, '✦ 已触发保段卡护盾 · 免疫掉段！', mx + 54, boxY + 122, mw - 108, PALETTE.cyan, '700 13px "PingFang SC", sans-serif');
+        drawClippedText(ctx, '✦ 已触发保段卡护盾 · 免疫掉段！', mx + 54, boxY + 138, mw - 108, PALETTE.cyan, '700 17px "PingFang SC", sans-serif');
       } else if (rs.promoted) {
         if (!minimal) {
-          drawStarburst(ctx, mx + 64, boxY + 122, 9, 4, '#ffe699', 0.9, now / 600);
+          drawStarburst(ctx, mx + 64, boxY + 138, 9, 4, '#ffe699', 0.9, now / 600);
         }
-        drawClippedText(ctx, '恭喜晋升更高段位！', mx + 80, boxY + 122, mw - 134, PALETTE.emerald, '700 14px "PingFang SC", sans-serif');
+        drawClippedText(ctx, '恭喜晋升更高段位！', mx + 82, boxY + 138, mw - 136, PALETTE.emerald, '700 18px "PingFang SC", sans-serif');
       }
     }
 
     drawButton(
       stage,
       ctx,
-      { x: mx + 150, y: my + mh - 74, w: mw - 300, h: 48 },
+      { x: mx + 150, y: my + mh - 76, w: mw - 300, h: 52 },
       '返回星序大厅',
       () => {
         this.host.backToLobby();
       },
-      { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 16 },
+      { bg: PALETTE.violetDark, border: PALETTE.gold, fontSize: 20 },
     );
     ctx.restore();
 

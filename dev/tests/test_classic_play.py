@@ -435,7 +435,7 @@ class ClassicPlayTests(unittest.TestCase):
         cart_choice = next(c for c in choices if c['name'] == '卡带切换')
         self.assertEqual(len(cart_choice['merged_options']), 2)
         slash_choice = next(c for c in choices if c['name'] == '三连斩')
-        self.assertEqual([o['label'] for o in slash_choice['merged_options']], ['三连斩·散', '三连斩·聚'])
+        self.assertEqual([o['label'] for o in slash_choice['merged_options']], ['三连斩·聚', '三连斩·散'])
         self.assertIn(uid_x, slash_choice['targets'])
 
         # Execute merged cartridge switch to Phase 1 (魂斗罗) using real command .a s1.
@@ -524,3 +524,89 @@ class ClassicPlayTests(unittest.TestCase):
         eng._set_combat_hp(uid_y, 5)
         eng._set_combat_hp(uid_y, 0, source_dmg=10, damage_source=uid_x)
         self.assertEqual(eng._get_combat_hp(uid_x), enemy_hp_after)
+
+    def test_classic_smart_choices_for_blood_params_and_merged_skills(self):
+        # Y17 smart params: 血月斩击 returns recommended_params (blood + moon) and 血色突刺 switches create -> throw.
+        room, path, live, eng, uid_y = self._start_sandbox_match('Y17', 'Y1', request_id='y17-smart-choices')
+        uid_x = self.unit(room, 'X')
+        il = eng._get_initiative()
+        for e in il:
+            base = eng._resolve_uid(e['userId'])
+            e['coord'] = 'E5' if base == uid_y else 'F5'
+            e['_anchor_coord'] = e['coord']
+        eng._set_initiative(il)
+        eng.get_char(uid_y).set_attr('储血ml', 2500)
+        live.pop('_classic_choices', None)
+
+        choices = self.get('/classic' + path + '/choices')['choices']
+        slash = next(c for c in choices if c['name'] == '血月斩击')
+        self.assertEqual(slash['recommended'], uid_x)
+        self.assertIn('blood', slash['recommended_params'])
+        self.assertIn('moon', slash['recommended_params'])
+
+        spear_create = next(c for c in choices if c['name'] == '血色突刺')
+        self.assertEqual(spear_create['recommended_params'], {'mode': 'create'})
+        self.assertEqual(spear_create['recommended_command'], '.a s12')
+        # Execute create via smart payload -> next choices recommends throwing the held spear at uid_x.
+        self.post(path + '/action', dict(
+            command=spear_create['recommended_command'],
+            params=spear_create['recommended_params'],
+            revision=live['revision'],
+            request_id='y17-smart-create',
+        ))
+        live.pop('_classic_choices', None)
+        choices_after = self.get('/classic' + path + '/choices')['choices']
+        spear_throw = next(c for c in choices_after if c['name'] == '血色突刺')
+        self.assertEqual(spear_throw['recommended_params'], {'mode': 'throw'})
+        self.assertEqual(spear_throw['recommended_command'], '.s12')
+        self.assertEqual(spear_throw['recommended'], uid_x)
+
+        # Y16 smart merged ordering: 月影召唤 prioritizes 虚假之月 when not alive.
+        _, path16, live16, _, _ = self._start_sandbox_match('Y16', 'Y1', request_id='y16-smart-choices')
+        live16.pop('_classic_choices', None)
+        choices16 = self.get('/classic' + path16 + '/choices')['choices']
+        summon16 = next(c for c in choices16 if c['name'] == '月影召唤')
+        self.assertEqual(summon16['merged_options'][0]['label'], '虚假之月')
+        self.assertEqual(summon16['recommended_command'], summon16['merged_options'][0]['command'])
+
+    def test_tournament_cancel_prep_returns_to_bracket_without_starting_match(self):
+        from simulation.tournament_playoffs import DEFAULT_CONFIG
+        from web.ui_tournaments import bracket
+        management = self.ext['tournaments'].management
+        with patch.object(management, 'runtime', self.runtime):
+            t = self.post('/tournaments', dict(experience='classic_play', team_size=1,
+                registered_team=self.profile['starters'][:1], seed=9,
+                playoff=dict(DEFAULT_CONFIG, format='single16', draw='ranked')))
+            doc = self.store.get('tournament', t['id'])
+            doc['standings'][0]['points'] = 10
+            doc['phase'] = 'playoffs'
+            doc['series'] = bracket(doc)
+            self.store.put('tournament', doc)
+            own = next(s for s in doc['series'] if 0 in (s['a'], s['b']))
+
+            opened = self.post('/classic/tournaments/' + t['id'] + '/next', dict(series=own['id']))
+            room = opened['room']
+            self.assertEqual(opened['tournament']['status'], 'watching')
+            self.assertEqual(opened['tournament']['current']['room'], room['code'])
+            self.assertIn(room['code'], self.ext['rooms'])
+            match_id = room['classic']['id']
+            self.assertIsNotNone(self.store.get('classic_match', match_id))
+
+            # Cancel preparation before confirming start -> match is not treated as started.
+            cancelled = self.post('/classic/tournaments/' + t['id'] + '/cancel_prep', dict(room=room['code']))
+            self.assertEqual(cancelled['tournament']['status'], 'paused')
+            self.assertIsNone(cancelled['tournament']['current'])
+            self.assertNotIn(room['code'], self.ext['rooms'])
+            self.assertIsNone(self.store.get('classic_match', match_id))
+
+            # Can re-enter cleanly and once started, cancel_prep is rejected with 409.
+            reopened = self.post('/classic/tournaments/' + t['id'] + '/next', dict(series=own['id']))['room']
+            side = reopened['classic']['registered_side']
+            self.post('/rooms/' + reopened['code'] + '/control', dict(op='start', side=side, units=[self.unit(reopened, side)]))
+            self.post('/classic/tournaments/' + t['id'] + '/cancel_prep', dict(room=reopened['code']), status=409)
+
+            # Settling the tournament match records post-match series_score for big-score display.
+            self.end_room(reopened, 'Y')
+            settled = self.get('/rooms/' + reopened['code'])
+            self.assertEqual(settled['classic']['series_score'], [1, 0])
+            self.assertEqual(settled['tournament']['score'], [1, 0])

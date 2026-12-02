@@ -7,7 +7,8 @@ export interface ClassicProfile { coins: number; starters: string[]; unlocked: s
 export interface ClassicRoom {
   code: string; me: string; revision: number; running: boolean; speed: number;
   controls: Record<string, string>; snapshot: Snapshot; classic: Effect;
-  history?: BattleEvent[]; latest_event?: BattleEvent | null; tournament?: { id: string };
+  history?: BattleEvent[]; latest_event?: BattleEvent | null;
+  tournament?: { id: string; series?: string; score?: number[] | null; best_of?: number | null; stage?: string | null };
 }
 export interface ClassicPoll {
   events: BattleEvent[]; reset: boolean; running: boolean; speed: number;
@@ -18,6 +19,7 @@ export interface ClassicMergedOption {
 }
 export interface ClassicChoice {
   name: string; command: string; targets: string[]; recommended: string; index: number;
+  recommended_command?: string; recommended_params?: Record<string, number | string>;
   merged_targeted?: boolean; merged_options?: ClassicMergedOption[];
 }
 export const classicRequest = apiRequest;

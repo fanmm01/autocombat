@@ -26,7 +26,7 @@ import {
   lerp,
   liftHex,
 } from './motionPrimitives';
-import { PALETTE, drawClippedText, fillRoundRect, strokeRoundRect } from './ui';
+import { PALETTE, drawClippedText, fillRoundRect, resolveFontSize, strokeRoundRect } from './ui';
 
 type CenterFn = (coord: string) => Point | null;
 
@@ -220,7 +220,8 @@ export class AutoChessCombatVfx {
 
   private pushCallout(id: string, coord: string, label: string, color: string, now: number, slotMs: number, speed: number): void {
     if (speed >= 4 || !label) return;
-    const width = Math.min(148, Math.max(46, estimateTextWidth(label, 11) + 18));
+    const fs = resolveFontSize(15, { min: 12, max: 20 });
+    const width = Math.min(188, Math.max(54, estimateTextWidth(label, fs) + 20));
     // Keep at most 1 active skill callout pill on screen to prevent text clutter
     this.callouts = [{
       id,
@@ -251,10 +252,11 @@ export class AutoChessCombatVfx {
     const formatPopup = (p: AutoChessVfxPopup) => {
       const label = `${p.crit ? '暴击 ' : ''}${p.block ? '格挡 ' : ''}${p.text}${p.kill ? ' ✧' : ''}`;
       const isPill = PILL_POPUP_KINDS.has(p.kind);
-      const fontSize = p.crit ? 18 : p.kind === 'dmg' || p.kind === 'heal' ? 14 : 11;
+      const baseFs = p.crit ? 22 : p.kind === 'dmg' || p.kind === 'heal' ? 18 : 15;
+      const fontSize = resolveFontSize(baseFs, { min: 12, max: 26 });
       const width = isPill
-        ? Math.min(144, Math.max(40, estimateTextWidth(label, fontSize) + 16))
-        : Math.min(156, estimateTextWidth(label, fontSize) + 10);
+        ? Math.min(180, Math.max(50, estimateTextWidth(label, fontSize) + 18))
+        : Math.min(196, estimateTextWidth(label, fontSize) + 12);
       return { label, width };
     };
 
@@ -927,7 +929,7 @@ export class AutoChessCombatVfx {
       if (typeof dashCtx.lineDashOffset === 'number') dashCtx.lineDashOffset = 0;
       ctx.setLineDash([]);
       if (z.name) {
-        drawClippedText(ctx, z.name, pt.x, pt.y - half + 11, half * 1.8, liftHex(z.color, 0.35), '600 10px "PingFang SC", sans-serif', 'center', 'middle');
+        drawClippedText(ctx, z.name, pt.x, pt.y - half + 13, half * 1.8, liftHex(z.color, 0.35), '600 14px "PingFang SC", sans-serif', 'center', 'middle');
       }
       ctx.restore();
     }
@@ -1225,6 +1227,7 @@ export class AutoChessCombatVfx {
     const minimal = quality === 'minimal';
 
     // 1. Skill callout glass pill (max 1 on screen, pre-measured width -> zero measureText per frame)
+    const calloutFs = resolveFontSize(15, { min: 12, max: 20 });
     for (const c of this.callouts) {
       const pt = center(c.coord);
       if (!pt) continue;
@@ -1233,9 +1236,9 @@ export class AutoChessCombatVfx {
       const pop = minimal ? 1 : t < 0.22 ? lerp(0.85, 1.04, easeOutBack(t / 0.22)) : 1;
       const lift = minimal ? 0 : easeOutCubic(t) * 8;
       const pw = c.width;
-      const ph = 18;
+      const ph = calloutFs + 8;
       const x = Math.max(bounds.x + pw / 2 + 4, Math.min(bounds.x + bounds.w - pw / 2 - 4, pt.x));
-      const y = Math.max(bounds.y + 15, pt.y - cell * 0.62 - lift);
+      const y = Math.max(bounds.y + 16, pt.y - cell * 0.62 - lift);
 
       ctx.save();
       ctx.globalAlpha = alpha;
@@ -1246,7 +1249,7 @@ export class AutoChessCombatVfx {
       }
       fillRoundRect(ctx, x - pw / 2, y - ph / 2, pw, ph, ph / 2, 'rgba(13, 17, 34, 0.88)');
       strokeRoundRect(ctx, x - pw / 2, y - ph / 2, pw, ph, ph / 2, hexToRgba(c.color, 0.65), 1);
-      ctx.font = '700 11px "PingFang SC", sans-serif';
+      ctx.font = `700 ${calloutFs}px "PingFang SC", sans-serif`;
       ctx.fillStyle = liftHex(c.color, 0.3);
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1269,11 +1272,12 @@ export class AutoChessCombatVfx {
       const lift = minimal ? 0 : easeOutCubic(t) * (isCrit ? 22 : 14);
       const color = isCrit ? '#ffdc75' : (POPUP_COLORS[pop.kind] ?? '#ffffff');
       const label = item.label;
-      const fontSize = isCrit ? 18 : isDmg || pop.kind === 'heal' ? 14 : 11;
+      const baseFs = isCrit ? 22 : isDmg || pop.kind === 'heal' ? 18 : 15;
+      const fontSize = resolveFontSize(baseFs, { min: 12, max: 26 });
       const font = `700 ${fontSize}px "PingFang SC", sans-serif`;
 
       const estW = item.width;
-      const estH = isPill ? 20 : fontSize + 5;
+      const estH = isPill ? fontSize + 8 : fontSize + 6;
 
       let x = Math.max(bounds.x + estW / 2 + 4, Math.min(bounds.x + bounds.w - estW / 2 - 4, pt.x));
       let y = pt.y - cell * 0.56 - lift;
@@ -1286,7 +1290,7 @@ export class AutoChessCombatVfx {
         y -= estH + 3;
       }
       if (y < bounds.y + 14) {
-        y = Math.min(bounds.y + bounds.h - 14, pt.y + cell * 0.62 + (placed.length % 3) * 18);
+        y = Math.min(bounds.y + bounds.h - 14, pt.y + cell * 0.62 + (placed.length % 3) * 20);
       }
       placed.push({ x, y, w: estW, h: estH });
 
@@ -1312,13 +1316,13 @@ export class AutoChessCombatVfx {
 
       if (isPill) {
         const pw = estW;
-        const ph = 18;
+        const ph = fontSize + 8;
         fillRoundRect(ctx, x - pw / 2, y - ph / 2, pw, ph, ph / 2, 'rgba(14, 18, 36, 0.88)');
         strokeRoundRect(ctx, x - pw / 2, y - ph / 2, pw, ph, ph / 2, hexToRgba(color, 0.65), 1);
         ctx.fillStyle = color;
         ctx.fillText(label, x, y + 0.5, pw - 8);
       } else {
-        ctx.lineWidth = isCrit ? 3.8 : 2.6;
+        ctx.lineWidth = isCrit ? 4.2 : 3.0;
         ctx.strokeStyle = isCrit ? '#4a1829' : 'rgba(10, 13, 28, 0.9)';
         ctx.strokeText(label, x, y);
         ctx.fillStyle = color;
@@ -1336,18 +1340,18 @@ export class AutoChessCombatVfx {
     w: number,
   ): void {
     const ratio = clamp01(this.tugRatio.value);
-    const barW = Math.min(360, w - 160);
+    const barW = Math.min(340, w - 180);
     const bx = x + (w - barW) / 2;
-    const bh = 5;
-    fillRoundRect(ctx, bx, y, barW, bh, 2.5, 'rgba(241, 108, 141, 0.78)');
+    const bh = 6;
+    fillRoundRect(ctx, bx, y, barW, bh, 3, 'rgba(241, 108, 141, 0.78)');
     if (ratio > 0.01) {
-      fillRoundRect(ctx, bx, y, Math.max(5, barW * ratio), bh, 2.5, 'rgba(92, 225, 208, 0.9)');
+      fillRoundRect(ctx, bx, y, Math.max(6, barW * ratio), bh, 3, 'rgba(92, 225, 208, 0.9)');
     }
     // Center spark divider
     ctx.fillStyle = '#fff5d6';
     ctx.fillRect(bx + barW * ratio - 1, y - 1, 2, bh + 2);
-    drawClippedText(ctx, `己 ${this.lastYAlive}`, bx - 8, y + 2.5, 48, PALETTE.cyan, '700 10px "PingFang SC", sans-serif', 'right', 'middle');
-    drawClippedText(ctx, `敌 ${this.lastXAlive}`, bx + barW + 8, y + 2.5, 48, PALETTE.rose, '700 10px "PingFang SC", sans-serif', 'left', 'middle');
+    drawClippedText(ctx, `己 ${this.lastYAlive}`, bx - 8, y + 3, 56, PALETTE.cyan, '700 14px "PingFang SC", sans-serif', 'right', 'middle');
+    drawClippedText(ctx, `敌 ${this.lastXAlive}`, bx + barW + 8, y + 3, 56, PALETTE.rose, '700 14px "PingFang SC", sans-serif', 'left', 'middle');
   }
 
   /** Renders persistent crimson-gold vignette and lightning banner during overtime rounds. */
@@ -1372,15 +1376,15 @@ export class AutoChessCombatVfx {
     if (elapsed >= 0 && elapsed < 780) {
       const t = elapsed / 780;
       const alpha = quality === 'minimal' ? 0.95 : Math.sin(t * Math.PI);
-      const bw = 300;
-      const bh = 38;
+      const bw = 340;
+      const bh = 44;
       const bx = bounds.x + (bounds.w - bw) / 2;
       const by = bounds.y + 44;
       ctx.save();
       ctx.globalAlpha = alpha;
-      fillRoundRect(ctx, bx, by, bw, bh, 19, 'rgba(64, 18, 28, 0.94)');
-      strokeRoundRect(ctx, bx, by, bw, bh, 19, '#ff9c54', 1.8);
-      drawClippedText(ctx, '⚡ 星序加时 · 决胜加速', bx + bw / 2, by + bh / 2 + 0.5, bw - 20, '#ffd875', '700 16px "PingFang SC", sans-serif', 'center', 'middle');
+      fillRoundRect(ctx, bx, by, bw, bh, 22, 'rgba(64, 18, 28, 0.94)');
+      strokeRoundRect(ctx, bx, by, bw, bh, 22, '#ff9c54', 1.8);
+      drawClippedText(ctx, '⚡ 星序加时 · 决胜加速', bx + bw / 2, by + bh / 2 + 0.5, bw - 20, '#ffd875', '700 20px "PingFang SC", sans-serif', 'center', 'middle');
       ctx.restore();
     }
   }

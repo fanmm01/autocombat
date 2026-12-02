@@ -161,17 +161,27 @@ export function AutoChessWikiPopover({
           <Sparkles size={12} /> 普攻：{unit.basic_attack.skill_name} ({unit.basic_attack.skill_val}%) · {unit.basic_attack.dice}
         </div>
         {shownSkills.map((sk, idx) => (
-          <div key={`${sk.name}_${idx}`} className="ac-wiki-pop-skill">
+          <button
+            key={`${sk.name}_${sk.phase}_${idx}`}
+            type="button"
+            className="ac-wiki-pop-skill clickable"
+            title="点击查看技能详解"
+            onClick={() => {
+              onClose();
+              onOpenFullWiki({ tab: 'units', serial: unit.serial, skillName: sk.name, skillPhase: sk.phase });
+            }}
+          >
             <div className="ac-wiki-pop-skill-top">
               <strong>{sk.name}</strong>
               <span>
                 {sk.mp_cost !== 0 && sk.mp_cost !== '' ? `${sk.mp_cost} MP` : '0 MP'}
                 {sk.range ? ` · ${sk.range}格` : ''}
                 {sk.cooldown > 0 ? ` · CD${sk.cooldown}` : ''}
+                {' ›'}
               </span>
             </div>
             <div className="ac-wiki-pop-skill-desc">{sk.summary}</div>
-          </div>
+          </button>
         ))}
         {unit.skills.length > shownSkills.length && (
           <div className="muted" style={{ fontSize: '0.72rem' }}>

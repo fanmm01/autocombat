@@ -176,7 +176,16 @@ class Tournaments:
         if not tid:
             return None
         t = self.store.get('tournament', tid)
-        return dict(id=tid, series=room['series_id'], next_available=bool(t and ready(t)))
+        series_id = room.get('series_id')
+        s = next((x for x in (t or {}).get('series', []) if x['id'] == series_id), None)
+        return dict(
+            id=tid,
+            series=series_id,
+            next_available=bool(t and ready(t)),
+            score=list(s['score']) if s else None,
+            best_of=s['best_of'] if s else None,
+            stage=s['stage'] if s else None,
+        )
 
     def create(self):
         data = self.c['body']()

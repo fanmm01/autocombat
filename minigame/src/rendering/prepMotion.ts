@@ -15,7 +15,7 @@ import {
   lerp,
   liftHex,
 } from './motionPrimitives';
-import { PALETTE, drawClippedText, fillRoundRect, strokeRoundRect } from './ui';
+import { PALETTE, drawClippedText, fillRoundRect, resolveFontSize, strokeRoundRect } from './ui';
 
 interface PrepTrack {
   start: number;
@@ -572,21 +572,21 @@ export class PrepMotionController {
         ctx.save();
         ctx.globalAlpha = bannerAlpha;
         if (isThreeStar) {
-          const bw = 136;
-          const bh = 26;
+          const bw = 172;
+          const bh = 32;
           const bx = m.to.x - bw / 2;
-          const by = m.to.y - 46 - bannerLift - bh / 2;
-          fillRoundRect(ctx, bx, by, bw, bh, 13, 'rgba(38, 26, 66, 0.94)');
-          strokeRoundRect(ctx, bx, by, bw, bh, 13, '#ffe081', 1.8);
-          drawClippedText(ctx, '★★★ 星序觉醒!', m.to.x, by + bh / 2 + 0.5, bw - 12, '#ffe699', '700 13px "PingFang SC", sans-serif', 'center', 'middle');
+          const by = m.to.y - 48 - bannerLift - bh / 2;
+          fillRoundRect(ctx, bx, by, bw, bh, 16, 'rgba(38, 26, 66, 0.94)');
+          strokeRoundRect(ctx, bx, by, bw, bh, 16, '#ffe081', 1.8);
+          drawClippedText(ctx, '★★★ 星序觉醒!', m.to.x, by + bh / 2 + 0.5, bw - 12, '#ffe699', '700 17px "PingFang SC", sans-serif', 'center', 'middle');
         } else {
           const starScale = easeOutBack(clamp01(t * 2.8));
-          ctx.translate(m.to.x, m.to.y - 32 - bannerLift);
+          ctx.translate(m.to.x, m.to.y - 34 - bannerLift);
           ctx.scale(starScale, starScale);
-          ctx.font = '700 16px sans-serif';
+          ctx.font = `700 ${resolveFontSize(20)}px sans-serif`;
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.lineWidth = 3.5;
+          ctx.lineWidth = 3.8;
           ctx.strokeStyle = 'rgba(12, 14, 28, 0.92)';
           ctx.strokeText('★★', 0, 0);
           ctx.fillStyle = '#ffe081';

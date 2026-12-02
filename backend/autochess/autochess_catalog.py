@@ -927,6 +927,89 @@ def _summarize_wiki_spell_effects(effects):
     return ' · '.join(parts) if parts else '强化或状态联动技能'
 
 
+def _build_autochess_skill_spell(sp, eff_range, ruleset):
+    spell_copy = copy.deepcopy(sp)
+    sp_name = spell_copy.get('name', '')
+    if ruleset == 'half_hs' and spell_copy.get('_mp_formula_transformed'):
+        spell_copy['消耗mp'] = spell_copy['_mp_formula_transformed']
+    if eff_range is not None and sp_name in AUTOCHESS_RANGE_OVERRIDES:
+        for eff in spell_copy.get('effects', ()) or ():
+            if '射程' in eff or int(eff.get('type', 0) or 0) == 1:
+                eff['射程'] = eff_range
+    return spell_copy
+
+
+def _build_autochess_skill_notes(serial, sp, eff_range, ruleset):
+    notes = []
+    sp_name = sp.get('name', '')
+    effs = sp.get('effects', ()) or ()
+    if sp_name in AUTOCHESS_RANGE_OVERRIDES and eff_range is not None:
+        notes.append(f'自走棋射程适配为 {eff_range} 格。')
+    if ruleset == 'half_hs' and sp.get('_mp_formula_transformed'):
+        notes.append(f"半变身模式魔力消耗调整为 {sp['_mp_formula_transformed']} MP。")
+    if ruleset == 'half_hs' and any(e.get('召唤物模板') and e.get('召唤物模板') != '虚假之月' for e in effs):
+        notes.append('半变身模式召唤物采用半量模板属性（见上方召唤物参数）。')
+
+    if serial == 'Y6' and sp_name in ('雪之法杖', '雪幕'):
+        for star in (1, 2, 3):
+            ov = _effective_star_override('Y6', star, ruleset)
+            parts = []
+            if sp_name == '雪之法杖':
+                if 'staff_dmg' in ov:
+                    parts.append('不提供伤害附魔' if ov['staff_dmg'] is None else f"伤害附魔 {ov['staff_dmg']}")
+                if 'staff_shield' in ov:
+                    parts.append('不提供护盾' if ov['staff_shield'] is None else f"护盾 {ov['staff_shield']}")
+            elif sp_name == '雪幕':
+                if ov.get('disable_veil'):
+                    parts.append('未解锁（3★ 解锁）')
+                elif ov.get('veil_dr') is not None:
+                    parts.append(f"减伤 {int(ov['veil_dr'])}%")
+            if parts:
+                notes.append(f"{star}★：{'，'.join(parts)}。")
+    elif serial == 'Y7' and sp_name in ('治愈领域', '返生之花'):
+        for star in (1, 2, 3):
+            ov = _effective_star_override('Y7', star, ruleset)
+            if sp_name == '治愈领域':
+                parts = []
+                if 'zone_heal_hp_mult' in ov:
+                    parts.append(f"HP 回复 ×{ov['zone_heal_hp_mult']:g}")
+                if 'zone_heal_mp_mult' in ov:
+                    parts.append(f"MP 回复 ×{ov['zone_heal_mp_mult']:g}")
+                if parts:
+                    notes.append(f"{star}★：{'，'.join(parts)}。")
+            elif sp_name == '返生之花' and 'revive_hp_ratio' in ov:
+                notes.append(f"{star}★：复活生命比例 {int(round(float(ov['revive_hp_ratio']) * 100))}%。")
+    elif serial == 'Y8':
+        if sp_name == '最后的款待-恢复':
+            if ruleset == 'half_hs':
+                notes.append('1★ 解锁弱化恢复款待（每场一次，HP/MP 蛋糕各最多 3 份）；2★ 及以上强化为完整恢复款待（每场一次）。')
+            else:
+                notes.append('2★ 解锁恢复款待，每场可施放一次。')
+        elif sp_name == '最后的款待-进攻':
+            notes.append('2★ 解锁进攻款待（分发幸运蛋糕），3★ 额外分发轻盈蛋糕；每场可施放一次。')
+        elif sp_name in ('美味的蛋糕', '甜甜的蛋糕', '轻盈蛋糕', '幸运蛋糕'):
+            for star in BIHAMI_CAKE_SCALING:
+                cake = get_bihami_cake_scaling(star, ruleset)
+                if sp_name in ('美味的蛋糕', '甜甜的蛋糕'):
+                    notes.append(f"{star}★：蛋糕回复 ×{cake['recovery_mult']:g}，附带闪避或斗殴 +{cake['combat_bonus']}（{cake['combat_rounds']} 回合）。")
+                elif sp_name == '轻盈蛋糕':
+                    notes.append(f"{star}★：轻盈行动力 +{cake['move_bonus']}（{cake['utility_rounds']} 回合）。")
+                elif sp_name == '幸运蛋糕':
+                    notes.append(f"{star}★：幸运奖励骰 +1（{cake['utility_rounds']} 回合）。")
+    elif serial == 'Y17' and 'Y17' in SHARED_STAR_OVERRIDES:
+        if sp_name == '凝血式-守':
+            for star, ov in SHARED_STAR_OVERRIDES['Y17'].items():
+                if 'guard_dr' in ov:
+                    notes.append(f"{star}★：凝血护甲减伤固定为 {ov['guard_dr']}。")
+        elif sp_name == '血月斩击':
+            for star, ov in SHARED_STAR_OVERRIDES['Y17'].items():
+                if ov.get('extra_bloodmoon_leech_pct'):
+                    notes.append(f"{star}★：血月斩击额外吸血 +{ov['extra_bloodmoon_leech_pct']}%。")
+    elif serial == 'Y18' and sp_name == '四季之歌·夏':
+        notes.append('自走棋模式中，后排队友受近战攻击后可跃迁至夏域内安全格。')
+    return notes
+
+
 def _build_wiki_passives(passive_rules):
     if not isinstance(passive_rules, dict) or not passive_rules:
         return []
@@ -1126,6 +1209,8 @@ def build_unit_wiki(serial, ruleset=DEFAULT_RULESET):
             'range': eff_range,
             'cooldown': cooldown,
             'summary': _summarize_wiki_spell_effects(effs),
+            'spell': _build_autochess_skill_spell(sp, eff_range, ruleset),
+            'autochess_notes': _build_autochess_skill_notes(serial, sp, eff_range, ruleset),
         })
 
     return {
@@ -1152,6 +1237,13 @@ def build_unit_wiki(serial, ruleset=DEFAULT_RULESET):
         'flying': flying,
         'tuning_notes': tuning_notes,
         'star_stats': star_stats,
+        'attrs': copy.deepcopy(attrs),
+        'str_attrs': copy.deepcopy(str_attrs),
+        'passive_rules': copy.deepcopy(passive_rules),
+        'blood_rules': copy.deepcopy(raw.get('blood_rules') or {}),
+        'initial_phase': raw.get('initial_phase', 0),
+        'initial_weapon': raw.get('initial_weapon', ''),
+        '初始血液': raw.get('初始血液', 0),
         'basic_attack': {
             'skill_name': best_skill_name,
             'skill_val': best_skill_val,
@@ -1166,12 +1258,21 @@ def build_unit_wiki(serial, ruleset=DEFAULT_RULESET):
 
 def catalog_summary(ruleset=DEFAULT_RULESET):
     """Return UI-friendly catalog metadata dictionary."""
+    from catalog.characters_data import ITEM_TEMPLATES, SUMMON_TEMPLATES
+
     ruleset = normalize_ruleset(ruleset)
     levels = get_level_table(ruleset)
+    summon_templates = (
+        build_half_hs_summon_templates()
+        if ruleset == 'half_hs'
+        else copy.deepcopy(SUMMON_TEMPLATES)
+    )
     return {
         'ruleset': ruleset,
         'units': sorted(get_catalog_units(ruleset).values(), key=lambda u: (u['cost'], u['serial'])),
         'wiki_units': {s: build_unit_wiki(s, ruleset) for s in sorted(UNIT_CATALOG, key=lambda x: int(x[1:]))},
+        'summon_templates': summon_templates,
+        'item_templates': copy.deepcopy(ITEM_TEMPLATES),
         'story_index': list_story_index(),
         'synergies': list(SYNERGIES.values()),
         'augments': AUGMENTS,
