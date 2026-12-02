@@ -77,6 +77,7 @@ export interface BrowserAudioSnapshot {
   sceneContext: BgmSceneContext;
   activeTrackId: BgmTrackId;
   unlocked: boolean;
+  playing: boolean;
 }
 
 type Listener = (snapshot: BrowserAudioSnapshot) => void;
@@ -86,6 +87,9 @@ export class BrowserAudioManager {
   private sceneContext: BgmSceneContext = 'home';
   private activeTrackId: BgmTrackId = 'overture';
   private unlocked = false;
+  private unlockedAt = -Infinity;
+  private everPlayed = false;
+  private playing = false;
   private foreground = true;
   private bgmEl: HTMLAudioElement | null = null;
   private loadedTrackId: BgmTrackId | null = null;
@@ -129,6 +133,7 @@ export class BrowserAudioManager {
       sceneContext: this.sceneContext,
       activeTrackId: this.activeTrackId,
       unlocked: this.unlocked,
+      playing: this.playing,
     };
   }
 
@@ -180,8 +185,13 @@ export class BrowserAudioManager {
     if (!this.foreground) {
       this.clearFade();
       this.bgmEl?.pause();
+      if (this.playing) {
+        this.playing = false;
+        this.emit();
+      }
     } else if (this.unlocked && this.prefs.enabled && this.prefs.volume > 0) {
       this.syncBgm(true);
+      this.emit();
     }
   };
 
@@ -207,8 +217,16 @@ export class BrowserAudioManager {
     }
   }
 
+  wasJustUnlocked(withinMs = 450): boolean {
+    return Date.now() - this.unlockedAt < withinMs;
+  }
+
   unlock(): void {
-    if (this.unlocked) return;
+    const shouldPlay = this.prefs.enabled && this.prefs.volume > 0 && this.foreground;
+    if (this.unlocked && (!shouldPlay || this.playing)) return;
+    if (!this.unlocked) {
+      this.unlockedAt = Date.now();
+    }
     this.unlocked = true;
     this.syncBgm(true);
     this.emit();
@@ -265,9 +283,53 @@ export class BrowserAudioManager {
     this.updatePrefs({ trackId }, true);
   }
 
+  setAutoMode(): void {
+    this.updatePrefs({ mode: 'auto', enabled: true }, true);
+  }
+
   cycleTrack(): void {
     const next = nextBgmTrackId(this.activeTrackId);
     this.updatePrefs({ mode: 'manual', trackId: next, enabled: true }, true);
+  }
+
+  private playElementWithRecovery(el: HTMLAudioElement, seq: number): void {
+    try {
+      const playRes = el.play();
+      if (el.paused === false) {
+        this.playing = true;
+      }
+      if (playRes && typeof playRes.then === 'function') {
+        void playRes.then(
+          () => {
+            if (seq !== this.transitionSeq || !this.prefs.enabled || this.prefs.volume <= 0 || !this.foreground) {
+              return;
+            }
+            this.everPlayed = true;
+            this.unlocked = true;
+            if (!this.playing) {
+              this.playing = true;
+              this.emit();
+            }
+          },
+          () => {
+            if (seq !== this.transitionSeq) return;
+            this.clearFade();
+            const changed = this.playing || (!this.everPlayed && this.unlocked);
+            this.playing = false;
+            if (!this.everPlayed) {
+              this.unlocked = false;
+            }
+            if (changed) this.emit();
+          },
+        );
+      } else if (el.paused === false) {
+        this.everPlayed = true;
+      }
+    } catch {
+      this.clearFade();
+      this.playing = false;
+      if (!this.everPlayed) this.unlocked = false;
+    }
   }
 
   private startTrackOnElement(el: HTMLAudioElement, trackId: BgmTrackId, fadeIn: boolean): void {
@@ -285,29 +347,15 @@ export class BrowserAudioManager {
     if (!fadeIn || isReducedMotionActive() || targetVolume <= 0) {
       this.clearFade();
       el.volume = targetVolume;
-      try {
-        const playRes = el.play();
-        if (playRes && typeof playRes.catch === 'function') {
-          void playRes.catch(() => {});
-        }
-      } catch {
-        /* Ignore autoplay / media errors. */
-      }
+      this.playElementWithRecovery(el, seq);
       return;
     }
 
     this.clearFade();
-    el.volume = Math.max(0.01, targetVolume * 0.25);
-    try {
-      const playRes = el.play();
-      if (playRes && typeof playRes.catch === 'function') {
-        void playRes.catch(() => {});
-      }
-    } catch {
-      /* Ignore autoplay / media errors. */
-    }
+    el.volume = Math.max(0.01, targetVolume * 0.15);
+    this.playElementWithRecovery(el, seq);
 
-    const steps = 4;
+    const steps = 8;
     let step = 0;
     this.fadeTimer = setInterval(() => {
       if (seq !== this.transitionSeq || !this.prefs.enabled || this.prefs.volume <= 0 || !this.foreground) {
@@ -316,7 +364,8 @@ export class BrowserAudioManager {
       }
       step += 1;
       const ratio = Math.min(1, step / steps);
-      el.volume = this.prefs.volume * (0.25 + 0.75 * ratio);
+      const eased = 0.5 * (1 - Math.cos(Math.PI * ratio));
+      el.volume = this.prefs.volume * (0.15 + 0.85 * eased);
       if (step >= steps) {
         el.volume = this.prefs.volume;
         this.clearFade();
@@ -331,6 +380,7 @@ export class BrowserAudioManager {
     if (!this.prefs.enabled || this.prefs.volume <= 0 || !this.foreground) {
       this.transitionSeq += 1;
       this.clearFade();
+      this.playing = false;
       if (this.bgmEl) {
         if (this.prefs.volume <= 0) {
           this.bgmEl.volume = 0;
@@ -341,6 +391,7 @@ export class BrowserAudioManager {
     }
 
     if (!this.unlocked) {
+      this.playing = false;
       return;
     }
 
@@ -356,6 +407,7 @@ export class BrowserAudioManager {
       } else {
         this.clearFade();
         el.volume = this.prefs.volume;
+        this.playing = true;
       }
       return;
     }
@@ -365,11 +417,11 @@ export class BrowserAudioManager {
       return;
     }
 
-    // Brief 75ms fade-out before switching track to prevent clicks/overlap while keeping transitions snappy.
+    // Smooth 160ms cosine fade-out before switching track to prevent clicks/overlap.
     const seq = ++this.transitionSeq;
     this.clearFade();
     const startVol = el.volume;
-    const outSteps = 3;
+    const outSteps = 8;
     let step = 0;
     this.fadeTimer = setInterval(() => {
       if (seq !== this.transitionSeq) {
@@ -377,15 +429,20 @@ export class BrowserAudioManager {
         return;
       }
       step += 1;
-      el.volume = Math.max(0, startVol * (1 - step / outSteps));
+      const ratio = Math.min(1, step / outSteps);
+      const factor = 0.5 * (1 + Math.cos(Math.PI * ratio));
+      el.volume = Math.max(0, startVol * factor);
       if (step >= outSteps) {
         this.clearFade();
         el.pause();
         if (this.prefs.enabled && this.prefs.volume > 0 && this.foreground) {
           this.startTrackOnElement(el, targetTrackId, true);
+        } else {
+          this.playing = false;
+          this.emit();
         }
       }
-    }, 25);
+    }, 20);
   }
 
   playMenuCue(cue: MenuCue): void {
@@ -427,6 +484,7 @@ export class BrowserAudioManager {
   dispose(): void {
     this.detach();
     this.clearFade();
+    this.playing = false;
     if (this.bgmEl) {
       this.bgmEl.pause();
       this.bgmEl.removeAttribute('src');
@@ -449,12 +507,15 @@ export interface AppAudioContextValue {
   sceneContext: BgmSceneContext;
   activeTrackId: BgmTrackId;
   unlocked: boolean;
+  playing: boolean;
+  wasJustUnlocked: (withinMs?: number) => boolean;
   setSceneContext: (ctx: BgmSceneContext) => void;
   updatePrefs: (patch: Partial<BgmPreferences>) => void;
   setEnabled: (enabled: boolean) => void;
   toggleEnabled: () => void;
   setVolume: (volume: number) => void;
   setMode: (mode: BgmPlaybackMode) => void;
+  setAutoMode: () => void;
   setTrackId: (trackId: BgmTrackId) => void;
   cycleTrack: () => void;
   playMenuCue: (cue: MenuCue) => void;
@@ -472,11 +533,13 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setSceneContext = useCallback((ctx: BgmSceneContext) => browserAudio.setSceneContext(ctx), []);
+  const wasJustUnlocked = useCallback((withinMs?: number) => browserAudio.wasJustUnlocked(withinMs), []);
   const updatePrefs = useCallback((patch: Partial<BgmPreferences>) => browserAudio.updatePrefs(patch, true), []);
   const setEnabled = useCallback((enabled: boolean) => browserAudio.setEnabled(enabled), []);
   const toggleEnabled = useCallback(() => browserAudio.toggleEnabled(), []);
   const setVolume = useCallback((volume: number) => browserAudio.setVolume(volume), []);
   const setMode = useCallback((mode: BgmPlaybackMode) => browserAudio.setMode(mode), []);
+  const setAutoMode = useCallback(() => browserAudio.setAutoMode(), []);
   const setTrackId = useCallback((trackId: BgmTrackId) => browserAudio.setTrackId(trackId), []);
   const cycleTrack = useCallback(() => browserAudio.cycleTrack(), []);
   const playMenuCue = useCallback((cue: MenuCue) => browserAudio.playMenuCue(cue), []);
@@ -487,24 +550,29 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       sceneContext: snap.sceneContext,
       activeTrackId: snap.activeTrackId,
       unlocked: snap.unlocked,
+      playing: snap.playing,
+      wasJustUnlocked,
       setSceneContext,
       updatePrefs,
       setEnabled,
       toggleEnabled,
       setVolume,
       setMode,
+      setAutoMode,
       setTrackId,
       cycleTrack,
       playMenuCue,
     }),
     [
       snap,
+      wasJustUnlocked,
       setSceneContext,
       updatePrefs,
       setEnabled,
       toggleEnabled,
       setVolume,
       setMode,
+      setAutoMode,
       setTrackId,
       cycleTrack,
       playMenuCue,
@@ -523,12 +591,15 @@ export function useAppAudio(): AppAudioContextValue {
     sceneContext: snap.sceneContext,
     activeTrackId: snap.activeTrackId,
     unlocked: snap.unlocked,
+    playing: snap.playing,
+    wasJustUnlocked: (withinMs?: number) => browserAudio.wasJustUnlocked(withinMs),
     setSceneContext: (c) => browserAudio.setSceneContext(c),
     updatePrefs: (p) => browserAudio.updatePrefs(p, true),
     setEnabled: (e) => browserAudio.setEnabled(e),
     toggleEnabled: () => browserAudio.toggleEnabled(),
     setVolume: (v) => browserAudio.setVolume(v),
     setMode: (m) => browserAudio.setMode(m),
+    setAutoMode: () => browserAudio.setAutoMode(),
     setTrackId: (t) => browserAudio.setTrackId(t),
     cycleTrack: () => browserAudio.cycleTrack(),
     playMenuCue: (cue) => browserAudio.playMenuCue(cue),

@@ -263,6 +263,7 @@ class ClassicUI:
             for uid in ids:
                 meta['policies'].setdefault(eng._summon_group_key(uid), saved.get(eng.get_char(uid).serial, 'auto'))
             self.c['sync_controls'](room, eng)
+            room.pop('_classic_choices', None)
             if op == 'start':
                 if eng._get_state().get('phase') == 'preparation':
                     with self.c['room_random'](room):
@@ -270,6 +271,12 @@ class ClassicUI:
                 meta['started'] = True
                 meta['started_once'] = True
                 room['running'] = True
+            elif meta['started'] and eng._get_state().get('phase') == 'active':
+                active_entry = self.c['active'](eng)
+                if active_entry and self.c['controller'](room, eng, active_entry['userId']) == room['host']:
+                    from config.classic_play import on_turn_start as classic_turn_start
+                    with self.c['room_random'](room):
+                        classic_turn_start(eng, active_entry['userId'])
         else:
             raise BadRequest('经典战斗请使用开战设置、控制队伍或反应策略')
         self.save_room(room)
@@ -357,6 +364,40 @@ class ClassicUI:
                 if data and data.get('command') != command:
                     continue
                 modifier = {'params': data['params']} if 'params' in data else {}
+                if skill.get('merged_options') and not data:
+                    resolved_options = []
+                    union_targets = []
+                    seen_targets = set()
+                    for opt in skill['merged_options']:
+                        if not opt.get('available'):
+                            continue
+                        opt_cmd = opt['command']
+                        opt_spell = spells.get(opt['index'])
+                        if skill.get('merged_targeted'):
+                            candidates = [u['uid'] for u in snap['units']]
+                            opt_targets = [target for target in candidates
+                                           if self.can_preview(room, eng, dict(command=opt_cmd, target=target))]
+                            if not opt_targets:
+                                continue
+                            clone = c['clone_engine'](eng)
+                            opt_rec = clone._smart_target(uid, opt_spell) if opt_spell else opt_targets[0]
+                            opt_rec = eng._resolve_uid(opt_rec) if opt_rec else None
+                            opt_rec = opt_rec if opt_rec in opt_targets else opt_targets[0]
+                            resolved_options.append(dict(**opt, targets=opt_targets, recommended=opt_rec))
+                            for t in opt_targets:
+                                if t not in seen_targets:
+                                    seen_targets.add(t)
+                                    union_targets.append(t)
+                        elif self.can_preview(room, eng, dict(command=opt_cmd)):
+                            resolved_options.append(dict(**opt, targets=[], recommended=''))
+                    if resolved_options:
+                        result.append({
+                            **skill,
+                            'targets': union_targets,
+                            'recommended': resolved_options[0]['recommended'],
+                            'merged_options': resolved_options,
+                        })
+                    continue
                 spell = spells.get(skill['index'])
                 candidates = skill.get('revive_candidates') or [u['uid'] for u in snap['units']]
                 targets = [target for target in candidates

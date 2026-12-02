@@ -247,3 +247,280 @@ class ClassicPlayTests(unittest.TestCase):
             self.assertEqual(reward['classic']['prize'], 600)
             self.assertTrue(reward['classic']['claimed'])
         self.assertEqual(self.get('/classic/profile')['coins'], 600)
+
+    def test_tournament_rebuilds_missing_snapshot_and_shares_q_table(self):
+        import shutil
+        from simulation.tournament_playoffs import DEFAULT_CONFIG
+        from web.ui_tournaments import bracket
+        management = self.ext['tournaments'].management
+        with patch.object(management, 'runtime', self.runtime):
+            t = self.post('/tournaments', dict(experience='classic_play', team_size=1,
+                registered_team=self.profile['starters'][:1], seed=7,
+                playoff=dict(DEFAULT_CONFIG, format='single16', draw='ranked')))
+            doc = self.store.get('tournament', t['id'])
+            doc['standings'][0]['points'] = 10
+            doc['phase'] = 'playoffs'
+            doc['series'] = bracket(doc)
+            self.store.put('tournament', doc)
+            own = next(s for s in doc['series'] if 0 in (s['a'], s['b']))
+            path = '/classic/tournaments/' + t['id'] + '/next'
+
+            first = self.post(path, dict(series=own['id']))['room']
+            live1 = self.ext['rooms'][first['code']]
+            eng1 = self.srv._battles[live1['battle_id']]
+            q1 = eng1._ui_q_table
+
+            # Simulate container restart / replica switch: lose in-memory room and local job snapshot.
+            self.ext['rooms'].pop(first['code'], None)
+            self.srv._battles.pop(live1['battle_id'], None)
+            self.srv._pending_reactions.pop(live1['battle_id'], None)
+            shutil.rmtree(self.runtime / 'jobs' / t['id'])
+            self.assertFalse((self.runtime / 'jobs' / t['id']).exists())
+
+            second = self.post(path, dict(series=own['id']))['room']
+            self.assertTrue((self.runtime / 'jobs' / t['id'] / 'characters_data.py').is_file())
+            live2 = self.ext['rooms'][second['code']]
+            eng2 = self.srv._battles[live2['battle_id']]
+            self.assertIs(eng2._ui_q_table, q1)
+
+    def test_simulation_queue_respects_container_cgroup_limits(self):
+        import os
+        from simulation.ui_simulation_queue import SimulationQueue
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('AUTOCOMBAT_WEB_WORKERS', None)
+            with tempfile.TemporaryDirectory() as cg2:
+                cg = Path(cg2)
+                (cg / 'cpu.max').write_text('200000 100000\n', encoding='utf-8')
+                (cg / 'memory.max').write_text(str(1024 * 1024 * 1024), encoding='utf-8')
+                with patch('simulation.ui_simulation_queue.os.cpu_count', return_value=32):
+                    if hasattr(os, 'process_cpu_count'):
+                        with patch('simulation.ui_simulation_queue.os.process_cpu_count', return_value=32):
+                            self.assertEqual(SimulationQueue(cgroup_root=cg).workers, 1)
+                    else:
+                        self.assertEqual(SimulationQueue(cgroup_root=cg).workers, 1)
+
+                (cg / 'cpu.max').write_text('400000 100000\n', encoding='utf-8')
+                (cg / 'memory.max').write_text(str(4 * 1024 * 1024 * 1024), encoding='utf-8')
+                with patch('simulation.ui_simulation_queue.os.cpu_count', return_value=32):
+                    if hasattr(os, 'process_cpu_count'):
+                        with patch('simulation.ui_simulation_queue.os.process_cpu_count', return_value=32):
+                            self.assertEqual(SimulationQueue(cgroup_root=cg).workers, 3)
+                    else:
+                        self.assertEqual(SimulationQueue(cgroup_root=cg).workers, 3)
+
+            with tempfile.TemporaryDirectory() as cg1:
+                cg = Path(cg1)
+                (cg / 'cpu').mkdir()
+                (cg / 'memory').mkdir()
+                (cg / 'cpu' / 'cpu.cfs_quota_us').write_text('100000\n', encoding='utf-8')
+                (cg / 'cpu' / 'cpu.cfs_period_us').write_text('100000\n', encoding='utf-8')
+                (cg / 'memory' / 'memory.limit_in_bytes').write_text(str(512 * 1024 * 1024), encoding='utf-8')
+                with patch('simulation.ui_simulation_queue.os.cpu_count', return_value=16):
+                    if hasattr(os, 'process_cpu_count'):
+                        with patch('simulation.ui_simulation_queue.os.process_cpu_count', return_value=16):
+                            self.assertEqual(SimulationQueue(cgroup_root=cg).workers, 1)
+                    else:
+                        self.assertEqual(SimulationQueue(cgroup_root=cg).workers, 1)
+
+    def _start_sandbox_match(self, serial_a, serial_b='Y1', request_id='streamline', seed=4):
+        room = self.post('/classic/matches', dict(
+            team_size=1, team_a=[serial_a], team_b=[serial_b],
+            sandbox=True, request_id=request_id, seed=seed,
+        ))
+        path = '/rooms/' + room['code']
+        uid_y = self.unit(room, 'Y')
+        room = self.post(path + '/control', dict(op='start', side='Y', units=[uid_y]))
+        live = self.ext['rooms'][room['code']]
+        eng = self.srv._battles[live['battle_id']]
+        # Make Y the active turn deterministically for inspection/action assertions.
+        il = eng._get_initiative()
+        idx_y = next(i for i, e in enumerate(il) if eng._resolve_uid(e['userId']) == uid_y)
+        st = eng._get_state()
+        st['activeIndex'] = idx_y
+        eng._set_state(st)
+        live.pop('_classic_choices', None)
+        return room, path, live, eng, uid_y
+
+    @staticmethod
+    def _active_spells(skills):
+        return [s for s in skills if s['index'] != 0 and ('2' in str(s.get('timing', '')) or '3' in str(s.get('timing', '')))]
+
+    def test_classic_human_skill_counts_all_characters_and_isolation(self):
+        from catalog import characters_data_pvp
+        from config.classic_play import classic_turn_skills
+
+        snapshot_fn = self.service.c['snapshot']
+        for idx, c in enumerate(characters_data_pvp.ALL_CHARACTERS):
+            serial = c['serial']
+            _, _, live, eng, uid_y = self._start_sandbox_match(serial, 'Y1', request_id=f'all-{serial}-{idx}')
+            ch = eng.get_char(uid_y)
+            phases = sorted({s.get('phase', 0) for s in c.get('spells', []) if s.get('phase', 0) not in (0, 99)}) or [ch.phase]
+            weapons = sorted({s.get('weapon_required') for s in c.get('spells', []) if s.get('weapon_required')}) or [None]
+            for phase in phases:
+                for wpn in weapons:
+                    ch.phase = phase
+                    if wpn:
+                        ch.set_str('_weapon_name', wpn)
+                    eng.load_spells(uid_y)
+                    snap = snapshot_fn(live)
+                    active = self._active_spells(snap['turn']['skills'])
+                    if serial == 'Y8':
+                        self.assertEqual(len(active), 6, f'Y8 must keep all 6 active skills, got {len(active)}')
+                    else:
+                        self.assertLessEqual(
+                            len(active), 4,
+                            f'{serial} phase={phase} wpn={wpn} expected <=4 active (<=5 incl basic), got {[s["name"] for s in active]}',
+                        )
+
+        # Isolation check: AI-controlled and non-classic units keep full original skills.
+        for serial, expected_full in (('Y14', 10), ('Y16', 8), ('Y17', 9)):
+            _, _, live, eng, uid_y = self._start_sandbox_match(serial, 'Y1', request_id=f'iso-{serial}')
+            # Switch room controls to AI (spectator) -> full skills restored.
+            live['controls'] = {k: 'ai' for k in live['controls']}
+            self.service.c['sync_controls'](live, eng)
+            snap_ai = snapshot_fn(live)
+            self.assertEqual(len(self._active_spells(snap_ai['turn']['skills'])), expected_full)
+            # Re-enable human control but disable _classic_play -> full skills restored.
+            live['controls'][eng._summon_group_key(uid_y)] = live['host']
+            self.service.c['sync_controls'](live, eng)
+            eng._classic_play = False
+            snap_non_classic = snapshot_fn(live)
+            self.assertEqual(len(self._active_spells(snap_non_classic['turn']['skills'])), expected_full)
+            self.assertEqual(classic_turn_skills(eng, uid_y, snap_non_classic['turn']['skills']), snap_non_classic['turn']['skills'])
+
+    def test_classic_human_y14_merged_skills_and_passives(self):
+        from config.classic_play import on_after_move, on_turn_start
+        room, path, live, eng, uid_y = self._start_sandbox_match('Y14', 'Y1', request_id='y14-full')
+        uid_x = self.unit(room, 'X')
+        ch = eng.get_char(uid_y)
+
+        # Place units far apart first (>2) -> Phase 2 auto stance should be swift.
+        il = eng._get_initiative()
+        for e in il:
+            base = eng._resolve_uid(e['userId'])
+            e['coord'] = 'B2' if base == uid_y else 'J10'
+            e['_anchor_coord'] = e['coord']
+        eng._set_initiative(il)
+        on_after_move(eng, uid_y)
+        self.assertEqual(getattr(ch, '_y14_mode', None), 'swift')
+
+        snap = self.service.c['snapshot'](live)
+        active = self._active_spells(snap['turn']['skills'])
+        self.assertEqual([s['name'] for s in active], ['卡带切换', '重剑·迅捷', '三连斩', '极限技·凶斩'])
+        cart = next(s for s in active if s['name'] == '卡带切换')
+        self.assertEqual([o['label'] for o in cart['merged_options']], ['切至 魂斗罗', '切至 音速索尼克'])
+
+        # Passive-ized mode switch (.a s11/.a s12) must be rejected.
+        self.post(path + '/action', dict(command='.a s12', revision=live['revision'], request_id='y14-ban'), status=400)
+
+        # Move adjacent (<=2) -> auto stance switches to brave and active heavy sword becomes 重剑·勇气.
+        il = eng._get_initiative()
+        for e in il:
+            if eng._resolve_uid(e['userId']) == uid_y:
+                e['coord'] = 'I9'
+                e['_anchor_coord'] = 'I9'
+        eng._set_initiative(il)
+        on_after_move(eng, uid_y)
+        self.assertEqual(getattr(ch, '_y14_mode', None), 'brave')
+        snap = self.service.c['snapshot'](live)
+        active = self._active_spells(snap['turn']['skills'])
+        self.assertIn('重剑·勇气', [s['name'] for s in active])
+        self.assertNotIn('重剑·迅捷', [s['name'] for s in active])
+
+        # Choices endpoint resolves merged_options for both 卡带切换 and 三连斩 without advancing RNG.
+        rng_before = eng._rng.getstate()
+        live.pop('_classic_choices', None)
+        choices = self.get('/classic' + path + '/choices')['choices']
+        self.assertEqual(eng._rng.getstate(), rng_before)
+        cart_choice = next(c for c in choices if c['name'] == '卡带切换')
+        self.assertEqual(len(cart_choice['merged_options']), 2)
+        slash_choice = next(c for c in choices if c['name'] == '三连斩')
+        self.assertEqual([o['label'] for o in slash_choice['merged_options']], ['三连斩·散', '三连斩·聚'])
+        self.assertIn(uid_x, slash_choice['targets'])
+
+        # Execute merged cartridge switch to Phase 1 (魂斗罗) using real command .a s1.
+        self.post(path + '/action', dict(command='.a s1', revision=live['revision'], request_id='y14-to-p1'))
+        self.assertEqual(ch.phase, 1)
+        snap_p1 = self.service.c['snapshot'](live)
+        self.assertEqual([s['name'] for s in self._active_spells(snap_p1['turn']['skills'])], ['卡带切换', '像素射击', 'S弹幕', 'L型贯穿激光'])
+
+        # Phase 3 (音速索尼克): 金环回收 maps to 21 at 1 ring and 22 at 2 rings; 音速冲刺 auto-triggers on turn start.
+        eng._transition_phase(uid_y, 3)
+        ch.set_attr('魔力', 10)
+        ch._classic_y14_dash_round = None
+        on_turn_start(eng, uid_y)
+        self.assertTrue(any(e.get('sourceUserId') == uid_y and e.get('spellIndex') == 19 for e in eng._get_effects()))
+        eng._mod_counter(uid_y, 'rings', 1, 3)
+        ring1 = next(s for s in self.service.c['snapshot'](live)['turn']['skills'] if s['name'] == '金环回收')
+        self.assertEqual(ring1['index'], 21)
+        eng._mod_counter(uid_y, 'rings', 1, 3)
+        ring2 = next(s for s in self.service.c['snapshot'](live)['turn']['skills'] if s['name'] == '金环回收')
+        self.assertEqual(ring2['index'], 22)
+
+    def test_classic_human_y16_inspiration_passive_and_merged_skills(self):
+        room, path, live, eng, uid_y = self._start_sandbox_match('Y16', 'Y1', request_id='y16-full')
+        ch = eng.get_char(uid_y)
+
+        # Inspiration passive automatically mounted; manual .s1 rejected.
+        self.assertTrue(any(
+            e.get('targetUserId') == uid_y and e.get('classicPassive') == 'y16_inspiration' and e.get('turn_mp_refund') == '1d3'
+            for e in eng._get_effects()
+        ))
+        self.post(path + '/action', dict(command='.s1', revision=live['revision'], request_id='y16-ban'), status=400)
+
+        snap = self.service.c['snapshot'](live)
+        active = self._active_spells(snap['turn']['skills'])
+        self.assertEqual([s['name'] for s in active], ['月影召唤', '幻造兵武·即兴短句', '切换兵武', '已然遥远的理想城'])
+        wpn = next(s for s in active if s['name'] == '切换兵武')
+        self.assertEqual([o['label'] for o in wpn['merged_options']], ['切换·弓', '切换·剑'])
+
+        # Switch to bow via .a s8 -> ultimate becomes 万众瞩目的乌托邦 and active count stays 4.
+        self.post(path + '/action', dict(command='.a s8', revision=live['revision'], request_id='y16-bow'))
+        self.assertEqual(ch.get_str('_weapon_name'), 'bow')
+        active_bow = self._active_spells(self.service.c['snapshot'](live)['turn']['skills'])
+        self.assertEqual([s['name'] for s in active_bow], ['月影召唤', '幻造兵武·即兴短句', '切换兵武', '万众瞩目的乌托邦'])
+
+    def test_classic_human_y17_passives_and_four_active_skills(self):
+        from config.classic_play import on_turn_start
+        room, path, live, eng, uid_y = self._start_sandbox_match('Y17', 'Y17', request_id='y17-mirror')
+        uid_x = self.unit(room, 'X')
+        ch_y = eng.get_char(uid_y)
+        ch_x = eng.get_char(uid_x)
+
+        # Human Y17 has exactly 4 active skills and auto-conjured bloodBlade + bloodGuard at battle start.
+        snap = self.service.c['snapshot'](live)
+        active = self._active_spells(snap['turn']['skills'])
+        self.assertEqual([s['name'] for s in active], ['阿瑞卡纳律动', '污血战争', '血月斩击', '血色突刺'])
+        self.assertIsNotNone(eng._y17_blade(uid_y))
+        self.assertTrue(any(e.get('bloodGuard') and e.get('targetUserId') == uid_y for e in eng._get_effects()))
+
+        # AI opponent Y17 in the SAME room must NOT auto-trigger classic human passives.
+        self.assertIsNone(eng._y17_blade(uid_x))
+        self.assertFalse(any(e.get('bloodGuard') and e.get('targetUserId') == uid_x for e in eng._get_effects()))
+
+        # Passive-ized skills are blocked from direct manual execution.
+        for blocked in ('.a s3', '.s4', '.a s5', '.s7', '.a s10'):
+            self.post(path + '/action', dict(command=blocked, revision=live['revision'], request_id=f'y17-ban-{blocked}'), status=400)
+
+        # Low MP + high blood triggers 血染披风 passive; light wound triggers 凝血式-存 passive on next turn.
+        ch_y.set_attr('魔力', 10)
+        ch_y.set_attr('储血ml', 2500)
+        max_hp = ch_y.get_attr('体力上限')
+        eng._set_combat_hp(uid_y, max_hp - 4)
+        st = eng._get_state()
+        st['round'] = 2
+        eng._set_state(st)
+        on_turn_start(eng, uid_y)
+        self.assertGreater(ch_y.get_attr('魔力', 0), 10)
+        self.assertEqual(eng._get_combat_hp(uid_y), max_hp)
+
+        # Death/dying retaliation passive 祭炼遗愿 triggers once on HP -> 0 and not a second time.
+        enemy_hp_before = eng._get_combat_hp(uid_x)
+        eng._set_combat_hp(uid_y, 0, source_dmg=10, damage_source=uid_x)
+        enemy_hp_after = eng._get_combat_hp(uid_x)
+        self.assertEqual(enemy_hp_before - enemy_hp_after, max(1, ch_y.get_attr('体力上限', 9) // 2))
+        self.assertTrue(getattr(ch_y, '_classic_sacrifice_used', False))
+        # Second drop does not trigger again.
+        eng._set_combat_hp(uid_y, 5)
+        eng._set_combat_hp(uid_y, 0, source_dmg=10, damage_source=uid_x)
+        self.assertEqual(eng._get_combat_hp(uid_x), enemy_hp_after)

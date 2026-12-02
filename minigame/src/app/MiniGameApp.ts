@@ -199,7 +199,7 @@ class MiniGameApp {
     const tick = (time: number) => {
       // Run 60fps during active animations/interactions; ease to 30fps on calm menus/idle prep.
       const minimal = this.stage.feedback.settings.quality === 'minimal';
-      const transitioning = !minimal && Date.now() - this.transitionAt < 240;
+      const transitioning = !minimal && Date.now() - this.transitionAt < 220;
       const needs60 =
         transitioning ||
         this.stage.needs60 ||
@@ -213,15 +213,28 @@ class MiniGameApp {
       else if (this.activeName === 'rooms') this.rooms.render();
       else if (this.activeName === 'match') this.match.render();
       else if (this.activeName === 'classic') this.classic.render();
-      // Brief astral curtain fade-out on scene switches
+      // Astral curtain transition on scene switches (200ms, zero allocations)
       const transElapsed = Date.now() - this.transitionAt;
-      if (transElapsed >= 0 && transElapsed < 180 && this.stage.feedback.settings.quality !== 'minimal') {
+      if (transElapsed >= 0 && transElapsed < 200 && this.stage.feedback.settings.quality !== 'minimal') {
         const ctx = this.stage.ctx;
+        const p = transElapsed / 200;
+        const ease = 1 - (1 - p) ** 2;
         ctx.save();
-        ctx.globalAlpha = (1 - transElapsed / 180) * 0.55;
-        ctx.fillStyle = '#0a0d1c';
-        ctx.fillRect(0, 0, 1280, 720);
-        ctx.restore();
+        try {
+          ctx.globalAlpha = (1 - ease) * 0.52;
+          ctx.fillStyle = '#0c1024';
+          ctx.fillRect(0, 0, 1280, 720);
+          const sweepX = -220 + p * 1720;
+          const beam = ctx.createLinearGradient(sweepX - 180, 0, sweepX + 180, 0);
+          beam.addColorStop(0, 'rgba(156, 134, 236, 0)');
+          beam.addColorStop(0.5, 'rgba(244, 200, 106, 0.22)');
+          beam.addColorStop(1, 'rgba(156, 134, 236, 0)');
+          ctx.globalAlpha = Math.sin(p * Math.PI) * 0.85;
+          ctx.fillStyle = beam;
+          ctx.fillRect(Math.max(0, sweepX - 180), 0, 360, 720);
+        } finally {
+          ctx.restore();
+        }
       }
       this.stage.endFrame();
       requestAnimationFrame(tick);

@@ -2113,6 +2113,9 @@ class CombatEngine:
                     # Legacy instant death: capture the unit and its summons first.
                     self._record_graveyard_entry(base)
                     self._remove_summons_of_owner(base, record_collateral=True)
+                if getattr(self, '_classic_play', False):
+                    from config.classic_play import on_unit_downed as classic_unit_downed
+                    classic_unit_downed(self, base, damage_source)
             elif entry and entry.get('isSummon'):
                 # Summons do not enter dying; record before group maintenance removes them.
                 self._record_graveyard_entry(base)
@@ -4530,7 +4533,11 @@ class CombatEngine:
         il = self._get_initiative()
         state = self._get_state() or {}
         if il:
-            self._battle_spirit_turn_boundary(il[state.get('activeIndex', 0) % len(il)]['userId'])
+            next_uid = il[state.get('activeIndex', 0) % len(il)]['userId']
+            self._battle_spirit_turn_boundary(next_uid)
+            if getattr(self, '_classic_play', False):
+                from config.classic_play import on_turn_start as classic_turn_start
+                classic_turn_start(self, next_uid)
         return crossed_round
 
     def _check_and_mark_end(self, state):

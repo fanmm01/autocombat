@@ -23,6 +23,8 @@ import {
   strokeRoundRect,
   type Rect,
 } from '../rendering/ui';
+import { clamp01, easeOutCubic } from '../rendering/motionPrimitives';
+import type { BgmSceneContext } from '@shared/shared/bgm';
 
 export type WikiTab = 'units' | 'synergies' | 'augments' | 'stories';
 
@@ -153,6 +155,9 @@ export class WikiModal {
   private fallbackStories: AutoChessStoryIndexItem[] | null = null;
   private fallbackLoading = false;
   private storyLayoutCache = new Map<string, CachedStoryLayout>();
+  private detailAt = 0;
+  private prevBgmContext: BgmSceneContext | null = null;
+  private lastDetailSig = '';
 
   open(tab: WikiTab = 'units', unitSerial?: string, storyId?: string): void {
     this.opened = true;
@@ -165,6 +170,7 @@ export class WikiModal {
     this.selectedStoryId = storyId || null;
     this.selectedChapterId = null;
     this.storyError = '';
+    this.detailAt = Date.now();
     if (storyId) {
       this.tab = 'stories';
       this.requestStoryLoad(storyId);
@@ -252,96 +258,151 @@ export class WikiModal {
   }
 
   render(stage: Stage, catalog: AutoChessCatalog | null): void {
-    if (!this.opened) return;
-    const ctx = stage.ctx;
+    if (this.opened) {
+      if (this.prevBgmContext === null) {
+        this.prevBgmContext = stage.bgm.sceneContext;
+      }
+      const desiredCtx: BgmSceneContext =
+        this.tab === 'stories' || this.selectedStoryId ? 'story' : 'library';
+      if (this.prevBgmContext === 'lobby' && stage.bgm.sceneContext !== desiredCtx) {
+        stage.bgm.setSceneContext(desiredCtx);
+      }
+    } else if (this.prevBgmContext !== null) {
+      const restore = this.prevBgmContext;
+      this.prevBgmContext = null;
+      if (restore === 'lobby') {
+        stage.bgm.setSceneContext(restore);
+      }
+    }
 
-    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.82)');
-    stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => this.close() });
+    const modalT = stage.stepModalSpring('wiki-modal', this.opened);
+    if (!this.opened && modalT <= 0.02) return;
+    const interactive = this.opened;
+    const minimal = stage.feedback.settings.quality === 'minimal';
+    const ctx = stage.ctx;
 
     const mw = 1040;
     const mh = 610;
     const mx = (1280 - mw) / 2;
     const my = (720 - mh) / 2;
-    fillRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.bgPanel);
-    strokeRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.violet, 1.8);
-    stage.addHitRegion({ x: mx, y: my, w: mw, h: mh, onTap: () => {} });
 
-    const hasDetail = Boolean(
-      this.selectedUnitSerial ||
-        this.selectedSynergyId ||
-        this.selectedAugmentId ||
-        this.selectedStoryId,
-    );
+    const detailSig = `${this.selectedStoryId || ''}|${this.selectedUnitSerial || ''}|${this.selectedSynergyId || ''}|${this.selectedAugmentId || ''}`;
+    if (detailSig !== this.lastDetailSig) {
+      this.lastDetailSig = detailSig;
+      this.detailAt = Date.now();
+      if (interactive) stage.pulseMenuMotion(180);
+    }
 
-    if (hasDetail) {
-      drawButton(stage, ctx, { x: mx + 24, y: my + 14, w: 112, h: 34 }, '← 返回列表', () => {
-        this.clearDetail();
-      }, { fontSize: 13, menuFeedback: true, menuCue: 'menu_tab' });
-      drawClippedText(
-        ctx,
-        this.selectedStoryId ? '纯文字故事阅读' : '星序自走棋百科 · 详情',
-        mx + 150,
-        my + 31,
-        560,
-        PALETTE.textMain,
-        '700 18px "PingFang SC", sans-serif',
+    ctx.save();
+    try {
+      ctx.globalAlpha *= modalT;
+      fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.82)');
+      if (interactive) {
+        stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, menuFeedback: true, menuCue: 'menu_close', onTap: () => this.close() });
+      }
+
+      const scale = minimal ? 1 : 0.985 + 0.015 * modalT;
+      const slideY = minimal ? 0 : (1 - modalT) * 8;
+      if (scale !== 1 || slideY !== 0) {
+        ctx.translate(mx + mw / 2, my + mh / 2 + slideY);
+        ctx.scale(scale, scale);
+        ctx.translate(-(mx + mw / 2), -(my + mh / 2));
+      }
+      fillRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.bgPanel);
+      strokeRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.violet, 1.8);
+      if (interactive) {
+        stage.addHitRegion({ x: mx, y: my, w: mw, h: mh, onTap: () => {} });
+      }
+
+      const hasDetail = Boolean(
+        this.selectedUnitSerial ||
+          this.selectedSynergyId ||
+          this.selectedAugmentId ||
+          this.selectedStoryId,
       );
-    } else {
-      drawClippedText(
-        ctx,
-        '星序自走棋百科与故事阅读（点击条目查看）',
-        mx + 24,
-        my + 32,
-        620,
-        PALETTE.textMain,
-        '700 19px "PingFang SC", sans-serif',
-      );
-    }
 
-    drawButton(stage, ctx, { x: mx + mw - 56, y: my + 14, w: 40, h: 34 }, '✕', () => this.close(), {
-      fontSize: 16,
-      menuFeedback: true,
-      menuCue: 'menu_close',
-    });
+      if (hasDetail) {
+        drawButton(stage, ctx, { x: mx + 24, y: my + 14, w: 112, h: 34 }, '← 返回列表', () => {
+          this.clearDetail();
+        }, { fontSize: 13, disabled: !interactive, menuFeedback: true, menuCue: 'menu_tab' });
+        drawClippedText(
+          ctx,
+          this.selectedStoryId ? '纯文字故事阅读' : '星序自走棋百科 · 详情',
+          mx + 150,
+          my + 31,
+          560,
+          PALETTE.textMain,
+          '700 18px "PingFang SC", sans-serif',
+        );
+      } else {
+        drawClippedText(
+          ctx,
+          '星序自走棋百科与故事阅读（点击条目查看）',
+          mx + 24,
+          my + 32,
+          620,
+          PALETTE.textMain,
+          '700 19px "PingFang SC", sans-serif',
+        );
+      }
 
-    if (!catalog) {
-      drawClippedText(ctx, '正在加载图鉴数据…', mx + mw / 2, my + mh / 2, mw, PALETTE.textMuted, '15px "PingFang SC", sans-serif', 'center', 'middle');
-      return;
-    }
+      drawButton(stage, ctx, { x: mx + mw - 56, y: my + 14, w: 40, h: 34 }, '✕', () => this.close(), {
+        fontSize: 16,
+        disabled: !interactive,
+        menuFeedback: true,
+        menuCue: 'menu_close',
+      });
 
-    if (this.selectedStoryId) {
-      this.renderStoryReader(stage, catalog, this.selectedStoryId, mx + 24, my + 60, mw - 48, mh - 76);
-      return;
-    }
-
-    if (this.selectedUnitSerial) {
-      const unitWiki = resolveUnitWiki(catalog, this.selectedUnitSerial);
-      if (unitWiki) {
-        this.renderUnitDetail(stage, catalog, unitWiki, mx + 24, my + 62, mw - 48, mh - 80);
+      if (!catalog) {
+        drawClippedText(ctx, '正在加载图鉴数据…', mx + mw / 2, my + mh / 2, mw, PALETTE.textMuted, '15px "PingFang SC", sans-serif', 'center', 'middle');
         return;
       }
-      this.selectedUnitSerial = null;
-    }
 
-    if (this.selectedSynergyId) {
-      const syn = catalog.synergies.find(s => s.id === this.selectedSynergyId);
-      if (syn) {
-        this.renderSynergyDetail(stage, catalog, syn, mx + 24, my + 62, mw - 48, mh - 80);
-        return;
+      const detailSlide = hasDetail && !minimal ? (1 - easeOutCubic(clamp01((Date.now() - this.detailAt) / 180))) * 18 : 0;
+      ctx.save();
+      try {
+        if (detailSlide > 0.2) {
+          ctx.translate(detailSlide, 0);
+        }
+        if (this.selectedStoryId) {
+          this.renderStoryReader(stage, catalog, this.selectedStoryId, mx + 24, my + 60, mw - 48, mh - 76);
+          return;
+        }
+
+        if (this.selectedUnitSerial) {
+          const unitWiki = resolveUnitWiki(catalog, this.selectedUnitSerial);
+          if (unitWiki) {
+            this.renderUnitDetail(stage, catalog, unitWiki, mx + 24, my + 62, mw - 48, mh - 80);
+            return;
+          }
+          this.selectedUnitSerial = null;
+        }
+
+        if (this.selectedSynergyId) {
+          const syn = catalog.synergies.find(s => s.id === this.selectedSynergyId);
+          if (syn) {
+            this.renderSynergyDetail(stage, catalog, syn, mx + 24, my + 62, mw - 48, mh - 80);
+            return;
+          }
+          this.selectedSynergyId = null;
+        }
+
+        if (this.selectedAugmentId) {
+          const aug = catalog.augments.find(a => a.id === this.selectedAugmentId);
+          if (aug) {
+            this.renderAugmentDetail(stage, aug, mx + 24, my + 62, mw - 48, mh - 80);
+            return;
+          }
+          this.selectedAugmentId = null;
+        }
+
+        this.renderList(stage, catalog, mx, my, mw, mh);
+      } finally {
+        ctx.restore();
       }
-      this.selectedSynergyId = null;
+    } finally {
+      ctx.restore();
     }
-
-    if (this.selectedAugmentId) {
-      const aug = catalog.augments.find(a => a.id === this.selectedAugmentId);
-      if (aug) {
-        this.renderAugmentDetail(stage, aug, mx + 24, my + 62, mw - 48, mh - 80);
-        return;
-      }
-      this.selectedAugmentId = null;
-    }
-
-    this.renderList(stage, catalog, mx, my, mw, mh);
   }
 
   private renderList(

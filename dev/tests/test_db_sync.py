@@ -381,6 +381,41 @@ class DatabaseSyncTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_classic_tournaments_and_matches_sync_by_default(self):
+        from infrastructure.ui_db_sync import DEFAULT_SYNC_KINDS
+        for kind in ('classic_match', 'tournament', 'tournament_replay'):
+            self.assertIn(kind, DEFAULT_SYNC_KINDS)
+
+        node_a = self._new_node('classic_a', token='tok-classic')
+        node_b = self._new_node('classic_b', token='tok-classic', peer_url='http://mock-a')
+        opener_a = _make_flask_opener(node_a.app)
+
+        node_a.store.put('tournament', {
+            'id': 'tour_sync_1',
+            'owner': 'player_a',
+            'format': '1v1',
+            'phase': 'playoffs',
+            'status': 'paused',
+            'classic': {'account_id': 'alice', 'sandbox': False, 'claimed': False},
+        })
+        node_a.store.put('classic_match', {
+            'id': 'cm_sync_1',
+            'account_id': 'alice',
+            'tournament_id': 'tour_sync_1',
+            'started': True,
+        })
+        node_a.store.put('tournament_replay', {
+            'id': 'rep_sync_1',
+            'tournament_id': 'tour_sync_1',
+            'lines': ['第1回合 Y: 100 X: 80'],
+        })
+
+        res = node_b.db_sync.sync_once(full=True, opener=opener_a)
+        self.assertTrue(res['ok'], res)
+        self.assertEqual(node_b.store.get('tournament', 'tour_sync_1')['phase'], 'playoffs')
+        self.assertEqual(node_b.store.get('classic_match', 'cm_sync_1')['tournament_id'], 'tour_sync_1')
+        self.assertEqual(node_b.store.get('tournament_replay', 'rep_sync_1')['tournament_id'], 'tour_sync_1')
+
 
 if __name__ == '__main__':
     unittest.main()

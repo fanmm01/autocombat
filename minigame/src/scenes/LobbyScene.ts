@@ -28,6 +28,7 @@ import {
   confirmAction,
   drawButton,
   drawClippedText,
+  drawInteractiveCard,
   drawPill,
   drawWrappedText,
   fillRoundRect,
@@ -35,6 +36,7 @@ import {
   strokeRoundRect,
   tierColor,
 } from '../rendering/ui';
+import { clamp01, easeOutCubic } from '../rendering/motionPrimitives';
 import { WikiModal } from '../components/wikiModal';
 
 export interface LobbyHost {
@@ -64,6 +66,7 @@ export class LobbyScene {
   private lbTier = 'all';
   private lbScroll = 0;
   private matchScroll = 0;
+  private enterAt = 0;
   private readonly wikiModal = new WikiModal();
 
   constructor(host: LobbyHost) {
@@ -71,6 +74,8 @@ export class LobbyScene {
   }
 
   onEnter(): void {
+    this.enterAt = Date.now();
+    this.host.stage.pulseMenuMotion(250);
     this.host.stage.bgm.setSceneContext('lobby');
     void this.refreshAll();
   }
@@ -231,13 +236,12 @@ export class LobbyScene {
     const ranked = halfHs ? acc?.ranked_half_hs : acc?.ranked;
     const padX = Math.max(24, stage.safeLeft);
     const rightX = 1280 - Math.max(24, stage.safeRight);
+    const now = Date.now();
+    const minimal = stage.feedback.settings.quality === 'minimal';
+    stage.menuBgmExpanded = true;
 
-    // Subtle starry header glow
-    const grad = ctx.createLinearGradient(0, 0, 1280, 720);
-    grad.addColorStop(0, '#12162d');
-    grad.addColorStop(1, '#0b0e1b');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 1280, 720);
+    // Astral starlight backdrop (30fps ambient, zero allocations)
+    stage.drawMenuBackdrop(ctx, '#5844b4');
 
     // Top bar
     fillRoundRect(ctx, 0, 0, 1280, 68, 0, 'rgba(19, 24, 46, 0.94)');
@@ -396,21 +400,39 @@ export class LobbyScene {
       const row = Math.floor(idx / 2);
       const x = padX + col * (cardW + 16);
       const y = cardTop + row * (cardH + 16);
-      fillRoundRect(ctx, x, y, cardW, cardH, 14, PALETTE.bgPanel);
-      strokeRoundRect(ctx, x, y, cardW, cardH, 14, m.color, 1.5);
-      drawPill(ctx, x + 18, y + 18, 92, 24, `${m.color}22`, m.color, m.badge, m.color, 12);
-      drawClippedText(ctx, m.en, x + cardW - 18, y + 30, 180, PALETTE.textMuted, '700 11px sans-serif', 'right', 'middle');
-      drawClippedText(ctx, m.title, x + 18, y + 66, cardW - 36, PALETTE.textMain, '700 20px "PingFang SC", sans-serif');
-      drawWrappedText(ctx, m.desc, x + 18, y + 88, cardW - 36, 22, PALETTE.textSub, '14px "PingFang SC", sans-serif', 3);
-      drawClippedText(ctx, '点击进入 →', x + cardW - 18, y + cardH - 22, 120, m.color, '700 14px "PingFang SC", sans-serif', 'right', 'middle');
-      stage.addHitRegion({ x, y, w: cardW, h: cardH, onTap: m.onTap });
+      const enterProgress = minimal ? 1 : easeOutCubic(clamp01((now - this.enterAt - idx * 32) / 140));
+      drawInteractiveCard(
+        stage,
+        ctx,
+        { x, y, w: cardW, h: cardH },
+        m.onTap,
+        (c, r) => {
+          drawPill(c, r.x + 18, r.y + 18, 92, 24, `${m.color}22`, m.color, m.badge, m.color, 12);
+          drawClippedText(c, m.en, r.x + r.w - 18, r.y + 30, 180, PALETTE.textMuted, '700 11px sans-serif', 'right', 'middle');
+          drawClippedText(c, m.title, r.x + 18, r.y + 66, r.w - 36, PALETTE.textMain, '700 20px "PingFang SC", sans-serif');
+          drawWrappedText(c, m.desc, r.x + 18, r.y + 88, r.w - 36, 22, PALETTE.textSub, '14px "PingFang SC", sans-serif', 3);
+          const arrowBob = minimal ? 0 : Math.sin(now * 0.004 + idx) * 2;
+          drawClippedText(c, '点击进入 →', r.x + r.w - 18 + arrowBob, r.y + r.h - 22, 120, m.color, '700 14px "PingFang SC", sans-serif', 'right', 'middle');
+        },
+        {
+          radius: 14,
+          bg: PALETTE.bgPanel,
+          border: m.color,
+          accent: m.color,
+          borderWidth: 1.5,
+          enterProgress,
+          shimmerOffset: idx * 1450,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+        },
+      );
     });
     if (this.host.openClassic) drawButton(stage, ctx, { x: padX, y: 588, w: leftW, h: 67 }, '经典战斗 · 自由对战／锦标赛／沙盒', () => {
       if (!this.host.getAccount()) {
         this.modal = 'auth';
         this.host.stage.showToast('登录后可保存经典角色和金币');
       } else this.host.openClassic?.();
-    }, { fontSize: 19, color: PALETTE.gold, border: PALETTE.goldSoft });
+    }, { fontSize: 19, color: PALETTE.gold, border: PALETTE.goldSoft, menuFeedback: true, menuCue: 'menu_tab' });
 
     // Right Column: Account Summary + Saved Matches
     const rightColX = padX + leftW + 20;
@@ -524,151 +546,202 @@ export class LobbyScene {
     }
     ctx.restore();
 
-    if (this.modal === 'auth') {
-      this.renderAuthModal();
-    } else if (this.modal === 'leaderboard') {
-      this.renderLeaderboardModal();
+    const authT = stage.stepModalSpring('lobby-auth', this.modal === 'auth');
+    if (authT > 0.02) {
+      this.renderAuthModal(authT, this.modal === 'auth');
+    }
+    const lbT = stage.stepModalSpring('lobby-lb', this.modal === 'leaderboard');
+    if (lbT > 0.02) {
+      this.renderLeaderboardModal(lbT, this.modal === 'leaderboard');
     }
     this.wikiModal.render(stage, this.host.getCatalog(this.ruleset));
   }
 
-  private renderAuthModal(): void {
+  private renderAuthModal(modalT: number, interactive: boolean): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
     const acc = this.host.getAccount();
-    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.78)');
-    stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => { this.modal = 'none'; } });
-
+    const minimal = stage.feedback.settings.quality === 'minimal';
     const mw = 600;
     const mh = 430;
     const mx = (1280 - mw) / 2;
     const my = (720 - mh) / 2;
-    fillRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.bgPanel);
-    strokeRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.violet, 1.8);
-    stage.addHitRegion({ x: mx, y: my, w: mw, h: mh, onTap: () => {} });
 
-    drawClippedText(ctx, '星序账号与微信登录', mx + 26, my + 34, 420, PALETTE.textMain, '700 20px "PingFang SC", sans-serif');
-    drawButton(stage, ctx, { x: mx + mw - 58, y: my + 16, w: 40, h: 34 }, '✕', () => { this.modal = 'none'; }, { fontSize: 16, menuFeedback: true, menuCue: 'menu_close' });
-
-    if (acc) {
-      drawClippedText(ctx, `当前已登录：${acc.display_name} (@${acc.username})`, mx + 26, my + 82, mw - 52, PALETTE.emerald, '700 16px "PingFang SC", sans-serif');
-      drawClippedText(ctx, acc.wx_bound ? '微信绑定状态：已绑定当前微信 OpenID' : '微信绑定状态：尚未绑定微信', mx + 26, my + 112, mw - 52, PALETTE.textSub, '14px "PingFang SC", sans-serif');
-
-      if (!acc.wx_bound) {
-        drawButton(stage, ctx, { x: mx + 26, y: my + 150, w: mw - 52, h: 48 }, '将当前账号与微信绑定', () => {
-          void this.handlePasswordLogin(false, true);
-        }, { bg: PALETTE.violetDark, border: '#b39eff', fontSize: 16, disabled: this.busy });
+    ctx.save();
+    try {
+      ctx.globalAlpha *= modalT;
+      fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.78)');
+      if (interactive) {
+        stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, menuFeedback: true, menuCue: 'menu_close', onTap: () => { this.modal = 'none'; } });
       }
-      drawButton(stage, ctx, { x: mx + 26, y: my + 216, w: mw - 52, h: 46 }, '切换账号（密码登录）', () => {
-        void this.handlePasswordLogin(false, false);
-      }, { fontSize: 15, disabled: this.busy });
-      drawButton(stage, ctx, { x: mx + 26, y: my + 280, w: mw - 52, h: 46 }, '退出当前账号', () => {
-        void this.runBusy(async () => {
-          await logoutAccount();
-          this.host.setAccount(null);
-          this.matches = await listAutoChessMatches().catch(() => []);
-          this.host.stage.showToast('已退出登录');
-        });
-      }, { border: PALETTE.rose, color: PALETTE.rose, fontSize: 15, disabled: this.busy });
-    } else {
-      drawWrappedText(ctx, '使用微信一键登录可自动创建云端棋手档案并同步排位战绩；如果你已有 Web 端星序账号，点击「微信绑定已有账号」即可打通双端数据。', mx + 26, my + 74, mw - 52, 22, PALETTE.textSub, '14px "PingFang SC", sans-serif', 3);
+      const scale = minimal ? 1 : 0.985 + 0.015 * modalT;
+      const slideY = minimal ? 0 : (1 - modalT) * 8;
+      if (scale !== 1 || slideY !== 0) {
+        ctx.translate(mx + mw / 2, my + mh / 2 + slideY);
+        ctx.scale(scale, scale);
+        ctx.translate(-(mx + mw / 2), -(my + mh / 2));
+      }
+      fillRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.bgPanel);
+      strokeRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.violet, 1.8);
+      if (interactive) {
+        stage.addHitRegion({ x: mx, y: my, w: mw, h: mh, onTap: () => {} });
+      }
 
-      drawButton(stage, ctx, { x: mx + 26, y: my + 154, w: mw - 52, h: 52 }, '微信一键登录 / 自动建号', () => {
-        void this.handleWeChatLogin();
-      }, { bg: '#1a6b4e', border: PALETTE.emerald, fontSize: 17, disabled: this.busy });
+      drawClippedText(ctx, '星序账号与微信登录', mx + 26, my + 34, 420, PALETTE.textMain, '700 20px "PingFang SC", sans-serif');
+      drawButton(stage, ctx, { x: mx + mw - 58, y: my + 16, w: 40, h: 34 }, '✕', () => { this.modal = 'none'; }, { fontSize: 16, disabled: !interactive, menuFeedback: true, menuCue: 'menu_close' });
 
-      drawButton(stage, ctx, { x: mx + 26, y: my + 222, w: mw - 52, h: 48 }, '微信绑定已有 Web 端账号', () => {
-        void this.handlePasswordLogin(false, true);
-      }, { bg: PALETTE.violetDark, border: '#b39eff', fontSize: 16, disabled: this.busy });
+      if (acc) {
+        drawClippedText(ctx, `当前已登录：${acc.display_name} (@${acc.username})`, mx + 26, my + 82, mw - 52, PALETTE.emerald, '700 16px "PingFang SC", sans-serif');
+        drawClippedText(ctx, acc.wx_bound ? '微信绑定状态：已绑定当前微信 OpenID' : '微信绑定状态：尚未绑定微信', mx + 26, my + 112, mw - 52, PALETTE.textSub, '14px "PingFang SC", sans-serif');
 
-      drawButton(stage, ctx, { x: mx + 26, y: my + 288, w: (mw - 68) / 2, h: 44 }, '用户名密码登录', () => {
-        void this.handlePasswordLogin(false, false);
-      }, { fontSize: 15, disabled: this.busy });
+        if (!acc.wx_bound) {
+          drawButton(stage, ctx, { x: mx + 26, y: my + 150, w: mw - 52, h: 48 }, '将当前账号与微信绑定', () => {
+            void this.handlePasswordLogin(false, true);
+          }, { bg: PALETTE.violetDark, border: '#b39eff', fontSize: 16, disabled: this.busy || !interactive, menuFeedback: true, menuCue: 'menu_tab' });
+        }
+        drawButton(stage, ctx, { x: mx + 26, y: my + 216, w: mw - 52, h: 46 }, '切换账号（密码登录）', () => {
+          void this.handlePasswordLogin(false, false);
+        }, { fontSize: 15, disabled: this.busy || !interactive, menuFeedback: true, menuCue: 'menu_tab' });
+        drawButton(stage, ctx, { x: mx + 26, y: my + 280, w: mw - 52, h: 46 }, '退出当前账号', () => {
+          void this.runBusy(async () => {
+            await logoutAccount();
+            this.host.setAccount(null);
+            this.matches = await listAutoChessMatches().catch(() => []);
+            this.host.stage.showToast('已退出登录');
+          });
+        }, { border: PALETTE.rose, color: PALETTE.rose, fontSize: 15, disabled: this.busy || !interactive, menuFeedback: true, menuCue: 'menu_close' });
+      } else {
+        drawWrappedText(ctx, '使用微信一键登录可自动创建云端棋手档案并同步排位战绩；如果你已有 Web 端星序账号，点击「微信绑定已有账号」即可打通双端数据。', mx + 26, my + 74, mw - 52, 22, PALETTE.textSub, '14px "PingFang SC", sans-serif', 3);
 
-      drawButton(stage, ctx, { x: mx + 42 + (mw - 68) / 2, y: my + 288, w: (mw - 68) / 2, h: 44 }, '注册新账号', () => {
-        void this.handlePasswordLogin(true, false);
-      }, { fontSize: 15, disabled: this.busy });
+        drawButton(stage, ctx, { x: mx + 26, y: my + 154, w: mw - 52, h: 52 }, '微信一键登录 / 自动建号', () => {
+          void this.handleWeChatLogin();
+        }, { bg: '#1a6b4e', border: PALETTE.emerald, fontSize: 17, disabled: this.busy || !interactive, menuFeedback: true, menuCue: 'menu_tab' });
 
-      drawButton(stage, ctx, { x: mx + 26, y: my + 350, w: mw - 52, h: 40 }, `修改访客昵称（当前：${getSavedPlayerName()}）`, () => {
-        void (async () => {
-          const next = await promptInput('修改访客称呼', '最多 20 字', getSavedPlayerName());
-          if (next) {
-            setSavedPlayerName(next);
-            await ensureSession(next).catch(() => {});
-            this.host.stage.showToast(`访客称呼已改为 ${next}`);
-          }
-        })();
-      }, { fontSize: 13 });
+        drawButton(stage, ctx, { x: mx + 26, y: my + 222, w: mw - 52, h: 48 }, '微信绑定已有 Web 端账号', () => {
+          void this.handlePasswordLogin(false, true);
+        }, { bg: PALETTE.violetDark, border: '#b39eff', fontSize: 16, disabled: this.busy || !interactive, menuFeedback: true, menuCue: 'menu_tab' });
+
+        drawButton(stage, ctx, { x: mx + 26, y: my + 288, w: (mw - 68) / 2, h: 44 }, '用户名密码登录', () => {
+          void this.handlePasswordLogin(false, false);
+        }, { fontSize: 15, disabled: this.busy || !interactive, menuFeedback: true, menuCue: 'menu_tab' });
+
+        drawButton(stage, ctx, { x: mx + 42 + (mw - 68) / 2, y: my + 288, w: (mw - 68) / 2, h: 44 }, '注册新账号', () => {
+          void this.handlePasswordLogin(true, false);
+        }, { fontSize: 15, disabled: this.busy || !interactive, menuFeedback: true, menuCue: 'menu_tab' });
+
+        drawButton(stage, ctx, { x: mx + 26, y: my + 350, w: mw - 52, h: 40 }, `修改访客昵称（当前：${getSavedPlayerName()}）`, () => {
+          void (async () => {
+            const next = await promptInput('修改访客称呼', '最多 20 字', getSavedPlayerName());
+            if (next) {
+              setSavedPlayerName(next);
+              await ensureSession(next).catch(() => {});
+              this.host.stage.showToast(`访客称呼已改为 ${next}`);
+            }
+          })();
+        }, { fontSize: 13, disabled: !interactive, menuFeedback: true, menuCue: 'menu_tab' });
+      }
+    } finally {
+      ctx.restore();
     }
   }
 
-  private renderLeaderboardModal(): void {
+  private renderLeaderboardModal(modalT: number, interactive: boolean): void {
     const stage = this.host.stage;
     const ctx = stage.ctx;
-    fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.78)');
-    stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, onTap: () => { this.modal = 'none'; } });
-
+    const minimal = stage.feedback.settings.quality === 'minimal';
     const mw = 960;
     const mh = 580;
     const mx = (1280 - mw) / 2;
     const my = (720 - mh) / 2;
-    fillRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.bgPanel);
-    strokeRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.goldSoft, 1.8);
-    stage.addHitRegion({ x: mx, y: my, w: mw, h: mh, onTap: () => {} });
-
-    drawClippedText(ctx, this.ruleset === 'half_hs' ? '半变身排位排行榜' : '标准排位排行榜', mx + 24, my + 32, 420, PALETTE.gold, '700 20px "PingFang SC", sans-serif');
-    drawButton(stage, ctx, { x: mx + mw - 56, y: my + 14, w: 40, h: 34 }, '✕', () => { this.modal = 'none'; }, { fontSize: 16, menuFeedback: true, menuCue: 'menu_close' });
-
-    const tiers = [
-      ['all', '全部'],
-      ['king', '王者'],
-      ['diamond', '钻石'],
-      ['platinum', '铂金'],
-      ['gold', '黄金'],
-      ['silver', '白银'],
-      ['bronze', '青铜'],
-    ];
-    tiers.forEach(([id, label], i) => {
-      const tx = mx + 24 + i * 94;
-      const active = this.lbTier === id;
-      drawButton(stage, ctx, { x: tx, y: my + 64, w: 86, h: 32 }, label, () => {
-        void this.loadLeaderboard(id);
-      }, {
-        fontSize: 13,
-        bg: active ? PALETTE.violetDark : PALETTE.bgCard,
-        border: active ? PALETTE.gold : PALETTE.border,
-      });
-    });
-
-    const entries = this.leaderboard?.entries || [];
-    const listRect = { x: mx + 24, y: my + 110, w: mw - 48, h: mh - 134 };
-    const rowH = 46;
-    stage.addScrollZone({
-      ...listRect,
-      key: 'lb-scroll',
-      contentHeight: entries.length * (rowH + 8),
-      getOffset: () => this.lbScroll,
-      onScroll: v => { this.lbScroll = v; },
-    });
 
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(listRect.x, listRect.y, listRect.w, listRect.h);
-    ctx.clip();
-    if (entries.length === 0) {
-      drawClippedText(ctx, '暂无排位记录，快去开启首局 8 人排位吧！', listRect.x + listRect.w / 2, listRect.y + 80, listRect.w, PALETTE.textMuted, '15px "PingFang SC", sans-serif', 'center', 'middle');
-    } else {
-      entries.forEach((e, i) => {
-        const y = listRect.y + i * (rowH + 8) - this.lbScroll;
-        if (y + rowH < listRect.y || y > listRect.y + listRect.h) return;
-        fillRoundRect(ctx, listRect.x, y, listRect.w, rowH, 8, PALETTE.bgCard);
-        drawClippedText(ctx, `#${e.rank}`, listRect.x + 18, y + 23, 52, i < 3 ? PALETTE.gold : PALETTE.textSub, '700 15px sans-serif');
-        drawClippedText(ctx, e.display_name, listRect.x + 76, y + 23, 210, PALETTE.textMain, '700 15px "PingFang SC", sans-serif');
-        drawClippedText(ctx, e.rank_info.full_label, listRect.x + 310, y + 23, 160, tierColor(e.rank_info.tier_id), '700 14px "PingFang SC", sans-serif');
-        drawClippedText(ctx, `${e.total_lp} LP`, listRect.x + 490, y + 23, 110, PALETTE.textMain, '600 14px sans-serif');
-        drawClippedText(ctx, `胜率 ${Number((e.win_rate || 0).toFixed(1))}% (${e.wins}/${e.games})`, listRect.x + 620, y + 23, 200, PALETTE.textSub, '13px "PingFang SC", sans-serif');
+    try {
+      ctx.globalAlpha *= modalT;
+      fillRoundRect(ctx, 0, 0, 1280, 720, 0, 'rgba(6, 8, 16, 0.78)');
+      if (interactive) {
+        stage.addHitRegion({ x: 0, y: 0, w: 1280, h: 720, menuFeedback: true, menuCue: 'menu_close', onTap: () => { this.modal = 'none'; } });
+      }
+      const scale = minimal ? 1 : 0.985 + 0.015 * modalT;
+      const slideY = minimal ? 0 : (1 - modalT) * 8;
+      if (scale !== 1 || slideY !== 0) {
+        ctx.translate(mx + mw / 2, my + mh / 2 + slideY);
+        ctx.scale(scale, scale);
+        ctx.translate(-(mx + mw / 2), -(my + mh / 2));
+      }
+      fillRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.bgPanel);
+      strokeRoundRect(ctx, mx, my, mw, mh, 16, PALETTE.goldSoft, 1.8);
+      if (interactive) {
+        stage.addHitRegion({ x: mx, y: my, w: mw, h: mh, onTap: () => {} });
+      }
+
+      drawClippedText(ctx, this.ruleset === 'half_hs' ? '半变身排位排行榜' : '标准排位排行榜', mx + 24, my + 32, 420, PALETTE.gold, '700 20px "PingFang SC", sans-serif');
+      drawButton(stage, ctx, { x: mx + mw - 56, y: my + 14, w: 40, h: 34 }, '✕', () => { this.modal = 'none'; }, { fontSize: 16, disabled: !interactive, menuFeedback: true, menuCue: 'menu_close' });
+
+      const tiers = [
+        ['all', '全部'],
+        ['king', '王者'],
+        ['diamond', '钻石'],
+        ['platinum', '铂金'],
+        ['gold', '黄金'],
+        ['silver', '白银'],
+        ['bronze', '青铜'],
+      ];
+      const activeTierIdx = Math.max(0, tiers.findIndex(([id]) => id === this.lbTier));
+      const tierPillX = stage.stepTabIndicator('lb-tier', mx + 24 + activeTierIdx * 94);
+      fillRoundRect(ctx, tierPillX, my + 64, 86, 32, 10, 'rgba(107, 83, 196, 0.34)');
+      tiers.forEach(([id, label], i) => {
+        const tx = mx + 24 + i * 94;
+        const active = this.lbTier === id;
+        drawButton(stage, ctx, { x: tx, y: my + 64, w: 86, h: 32 }, label, () => {
+          void this.loadLeaderboard(id);
+        }, {
+          fontSize: 13,
+          bg: active ? PALETTE.violetDark : PALETTE.bgCard,
+          border: active ? PALETTE.gold : PALETTE.border,
+          disabled: !interactive,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+          active,
+        });
       });
+
+      const entries = this.leaderboard?.entries || [];
+      const listRect = { x: mx + 24, y: my + 110, w: mw - 48, h: mh - 134 };
+      const rowH = 46;
+      if (interactive) {
+        stage.addScrollZone({
+          ...listRect,
+          key: 'lb-scroll',
+          contentHeight: entries.length * (rowH + 8),
+          getOffset: () => this.lbScroll,
+          onScroll: v => { this.lbScroll = v; },
+        });
+      }
+
+      ctx.save();
+      try {
+        ctx.beginPath();
+        ctx.rect(listRect.x, listRect.y, listRect.w, listRect.h);
+        ctx.clip();
+        if (entries.length === 0) {
+          drawClippedText(ctx, '暂无排位记录，快去开启首局 8 人排位吧！', listRect.x + listRect.w / 2, listRect.y + 80, listRect.w, PALETTE.textMuted, '15px "PingFang SC", sans-serif', 'center', 'middle');
+        } else {
+          entries.forEach((e, i) => {
+            const y = listRect.y + i * (rowH + 8) - this.lbScroll;
+            if (y + rowH < listRect.y || y > listRect.y + listRect.h) return;
+            fillRoundRect(ctx, listRect.x, y, listRect.w, rowH, 8, PALETTE.bgCard);
+            drawClippedText(ctx, `#${e.rank}`, listRect.x + 18, y + 23, 52, i < 3 ? PALETTE.gold : PALETTE.textSub, '700 15px sans-serif');
+            drawClippedText(ctx, e.display_name, listRect.x + 76, y + 23, 210, PALETTE.textMain, '700 15px "PingFang SC", sans-serif');
+            drawClippedText(ctx, e.rank_info.full_label, listRect.x + 310, y + 23, 160, tierColor(e.rank_info.tier_id), '700 14px "PingFang SC", sans-serif');
+            drawClippedText(ctx, `${e.total_lp} LP`, listRect.x + 490, y + 23, 110, PALETTE.textMain, '600 14px sans-serif');
+            drawClippedText(ctx, `胜率 ${Number((e.win_rate || 0).toFixed(1))}% (${e.wins}/${e.games})`, listRect.x + 620, y + 23, 200, PALETTE.textSub, '13px "PingFang SC", sans-serif');
+          });
+        }
+      } finally {
+        ctx.restore();
+      }
+    } finally {
+      ctx.restore();
     }
-    ctx.restore();
   }
 }

@@ -43,9 +43,11 @@ export function RootApp() {
 
   return (
     <AudioProvider>
-      {realm === 'autochess'
-        ? <AutoChessApp onSwitchToClassic={switchToClassic} />
-        : <ClassicApp onSwitchToAutoChess={switchToAutoChess} canLeaveRef={canLeaveClassicRef} />}
+      <div className="realm-stage" key={realm}>
+        {realm === 'autochess'
+          ? <AutoChessApp onSwitchToClassic={switchToClassic} />
+          : <ClassicApp onSwitchToAutoChess={switchToAutoChess} canLeaveRef={canLeaveClassicRef} />}
+      </div>
     </AudioProvider>
   );
 }

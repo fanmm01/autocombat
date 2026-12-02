@@ -252,6 +252,17 @@ class Tournaments:
             self.save(t)
             return jsonify(self.public(t))
 
+    def ensure_task_snapshot(self, tid):
+        folder = self.management.runtime / 'jobs' / tid
+        need_model = model_path(self.management.root).is_file()
+        def ready_snapshot():
+            return (folder / 'characters_data.py').is_file() and (not need_model or model_path(folder).is_file())
+        if not ready_snapshot():
+            with self.management.lock:
+                if not ready_snapshot():
+                    self.management.snapshot_task(tid)
+        return folder
+
     def advance(self, tid):
         data = self.c['body']()
         with self.lock:
@@ -274,6 +285,10 @@ class Tournaments:
                 self.save(t)
                 return jsonify(self.public(t))
             watch_room = (t.get('current') or {}).get('room')
+            live_watch_room = None
+            if watch_room:
+                with self.c['guard']:
+                    live_watch_room = self.c['rooms'].get(watch_room)
             resuming = op == 'resume' and (tid in self.threads or watch_room) and t['status'] == 'paused' and t.get('current')
             if resuming:
                 t['status'] = 'watching' if watch_room else 'running'
@@ -296,9 +311,15 @@ class Tournaments:
                         if room:
                             room['running'] = False
                             self.c['emit'](room, 'control', '比赛已暂停')
+                        elif not t.get('classic'):
+                            t['current'] = None
             else:
-                if watch_room:
+                if watch_room and live_watch_room:
                     raise Conflict('当前比赛尚未结束，请进场观战或继续当前比赛')
+                if watch_room and not live_watch_room:
+                    if t['status'] == 'watching':
+                        t['status'] = 'paused'
+                    t['current'] = None
                 if t['status'] in ('queued', 'running', 'watching') or tid in self.threads:
                     raise Conflict('请先暂停当前推进')
                 if data.get('revision') != t['revision']:
@@ -414,7 +435,7 @@ class Tournaments:
         count = max(1, min(t['settings'].get('PRELIM_WORKERS', 8), self.queue.workers))
         # Each slot owns one persistent subprocess. Refill idle slots while
         # committing results in schedule order, with bounded look-ahead.
-        folder = self.management.runtime/'jobs'/tid
+        folder = self.ensure_task_snapshot(tid)
         for name in ('ui_task_worker.py', 'combat_settings.py', 'combat_defaults.py', 'tournament_playoffs.py'):
             _copy_worker_adapter(name, folder)
         with ThreadPoolExecutor(max_workers=count) as pool:
@@ -449,7 +470,7 @@ class Tournaments:
         worker_id = worker_id or tid
         cfg = t['settings']
         from ai.legacy import ai_battle as ab
-        folder = self.management.runtime/'jobs'/tid
+        folder = self.ensure_task_snapshot(tid)
         params = dict(settings=cfg, mode='game', team_a=t['teams'][match['a']], team_b=t['teams'][match['b']],
                       map_size=match['map_size'], seed=match['seed'], char_season=t['char_season'], verbose=verbose,
                       stream_output=verbose, fast=False,
@@ -552,6 +573,10 @@ class Tournaments:
                     if room.get('classic'):
                         self.c['app'].extensions['combat_ui']['classic'].rejoin(room)
                     return jsonify(room=self.c['public'](room, True), tournament=self.public(t))
+                if t['status'] == 'watching':
+                    t['status'] = 'paused'
+                    if not t.get('classic'):
+                        t['current'] = None
             if t['status'] != 'paused' or tid in self.threads or data.get('revision') != t['revision']:
                 raise Conflict('赛况已更新或正在推进，请刷新后重试')
             s = next((s for s in ready(t) if s['id'] == data.get('series')), None)
@@ -592,7 +617,7 @@ class Tournaments:
     def open_watch(self, t, s):
         cfg = t['settings']
         tid = t['id']
-        folder = self.management.runtime/'jobs'/tid
+        folder = self.ensure_task_snapshot(tid)
         spec = importlib.util.spec_from_file_location('watch_data', folder/'characters_data.py')
         pinned = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(pinned)

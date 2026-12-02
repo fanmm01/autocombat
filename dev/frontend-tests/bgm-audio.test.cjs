@@ -140,3 +140,71 @@ test('BrowserAudioManager guards pre-gesture play, reuses single BGM element, an
     global.localStorage = prevStorage;
   }
 });
+
+test('BrowserAudioManager recovers from initial NotAllowedError and supports setAutoMode', async () => {
+  const storage = new Map();
+  let rejectNext = true;
+  class FlakyAudio {
+    constructor(src = '') {
+      this.src = src;
+      this.loop = false;
+      this.preload = '';
+      this.volume = 1;
+      this.paused = true;
+      this.currentTime = 0;
+      this.playCalls = 0;
+    }
+    play() {
+      this.playCalls += 1;
+      if (rejectNext) {
+        rejectNext = false;
+        this.paused = true;
+        return Promise.reject(new Error('NotAllowedError'));
+      }
+      this.paused = false;
+      return Promise.resolve();
+    }
+    pause() {
+      this.paused = true;
+    }
+    load() {}
+    removeAttribute(name) {
+      if (name === 'src') this.src = '';
+    }
+  }
+
+  const prevAudio = global.Audio;
+  const prevStorage = global.localStorage;
+  global.Audio = FlakyAudio;
+  global.localStorage = {
+    getItem: k => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: k => storage.delete(k),
+  };
+
+  try {
+    const { BrowserAudioManager } = loadTs(path.join(ROOT, 'frontend/src/shared/browserAudio.ts'));
+    const mgr = new BrowserAudioManager('/ui/');
+    mgr.unlock();
+    await new Promise(r => setTimeout(r, 15));
+    assert.equal(mgr.getSnapshot().playing, false);
+    assert.equal(mgr.getSnapshot().unlocked, false);
+
+    // Second gesture retries and succeeds
+    mgr.unlock();
+    await new Promise(r => setTimeout(r, 15));
+    assert.equal(mgr.getSnapshot().playing, true);
+    assert.equal(mgr.getSnapshot().unlocked, true);
+
+    mgr.cycleTrack();
+    assert.equal(mgr.getSnapshot().prefs.mode, 'manual');
+    mgr.setAutoMode();
+    assert.equal(mgr.getSnapshot().prefs.mode, 'auto');
+    assert.equal(mgr.getSnapshot().activeTrackId, 'overture');
+
+    mgr.dispose();
+  } finally {
+    global.Audio = prevAudio;
+    global.localStorage = prevStorage;
+  }
+});

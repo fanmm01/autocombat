@@ -4364,38 +4364,143 @@
 [data-ac-drop-cell].ac-drop-valid > rect:first-of-type { stroke: #587cae; stroke-width: 1.5; }
 [data-ac-drop-cell].ac-drop-hover > rect:first-of-type { stroke: #98712a; stroke-width: 3; }
 .ac-tel-bar { animation: ac-shop-enter .4s ease-out both; transform-origin: left; }
-/* Menu-bar & topbar motion polish (gated by minimal / reduced motion). */
+/* Menu-bar, topbar, lobby cards, & modal motion polish (gated by minimal / reduced motion). */
+.ac-topbar-mark {
+  transition: transform .24s cubic-bezier(.22,1,.36,1), box-shadow .24s ease;
+}
+.ac-topbar-brand:hover .ac-topbar-mark {
+  transform: translateY(-1px) scale(1.04);
+  box-shadow: 0 6px 16px rgba(124, 92, 255, 0.24);
+}
 .ac-topbar-actions .button,
 .ac-hud-group .button {
   position: relative;
   overflow: hidden;
   transition: transform .18s cubic-bezier(.22,1,.36,1), background .18s ease, border-color .18s ease, box-shadow .18s ease;
 }
+.ac-topbar-actions .button::after,
+.ac-hud-group .button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 28%, rgba(162, 138, 224, 0.16) 50%, transparent 72%);
+  transform: translateX(-125%);
+  transition: transform .46s cubic-bezier(.22,1,.36,1);
+  pointer-events: none;
+}
 .ac-topbar-actions .button:hover:not(:disabled),
 .ac-hud-group .button:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 4px 12px rgba(99, 82, 168, 0.14);
 }
+.ac-topbar-actions .button:hover:not(:disabled)::after,
+.ac-hud-group .button:hover:not(:disabled)::after {
+  transform: translateX(125%);
+}
 .ac-topbar-actions .button:active:not(:disabled),
 .ac-hud-group .button:active:not(:disabled) {
   transform: scale(0.97);
 }
-.ac-topbar-bgm-next {
-  padding-left: 8px;
-  padding-right: 8px;
+.bgm-widget-autochess {
+  background: #f5f2fc;
+  border-color: #e1d8f1;
+}
+.bgm-widget-autochess .ac-topbar-bgm-btn {
+  border: 0;
+  background: transparent;
+}
+.bgm-widget-autochess .ac-topbar-bgm-btn span {
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ac-topbar-bgm-next,
+.ac-topbar-bgm-menu {
+  padding-left: 7px;
+  padding-right: 7px;
+  border: 0;
+  background: transparent;
+}
+.ac-page-lobby .page-intro {
+  animation: ac-lobby-enter .28s cubic-bezier(.22,1,.36,1) both;
+}
+.ac-page-lobby .ac-ranked-hero {
+  animation: ac-lobby-enter .34s cubic-bezier(.22,1,.36,1) 45ms both;
+  transition: box-shadow .24s ease, border-color .24s ease;
+}
+.ac-page-lobby .ac-pve-panel {
+  animation: ac-lobby-enter .34s cubic-bezier(.22,1,.36,1) 90ms both;
+}
+.ac-page-lobby .ac-pvp-panel {
+  animation: ac-lobby-enter .34s cubic-bezier(.22,1,.36,1) 135ms both;
+}
+.ac-mode-pill,
+.ac-arena-card {
+  position: relative;
+  overflow: hidden;
+  transition: transform .2s cubic-bezier(.22,1,.36,1), border-color .2s ease, background .2s ease, box-shadow .2s ease;
+}
+.ac-mode-pill:hover:not(:disabled),
+.ac-arena-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: rgba(124, 92, 255, 0.52);
+  box-shadow: 0 8px 20px rgba(108, 86, 178, 0.12);
+}
+.ac-mode-pill:active:not(:disabled),
+.ac-arena-card:active:not(:disabled) {
+  transform: scale(0.982);
+}
+.ac-mode-pill.active,
+.ac-arena-card.active {
+  box-shadow: 0 6px 18px rgba(124, 92, 255, 0.14);
+}
+.ac-saved-item {
+  transition: transform .18s cubic-bezier(.22,1,.36,1), border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+.ac-saved-item:hover {
+  transform: translateY(-1px);
+  border-color: #cfc3ea;
+  box-shadow: 0 5px 14px rgba(108, 86, 178, 0.10);
+}
+.ac-tier-badge {
+  transition: transform .18s cubic-bezier(.22,1,.36,1);
+}
+.ac-tier-badge:hover {
+  transform: translateY(-1px) scale(1.03);
+}
+.ac-wiki-modal,
+.ac-lb-modal,
+.ac-auth-modal,
+.ac-token-modal,
+.ac-ranked-modal {
+  animation: ac-modal-pop .24s cubic-bezier(.22,1,.36,1) both;
+}
+@keyframes ac-lobby-enter {
+  from { opacity: 0; transform: translateY(10px) scale(0.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes ac-modal-pop {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 .ac-shell[data-ac-mobile-landscape="true"] .ac-topbar-bgm-btn span,
-.ac-shell[data-ac-mobile-landscape="true"] .ac-topbar-bgm-next {
+.ac-shell[data-ac-mobile-landscape="true"] .ac-topbar-bgm-next,
+.ac-shell[data-ac-mobile-landscape="true"] .ac-topbar-bgm-menu {
   display: none;
 }
 .ac-page-playing[data-motion="minimal"] *,
 :root[data-reduced="true"] .ac-shell *,
-:root[data-reduced="true"] .ac-topbar-actions .button {
+:root[data-reduced="true"] .ac-topbar-actions .button,
+:root[data-reduced="true"] .ac-topbar-actions .button::after,
+:root[data-reduced="true"] .ac-hud-group .button::after {
   animation: none !important;
   transition: none !important;
 }
 @media(prefers-reduced-motion: reduce) {
   .ac-shell *,
+  .ac-shell *::before,
+  .ac-shell *::after,
   .ac-page-playing *,
   .ac-prep-motion-canvas {
     animation: none !important;

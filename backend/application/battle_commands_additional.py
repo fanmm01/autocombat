@@ -34,6 +34,9 @@ def _command_additional(ctx):
             output = str(out_move)
             if action_committed(out_move):
                 engine._consume_action(effective_uid, '附加')
+                if getattr(engine, '_classic_play', False):
+                    from config.classic_play import on_after_move as classic_after_move
+                    classic_after_move(engine, effective_uid)
         elif sub.startswith('s'):
             sn = int(sub[1:])
             char = engine.get_char(effective_uid)

@@ -29,12 +29,98 @@ export class WxBgmPlayer {
   private context: WxInnerAudioContext | null = null;
   private loadedSrc = '';
   private unlocked = false;
+  private unlockedAt = -Infinity;
   private hidden = false;
   private interrupted = false;
   private readonly loadedSubpackages = new Set<BgmSubpackageName>();
   private readonly inflightSubpackages = new Map<BgmSubpackageName, Promise<boolean>>();
   private readonly apiOrigin: string;
   private playSeq = 0;
+  private fadeTimer: ReturnType<typeof setInterval> | null = null;
+  private minimal = false;
+
+  get isUnlocked(): boolean {
+    return this.unlocked;
+  }
+
+  get isPlaying(): boolean {
+    return (
+      this.unlocked &&
+      this.prefs.enabled &&
+      this.prefs.volume > 0 &&
+      !this.hidden &&
+      !this.interrupted &&
+      Boolean(this.loadedSrc) &&
+      this.context?.paused !== true
+    );
+  }
+
+  setMinimal(minimal: boolean): void {
+    this.minimal = minimal;
+    if (minimal && this.fadeTimer !== null) {
+      this.clearFade();
+      if (this.context && this.isPlaying) {
+        try {
+          this.context.volume = this.prefs.volume;
+        } catch {
+          /* Ignore. */
+        }
+      }
+    }
+  }
+
+  private clearFade(): void {
+    if (this.fadeTimer !== null) {
+      clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+  }
+
+  private rampVolume(
+    ctx: WxInnerAudioContext,
+    from: number,
+    to: number,
+    durationMs: number,
+    seq: number,
+    onDone?: () => void,
+  ): void {
+    this.clearFade();
+    if (this.minimal || durationMs <= 0) {
+      try {
+        ctx.volume = to;
+      } catch {
+        /* Ignore. */
+      }
+      onDone?.();
+      return;
+    }
+    const steps = 6;
+    const stepMs = Math.max(12, Math.round(durationMs / steps));
+    let step = 0;
+    try {
+      ctx.volume = from;
+    } catch {
+      /* Ignore. */
+    }
+    this.fadeTimer = setInterval(() => {
+      if (seq !== this.playSeq) {
+        this.clearFade();
+        return;
+      }
+      step += 1;
+      const ratio = Math.min(1, step / steps);
+      const eased = 0.5 * (1 - Math.cos(Math.PI * ratio));
+      try {
+        ctx.volume = Math.max(0, Math.min(1, from + (to - from) * eased));
+      } catch {
+        /* Ignore. */
+      }
+      if (step >= steps) {
+        this.clearFade();
+        onDone?.();
+      }
+    }, stepMs);
+  }
 
   constructor(apiOrigin = resolveApiOrigin()) {
     this.apiOrigin = apiOrigin;
@@ -55,6 +141,7 @@ export class WxBgmPlayer {
   }
 
   private pauseContext(): void {
+    this.clearFade();
     if (!this.context) return;
     try {
       if (typeof this.context.pause === 'function') {
@@ -118,9 +205,14 @@ export class WxBgmPlayer {
     return promise;
   }
 
+  wasJustUnlocked(withinMs = 450): boolean {
+    return Date.now() - this.unlockedAt < withinMs;
+  }
+
   unlock(): void {
     if (this.unlocked) return;
     this.unlocked = true;
+    this.unlockedAt = Date.now();
     void this.syncPlayback();
   }
 
@@ -271,23 +363,53 @@ export class WxBgmPlayer {
       ? track.subpackagePath
       : `${this.apiOrigin}/ui/autochess-audio/bgm/${track.file}`;
 
-    try {
-      ctx.loop = true;
-      ctx.volume = this.prefs.volume;
-      if (this.loadedSrc !== resolvedSrc) {
-        this.loadedSrc = resolvedSrc;
-        ctx.src = resolvedSrc;
-        ctx.play();
-      } else if (ctx.paused !== false) {
-        ctx.play();
+    const startPlayingTrack = () => {
+      if (
+        seq !== this.playSeq ||
+        !this.prefs.enabled ||
+        this.prefs.volume <= 0 ||
+        this.hidden ||
+        this.interrupted
+      ) {
+        return;
       }
-    } catch {
-      /* Swallow unexpected native audio bridge errors. */
+      try {
+        const targetVol = this.prefs.volume;
+        ctx.loop = true;
+        if (this.loadedSrc !== resolvedSrc) {
+          this.loadedSrc = resolvedSrc;
+          ctx.src = resolvedSrc;
+          ctx.volume = this.minimal ? targetVol : Math.max(0.05, targetVol * 0.25);
+          ctx.play();
+          if (!this.minimal) {
+            this.rampVolume(ctx, Math.max(0.05, targetVol * 0.25), targetVol, 200, seq);
+          }
+        } else if (ctx.paused !== false) {
+          ctx.volume = this.minimal ? targetVol : Math.max(0.05, targetVol * 0.25);
+          ctx.play();
+          if (!this.minimal) {
+            this.rampVolume(ctx, Math.max(0.05, targetVol * 0.25), targetVol, 180, seq);
+          }
+        } else {
+          this.clearFade();
+          ctx.volume = targetVol;
+        }
+      } catch {
+        /* Swallow unexpected native audio bridge errors. */
+      }
+    };
+
+    if (this.loadedSrc && this.loadedSrc !== resolvedSrc && ctx.paused !== true && !this.minimal) {
+      const startVol = typeof ctx.volume === 'number' ? ctx.volume : this.prefs.volume;
+      this.rampVolume(ctx, startVol, 0.02, 96, seq, startPlayingTrack);
+    } else {
+      startPlayingTrack();
     }
   }
 
   dispose(): void {
     this.playSeq += 1;
+    this.clearFade();
     if (this.context) {
       try {
         this.context.stop();

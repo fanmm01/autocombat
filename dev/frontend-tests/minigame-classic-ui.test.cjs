@@ -218,3 +218,179 @@ test('battle preparation and control overlay list participant vertical cards wit
   assert.deepEqual(f.scene.selected, []);
   f.scene.onLeave();
 });
+
+test('room poll 404 returns to tournament overview when tournament exists, and exits to setup when tournament is also 404', async () => {
+  for (const tourMissing of [false, true]) {
+    const f = fixture();
+    const toasts = [];
+    f.stage.showToast = msg => toasts.push(msg);
+    const t = tour('tour-404');
+    f.scene.tournaments = [t];
+    f.scene.tournament = t;
+    const room = savedRoom('m-404');
+    room.classic.tournament_id = t.id;
+    f.scene.openRoom(room);
+
+    const outcomePromise = f.scene.poll();
+    await settle();
+    const pollReq = f.requests.shift();
+    assert.ok(pollReq.path.includes('/rooms/room/poll'));
+    pollReq.success({ statusCode: 404, data: { message: '房间不存在或服务已重启，请重新创建房间' } });
+    await settle();
+
+    const tourReq = f.requests.shift();
+    assert.equal(tourReq.path, '/api/ui/tournaments/tour-404');
+    tourReq.success({ statusCode: tourMissing ? 404 : 200, data: tourMissing ? { message: '赛事不存在' } : t });
+    const outcome = await outcomePromise;
+
+    if (tourMissing) {
+      assert.equal(outcome, 'stop');
+      assert.equal(f.scene.view, 'setup');
+      assert.equal(f.scene.tournament, null);
+      assert.equal(f.scene.room, null);
+      assert.equal(f.scene.tournaments.length, 0);
+      assert.ok(toasts.some(m => m.includes('赛事不存在')));
+    } else {
+      assert.equal(outcome, 'changed');
+      assert.equal(f.scene.view, 'tournament');
+      assert.equal(f.scene.tournament.id, t.id);
+      assert.ok(toasts.some(m => m.includes('战斗房间已失效')));
+    }
+    f.scene.onLeave();
+  }
+});
+
+test('room back button escapes even when busy and falls back to setup if tournament returns 404', async () => {
+  const f = fixture();
+  const toasts = [];
+  f.stage.showToast = msg => toasts.push(msg);
+  const t = tour('tour-gone');
+  f.scene.tournaments = [t];
+  f.scene.tournament = t;
+  const room = savedRoom('m-gone');
+  room.classic.tournament_id = t.id;
+  f.scene.openRoom(room);
+  f.scene.busy = true;
+  f.render();
+
+  // Top-left "← 返回" button in renderBattleTopHud (x: left=22, y: 10, w: 84, h: 34)
+  f.handlers.start(touch(55, 25));
+  f.handlers.end(touch(55, 25));
+  await settle();
+  const tourReq = f.requests.shift();
+  assert.equal(tourReq.path, '/api/ui/tournaments/tour-gone');
+  tourReq.success({ statusCode: 404, data: { message: '赛事不存在' } });
+  await settle();
+
+  assert.equal(f.scene.view, 'setup');
+  assert.equal(f.scene.busy, false);
+  assert.equal(f.scene.tournament, null);
+  assert.equal(f.scene.room, null);
+  assert.equal(f.scene.tournaments.length, 0);
+  assert.ok(toasts.some(m => m.includes('赛事不存在')));
+  f.scene.onLeave();
+});
+
+test('room control 404 triggers recovery and tournament poll 404 exits cleanly without looping', async () => {
+  const f = fixture();
+  const t = tour('tour-ctrl');
+  f.scene.tournaments = [t];
+  f.scene.tournament = t;
+  const room = savedRoom('m-ctrl');
+  room.classic.tournament_id = t.id;
+  f.scene.openRoom(room);
+
+  const ctrlWork = f.scene.control('play');
+  await settle();
+  const ctrlReq = f.requests.shift();
+  assert.equal(ctrlReq.path, '/api/ui/rooms/room/control');
+  ctrlReq.success({ statusCode: 404, data: { message: '房间不存在或服务已重启，请重新创建房间' } });
+  await settle();
+  const tourReq = f.requests.shift();
+  assert.equal(tourReq.path, '/api/ui/tournaments/tour-ctrl');
+  tourReq.success({ statusCode: 200, data: t });
+  await ctrlWork;
+  assert.equal(f.scene.view, 'tournament');
+
+  // Now simulate tournament poll receiving 404 while running.
+  f.scene.tournament = { ...t, status: 'running' };
+  const origSetTimeout = global.setTimeout;
+  global.setTimeout = fn => { fn(); return 0; };
+  try {
+    const pollWork = f.scene.poll();
+    await settle();
+    const tPollReq = f.requests.shift();
+    assert.equal(tPollReq.path, '/api/ui/tournaments/tour-ctrl');
+    tPollReq.success({ statusCode: 404, data: { message: '赛事不存在' } });
+    const outcome = await pollWork;
+    assert.equal(outcome, 'stop');
+    assert.equal(f.scene.view, 'setup');
+    assert.equal(f.scene.tournament, null);
+  } finally {
+    global.setTimeout = origSetTimeout;
+  }
+  f.scene.onLeave();
+});
+
+test('merged skills open option picker on tap, expand on enemy hold, and show classic wiki notes for Y14/Y16/Y17 only', async () => {
+  const f = fixture();
+  f.scene.catalog = [
+    ...f.scene.catalog.map(c => ({ ...c, traits: [], basic: '基本攻击', passives: [], skills: [] })),
+  ];
+  const room = savedRoom('m-merged');
+  room.classic.started = true;
+  room.snapshot.state = { phase: 'active', round: 1 };
+  room.snapshot.units = [
+    { uid: 'u1', serial: 'Y14', name: '余烬', team: 'Y', coord: 'B2', hp: 13, hp_max: 13, mp: 10, mp_max: 10, san: 60, life_state: 'active', summon: false, representative: 'u1', statuses: [], buffs: [], controller: 'p', move_remaining: 7, actions: { 主动: 1, 附加: 3 } },
+    { uid: 'u2', serial: 'Y1', name: '炎焱', team: 'X', coord: 'D2', hp: 10, hp_max: 10, mp: 10, mp_max: 10, san: 60, life_state: 'active', summon: false, representative: 'u2', statuses: [], buffs: [], controller: 'ai', move_remaining: 7, actions: { 主动: 1, 附加: 3 } },
+  ];
+  room.snapshot.turn = {
+    uid: 'u1', slot_uid: 'u1', controller: 'p', actions: { 主动: 1, 附加: 3 }, cake_options: [],
+    skills: [
+      { index: 0, name: '基本攻击', command: '.s0', timing: '2', mp_cost: 0, effects: [], available: true },
+      { index: 1, name: '卡带切换', command: '.a s1', timing: '3', mp_cost: 2, effects: [], available: true, merged_targeted: false, merged_options: [{ index: 1, label: '切至 魂斗罗', command: '.a s1', available: true }, { index: 3, label: '切至 音速索尼克', command: '.a s3', available: true }] },
+      { index: 5, name: 'S弹幕', command: '.s5', timing: '2', mp_cost: 4, effects: [], available: true, merged_targeted: true, merged_options: [{ index: 5, label: 'S弹幕·散射', command: '.s5', available: true }, { index: 6, label: 'S弹幕·集中', command: '.s6', available: true }] },
+    ],
+  };
+  f.scene.openRoom(room);
+  f.scene.choicesRevision = room.revision;
+  f.scene.choices = [
+    { index: 1, name: '卡带切换', command: '.a s1', targets: [], recommended: '', merged_targeted: false, merged_options: [{ index: 1, label: '切至 魂斗罗', command: '.a s1', targets: [], recommended: '', available: true }, { index: 3, label: '切至 音速索尼克', command: '.a s3', targets: [], recommended: '', available: true }] },
+    { index: 5, name: 'S弹幕', command: '.s5', targets: ['u2'], recommended: 'u2', merged_targeted: true, merged_options: [{ index: 5, label: 'S弹幕·散射', command: '.s5', targets: ['u2'], recommended: 'u2', available: true }, { index: 6, label: 'S弹幕·集中', command: '.s6', targets: ['u2'], recommended: 'u2', available: true }] },
+  ];
+  f.render();
+
+  // Tap merged switch skill -> opens targets overlay with the 2 switch options.
+  const spellOrbs = f.stage.hitRegions.filter(h => h.circle && h.circle.r === 31);
+  assert.equal(spellOrbs.length, 2);
+  spellOrbs[0].onTap(spellOrbs[0].circle.cx, spellOrbs[0].circle.cy);
+  assert.equal(f.scene.overlay, 'targets');
+  assert.deepEqual(f.scene.optionActions.map(o => o.label), ['切至 魂斗罗', '切至 音速索尼克']);
+
+  // Tap merged targeted skill -> lists both sub-skills targeting u2.
+  f.scene.overlay = '';
+  f.render();
+  const spellRegions = f.stage.hitRegions.filter(h => h.circle && h.circle.r === 31);
+  assert.equal(spellRegions.length, 2);
+  spellRegions[1].onTap(spellRegions[1].circle.cx, spellRegions[1].circle.cy);
+  assert.equal(f.scene.overlay, 'targets');
+  assert.deepEqual(f.scene.optionActions.map(o => o.action), [{ command: '.s5', target: 'u2' }, { command: '.s6', target: 'u2' }]);
+
+  // Long-pressing enemy token expands merged_options into S弹幕·散射 and S弹幕·集中.
+  f.scene.overlay = '';
+  f.render();
+  const enemyPt = f.scene.boardPoints.get('u2');
+  const enemyRegion = f.stage.hitRegions.find(h => !h.circle && h.onHold && enemyPt.x >= h.x && enemyPt.x <= h.x + h.w && enemyPt.y >= h.y && enemyPt.y <= h.y + h.h);
+  assert.ok(enemyRegion);
+  enemyRegion.onHold(enemyPt.x, enemyPt.y);
+  assert.deepEqual(f.scene.ring.options.map(o => o.label), ['S弹幕·散射', 'S弹幕·集中']);
+
+  // Wiki shows classic manual streamlining notes for Y14/Y16/Y17, and NOT for Y8.
+  for (const serial of ['Y14', 'Y16', 'Y17']) {
+    f.scene.wiki = serial; f.scene.overlay = 'wiki'; f.render();
+    assert.ok(f.drawn.some(t => t.includes('经典手动精简规则')), `${serial} wiki should show classic manual note`);
+  }
+  f.scene.wiki = 'Y8'; f.scene.overlay = 'wiki'; f.render();
+  assert.ok(!f.drawn.some(t => t.includes('经典手动精简规则')), 'Y8 wiki should NOT show forced streamlining note');
+  f.scene.onLeave();
+});

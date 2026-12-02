@@ -13,6 +13,6 @@ export function AiCheckbox({ checked, onChange, disabled = false, label, title }
   return <label className="slot-control" title={title}><input type="checkbox" aria-label={label} checked={checked} disabled={disabled} onChange={e => onChange(e.target.checked)}/>AI</label>;
 }
 
-export function Modal({ title, children, onClose, wide = false, className = '' }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; className?: string }) { return <div className="modal-scrim" onClick={onClose}><section className={'modal ' + (wide ? 'wide ' : '') + className} role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}><header><h2>{title}</h2><IconButton title="关闭" onClick={onClose}><X size={19}/></IconButton></header>{children}</section></div>; }
+export function Modal({ title, children, onClose, wide = false, className = '' }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; className?: string }) { return <div className="modal-scrim" onClick={onClose}><section className={'modal ' + (wide ? 'wide ' : '') + className} role="dialog" aria-modal="true" aria-label={title} onClick={e => e.stopPropagation()}><header><h2>{title}</h2><IconButton className="modal-close-btn" title="关闭" onClick={onClose}><X size={19}/></IconButton></header>{children}</section></div>; }
 
 export function ArrowUpRight() { return <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M4 12L12 4M4 4H12V12" stroke="currentColor" strokeWidth="1.5"/></svg>; }

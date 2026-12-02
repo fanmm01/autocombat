@@ -9,18 +9,47 @@ if TYPE_CHECKING:
 def _load_q_table_pvp(path=None):
     """Try to load PvP Q-learning weights for AI opponents.
     Returns dict: {'solo': Q_solo, 'team': Q_team, 'summon': Q_summon}
-    Result is cached — server restart needed to pick up weight file changes."""
+    Result is cached by content hash so identical pinned tournament snapshots
+    reuse the shared immutable table instead of allocating ~150 MB per room."""
     global _Q_TABLE_PVP_CACHE
     if path is None and _Q_TABLE_PVP_CACHE is not None:
         return _Q_TABLE_PVP_CACHE
     try:
+        from collections import OrderedDict, defaultdict
+        import hashlib
+
         weight_path = path or str(model_path(SOURCE_ROOT))
         if not os.path.exists(weight_path):
-            _Q_TABLE_PVP_CACHE = None  # cache the negative result too
+            if path is None:
+                _Q_TABLE_PVP_CACHE = None  # cache the negative result too
             return None
-        with open(weight_path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
-        from collections import defaultdict
+
+        by_hash = globals().setdefault('_Q_TABLE_PVP_BY_HASH', OrderedDict())
+        stat_keys = globals().setdefault('_Q_TABLE_PVP_STAT_KEYS', OrderedDict())
+        st = os.stat(weight_path)
+        stat_sig = (os.path.abspath(weight_path), st.st_size, st.st_mtime_ns)
+        cached_key = stat_keys.get(stat_sig)
+        if cached_key is not None and cached_key in by_hash:
+            by_hash.move_to_end(cached_key)
+            result = by_hash[cached_key]
+            if path is None:
+                _Q_TABLE_PVP_CACHE = result
+            return result
+
+        with open(weight_path, 'rb') as f:
+            raw = f.read()
+        content_key = (len(raw), hashlib.sha256(raw).hexdigest())
+        if content_key in by_hash:
+            by_hash.move_to_end(content_key)
+            stat_keys[stat_sig] = content_key
+            while len(stat_keys) > 32:
+                stat_keys.popitem(last=False)
+            result = by_hash[content_key]
+            if path is None:
+                _Q_TABLE_PVP_CACHE = result
+            return result
+
+        data = json.loads(raw.decode('utf-8'))
 
         def parse_qdict(qdict):
             Q = defaultdict(lambda: defaultdict(float))
@@ -47,11 +76,20 @@ def _load_q_table_pvp(path=None):
             result = {'solo': Q, 'team': Q, 'summon': defaultdict(lambda: defaultdict(float))}
         else:
             result = None
+        if result is not None:
+            by_hash[content_key] = result
+            by_hash.move_to_end(content_key)
+            while len(by_hash) > 3:
+                by_hash.popitem(last=False)
+            stat_keys[stat_sig] = content_key
+            while len(stat_keys) > 32:
+                stat_keys.popitem(last=False)
         if path is None:
             _Q_TABLE_PVP_CACHE = result
         return result
     except Exception:
-        _Q_TABLE_PVP_CACHE = None
+        if path is None:
+            _Q_TABLE_PVP_CACHE = None
         return None
 
 

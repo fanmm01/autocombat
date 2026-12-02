@@ -3,8 +3,10 @@
 .sidebar .nav-item { flex-shrink:0; }
 .settings-layout { display:grid; grid-template-columns:190px minmax(0,1fr); gap:24px; align-items:start; }
 .settings-nav { display:flex; flex-direction:column; gap:5px; position:sticky; top:24px; }
-.settings-nav button { border:0; background:transparent; text-align:left; padding:12px 16px; border-radius:12px; color:var(--muted,#787281); cursor:pointer; }
-.settings-nav button.active { background:#eae3f4; color:#75609f; font-weight:600; }
+.settings-nav button { border:0; background:transparent; text-align:left; padding:12px 16px; border-radius:12px; color:var(--muted,#787281); cursor:pointer; transition:transform .18s cubic-bezier(.22,1,.36,1), background .18s ease, color .18s ease, box-shadow .18s ease; }
+.settings-nav button:hover:not(:disabled) { background:#f5f1fb; color:#5e4f7d; transform:translateX(2px); }
+.settings-nav button:active:not(:disabled) { transform:scale(.98); }
+.settings-nav button.active { background:#eae3f4; color:#75609f; font-weight:600; box-shadow:0 3px 10px rgba(117,96,159,.10); }
 .settings-content { padding:28px; min-width:0; }
 .settings-content h2 { margin:0 0 24px; }
 .settings-fields fieldset { border:0; padding:0; margin:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; min-width:0; }

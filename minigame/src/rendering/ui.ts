@@ -728,8 +728,121 @@ export function confirmAction(title: string, content: string): Promise<boolean> 
   });
 }
 
+export function drawInteractiveCard(
+  stage: Stage,
+  ctx: WxCanvasRenderingContext2D,
+  rect: Rect,
+  onTap: () => void,
+  drawContent: (ctx: WxCanvasRenderingContext2D, r: Rect) => void,
+  opts: {
+    radius?: number;
+    bg?: string;
+    border?: string;
+    accent?: string;
+    borderWidth?: number;
+    enterProgress?: number;
+    shimmerOffset?: number;
+    disabled?: boolean;
+    menuFeedback?: boolean;
+    menuCue?: MenuCue;
+  } = {},
+): void {
+  const minimal = stage.feedback.settings.quality === 'minimal';
+  const enter = minimal ? 1 : Math.max(0, Math.min(1, opts.enterProgress ?? 1));
+  if (enter <= 0.01) return;
+  const radius = opts.radius ?? 14;
+  const disabled = Boolean(opts.disabled);
+  const pressed = !disabled && stage.isPressed(rect);
+  const key = `card:${Math.round(rect.x)}:${Math.round(rect.y)}:${Math.round(rect.w)}:${Math.round(rect.h)}`;
+  const pressScale = disabled ? 1 : stage.getPressScale(key, pressed);
+  const slideY = minimal ? 0 : (1 - enter) * 14;
+  const scale = minimal ? 1 : pressScale * (0.97 + 0.03 * enter);
+  const cx = rect.x + rect.w / 2;
+  const cy = rect.y + rect.h / 2 + slideY;
+
+  ctx.save();
+  try {
+    ctx.globalAlpha *= enter;
+    if (slideY !== 0 || scale !== 1) {
+      ctx.translate(cx, cy);
+      if (scale !== 1) ctx.scale(scale, scale);
+      ctx.translate(-rect.x - rect.w / 2, -rect.y - rect.h / 2);
+    }
+    fillRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, opts.bg ?? PALETTE.bgPanel);
+    if (!minimal && opts.accent) {
+      ctx.save();
+      try {
+        roundRectPath(ctx, rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, Math.max(2, radius - 1));
+        ctx.clip();
+        const topGrad = ctx.createLinearGradient(rect.x, rect.y, rect.x, rect.y + 44);
+        topGrad.addColorStop(0, hexToRgba(opts.accent, 0.14));
+        topGrad.addColorStop(1, hexToRgba(opts.accent, 0));
+        ctx.fillStyle = topGrad;
+        ctx.fillRect(rect.x, rect.y, rect.w, 44);
+        if (opts.shimmerOffset !== undefined && !disabled) {
+          const cycle = ((Date.now() + opts.shimmerOffset) % 7200) / 7200;
+          if (cycle < 0.16) {
+            drawShimmerSweep(ctx, rect.x, rect.y, rect.w, rect.h, radius, cycle / 0.16, opts.accent, 0.11);
+          }
+        }
+      } finally {
+        ctx.restore();
+      }
+    }
+    strokeRoundRect(ctx, rect.x, rect.y, rect.w, rect.h, radius, opts.border ?? PALETTE.border, opts.borderWidth ?? 1.5);
+    drawContent(ctx, rect);
+  } finally {
+    ctx.restore();
+  }
+
+  if (!disabled) {
+    stage.addHitRegion({
+      x: rect.x,
+      y: rect.y,
+      w: rect.w,
+      h: rect.h,
+      onTap,
+      menuFeedback: opts.menuFeedback ?? true,
+      menuCue: opts.menuCue ?? 'menu_tab',
+    });
+  }
+}
+
+interface MenuStar {
+  x: number;
+  y: number;
+  r: number;
+  phase: number;
+  speed: number;
+  tint: string;
+}
+
+const MENU_STARS: readonly MenuStar[] = Array.from({ length: 28 }, (_, i) => {
+  const s1 = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
+  const s2 = Math.sin(i * 78.233 + 1.618) * 24634.6345;
+  const fx = s1 - Math.floor(s1);
+  const fy = s2 - Math.floor(s2);
+  return {
+    x: 28 + fx * (VIRTUAL_W - 56),
+    y: 74 + fy * (VIRTUAL_H - 100),
+    r: i % 5 === 0 ? 1.9 : i % 2 === 0 ? 1.3 : 0.95,
+    phase: (i * 0.73) % (Math.PI * 2),
+    speed: 0.0012 + (i % 7) * 0.00024,
+    tint: i % 4 === 0 ? '#f4c86a' : i % 3 === 0 ? '#8ec8ff' : '#d8ceff',
+  };
+});
+
+interface TapRipple {
+  x: number;
+  y: number;
+  start: number;
+  duration: number;
+  color: string;
+}
+
 export class Stage {
   menuFeedback = false;
+  menuBgmExpanded = false;
   private holdTimer: number | null = null;
   private held = false;
   get touchScale(): number { return this.scale; }
@@ -741,6 +854,15 @@ export class Stage {
   private captured: HitRegion | null = null;
   private settingsOpen = false;
   private modalSpring = new SpringValue(0);
+  private readonly modalSprings = new Map<string, SpringValue>();
+  private readonly tapRipples: TapRipple[] = Array.from({ length: 6 }, () => ({
+    x: 0,
+    y: 0,
+    start: -Infinity,
+    duration: 220,
+    color: PALETTE.violet,
+  }));
+  private rippleCursor = 0;
   private menuAnimUntil = -Infinity;
   private lastFrameNow = Date.now();
   private frameDtMs = 16;
@@ -751,11 +873,28 @@ export class Stage {
     if (this.feedback.settings.quality === 'minimal') return;
     this.menuAnimUntil = Math.max(this.menuAnimUntil, Date.now() + durationMs);
   }
+  spawnTapRipple(x: number, y: number, color = PALETTE.violet): void {
+    if (this.feedback.settings.quality === 'minimal') return;
+    const slot = this.tapRipples[this.rippleCursor % this.tapRipples.length];
+    this.rippleCursor = (this.rippleCursor + 1) % this.tapRipples.length;
+    slot.x = x;
+    slot.y = y;
+    slot.start = Date.now();
+    slot.duration = 220;
+    slot.color = color;
+    this.pulseMenuMotion(220);
+  }
   get needs60(): boolean {
     if (this.feedback.settings.quality === 'minimal') return false;
     const now = Date.now();
     if (now < this.menuAnimUntil) return true;
     if (!this.modalSpring.settled) return true;
+    for (const sp of this.modalSprings.values()) {
+      if (!sp.settled) return true;
+    }
+    for (const r of this.tapRipples) {
+      if (now - r.start >= 0 && now - r.start < r.duration) return true;
+    }
     if (
       this.toastMsg &&
       now <= this.toastUntil &&
@@ -770,6 +909,74 @@ export class Stage {
       if (!sp.settled) return true;
     }
     return false;
+  }
+  stepModalSpring(key: string, open: boolean): number {
+    if (this.feedback.settings.quality === 'minimal') {
+      this.modalSprings.delete(key);
+      return open ? 1 : 0;
+    }
+    let sp = this.modalSprings.get(key);
+    if (!sp) {
+      if (!open) return 0;
+      sp = new SpringValue(0);
+      this.modalSprings.set(key, sp);
+    }
+    const target = open ? 1 : 0;
+    if (sp.target !== target) {
+      sp.target = target;
+      this.pulseMenuMotion(260);
+    }
+    const val = Math.max(0, Math.min(1, sp.step(this.frameDtMs, 320, 26)));
+    if (sp.settled && !open) {
+      this.modalSprings.delete(key);
+      return 0;
+    }
+    return val;
+  }
+  drawMenuBackdrop(ctx: WxCanvasRenderingContext2D, accent = '#5442a8'): void {
+    const grad = ctx.createLinearGradient(0, 0, VIRTUAL_W, VIRTUAL_H);
+    grad.addColorStop(0, '#12162d');
+    grad.addColorStop(1, '#0b0e1b');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
+    if (this.feedback.settings.quality === 'minimal') return;
+
+    const now = Date.now();
+    const breathe = 0.5 + 0.5 * Math.sin(now * 0.00075);
+    ctx.save();
+    try {
+      const orb = ctx.createRadialGradient(
+        340 + Math.sin(now * 0.0003) * 32,
+        240 + Math.cos(now * 0.00025) * 18,
+        24,
+        340,
+        240,
+        440,
+      );
+      orb.addColorStop(0, hexToRgba(accent, 0.12 + breathe * 0.05));
+      orb.addColorStop(1, 'rgba(14, 17, 32, 0)');
+      ctx.fillStyle = orb;
+      ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
+
+      const orb2 = ctx.createRadialGradient(980, 520, 20, 980, 520, 360);
+      orb2.addColorStop(0, hexToRgba('#49b6c8', 0.06 + (1 - breathe) * 0.04));
+      orb2.addColorStop(1, 'rgba(14, 17, 32, 0)');
+      ctx.fillStyle = orb2;
+      ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
+
+      for (let i = 0; i < MENU_STARS.length; i += 1) {
+        const s = MENU_STARS[i];
+        const twinkle = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now * s.speed + s.phase));
+        const dy = Math.sin(now * 0.00045 + s.phase) * 3;
+        ctx.globalAlpha = 0.18 + twinkle * 0.48;
+        ctx.fillStyle = s.tint;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y + dy, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } finally {
+      ctx.restore();
+    }
   }
   getPressScale(key: string, pressed: boolean): number {
     const target = pressed ? 0.94 : 1;
@@ -980,8 +1187,11 @@ export class Stage {
     const now = Date.now();
     this.frameDtMs = Math.max(4, Math.min(50, now - this.lastFrameNow));
     this.lastFrameNow = now;
-    if (this.feedback.settings.quality === 'minimal') {
+    const minimal = this.feedback.settings.quality === 'minimal';
+    this.bgm.setMinimal(minimal);
+    if (minimal) {
       this.modalSpring.snap(this.settingsOpen ? 1 : 0);
+      this.modalSprings.clear();
       this.pressSprings.clear();
       this.tabSprings.clear();
     } else {
@@ -991,6 +1201,7 @@ export class Stage {
       }
     }
     this.menuFeedback = false;
+    this.menuBgmExpanded = false;
     this.hitRegions = [];
     this.scrollZones = [];
     this.ctx.setLineDash([]);
@@ -1003,9 +1214,182 @@ export class Stage {
   }
 
   endFrame(): void {
+    this.renderTapRipples();
+    this.renderBgmDock();
     this.renderToast();
     this.renderSettings();
     this.ctx.restore();
+  }
+
+  private renderTapRipples(): void {
+    if (this.feedback.settings.quality === 'minimal') return;
+    const now = Date.now();
+    const ctx = this.ctx;
+    ctx.save();
+    try {
+      for (const r of this.tapRipples) {
+        const age = now - r.start;
+        if (age < 0 || age >= r.duration) continue;
+        const p = age / r.duration;
+        const ease = 1 - (1 - p) ** 2;
+        const radius = 8 + ease * 32;
+        ctx.globalAlpha = (1 - ease) * 0.42;
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = 2 * (1 - p * 0.5);
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    } finally {
+      ctx.restore();
+    }
+  }
+
+  private renderBgmDock(): void {
+    const ctx = this.ctx;
+    const minimal = this.feedback.settings.quality === 'minimal';
+    const enabled = this.bgm.prefs.enabled && this.bgm.prefs.volume > 0;
+    const playing = this.bgm.isPlaying;
+    const awaiting = enabled && !playing;
+
+    if (!this.menuBgmExpanded) {
+      drawButton(
+        this,
+        ctx,
+        { x: 48, y: 684, w: 34, h: 28 },
+        enabled ? '♪' : '✕',
+        () => {
+          if (awaiting || this.bgm.wasJustUnlocked()) {
+            this.bgm.unlock();
+          } else {
+            this.bgm.toggleEnabled();
+          }
+        },
+        {
+          fontSize: 15,
+          bg: playing ? '#241f44' : PALETTE.bgPanel,
+          border: playing ? PALETTE.goldSoft : PALETTE.border,
+          color: playing ? PALETTE.gold : PALETTE.textMuted,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+        },
+      );
+      return;
+    }
+
+    const dockRect: Rect = { x: 48, y: 684, w: 192, h: 28 };
+    const pressed = this.isPressed(dockRect);
+    const scale = this.getPressScale('bgm-dock', pressed);
+    ctx.save();
+    try {
+      if (scale !== 1 && !minimal) {
+        ctx.translate(dockRect.x + dockRect.w / 2, dockRect.y + dockRect.h / 2);
+        ctx.scale(scale, scale);
+        ctx.translate(-(dockRect.x + dockRect.w / 2), -(dockRect.y + dockRect.h / 2));
+      }
+      fillRoundRect(
+        ctx,
+        dockRect.x,
+        dockRect.y,
+        dockRect.w,
+        dockRect.h,
+        14,
+        playing ? 'rgba(30, 26, 58, 0.92)' : 'rgba(20, 25, 46, 0.90)',
+      );
+      strokeRoundRect(
+        ctx,
+        dockRect.x,
+        dockRect.y,
+        dockRect.w,
+        dockRect.h,
+        14,
+        playing ? PALETTE.violet : awaiting ? PALETTE.goldSoft : PALETTE.border,
+        1.2,
+      );
+
+      // 3-bar equalizer (30fps ambient) or pulsing note
+      const eqX = dockRect.x + 12;
+      const eqBaseY = dockRect.y + 20;
+      if (playing) {
+        const now = Date.now();
+        for (let i = 0; i < 3; i += 1) {
+          const wave = minimal ? 0.7 : 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(now * 0.008 + i * 1.9));
+          const bh = Math.max(4, Math.round(12 * wave));
+          ctx.fillStyle = PALETTE.gold;
+          ctx.fillRect(eqX + i * 4.5, eqBaseY - bh, 2.8, bh);
+        }
+      } else {
+        const pulse = awaiting && !minimal ? 0.65 + 0.35 * Math.sin(Date.now() * 0.005) : 0.85;
+        ctx.save();
+        try {
+          ctx.globalAlpha *= pulse;
+          drawClippedText(
+            ctx,
+            enabled ? '♪' : '✕',
+            eqX + 6,
+            dockRect.y + 14.5,
+            16,
+            enabled ? PALETTE.gold : PALETTE.textMuted,
+            '700 13px sans-serif',
+            'center',
+            'middle',
+          );
+        } finally {
+          ctx.restore();
+        }
+      }
+
+      const label = !enabled
+        ? '原声已静音'
+        : awaiting
+          ? '轻触开启星序原声'
+          : this.bgm.getTrackLabel();
+      drawClippedText(
+        ctx,
+        label,
+        dockRect.x + 32,
+        dockRect.y + 14.5,
+        dockRect.w - 42,
+        playing ? PALETTE.textMain : awaiting ? PALETTE.gold : PALETTE.textMuted,
+        '600 12px "PingFang SC", sans-serif',
+        'left',
+        'middle',
+      );
+    } finally {
+      ctx.restore();
+    }
+
+    this.addHitRegion({
+      ...dockRect,
+      menuFeedback: true,
+      menuCue: 'menu_tab',
+      onTap: () => {
+        if (awaiting || this.bgm.wasJustUnlocked()) {
+          this.bgm.unlock();
+        } else {
+          this.bgm.toggleEnabled();
+        }
+      },
+    });
+
+    drawButton(
+      this,
+      ctx,
+      { x: 246, y: 684, w: 32, h: 28 },
+      '⏭',
+      () => {
+        this.bgm.cycleTrack();
+      },
+      {
+        fontSize: 13,
+        radius: 14,
+        bg: 'rgba(24, 29, 54, 0.92)',
+        border: PALETTE.borderBright,
+        color: PALETTE.textSub,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+      },
+    );
   }
 
   addHitRegion(region: HitRegion): void {
@@ -1199,6 +1583,7 @@ export class Stage {
       else if (captured && pointInHitRegion(pt.x, pt.y, captured)) {
         if (captured.menuFeedback) {
           this.feedback.playMenu(captured.menuCue ?? 'menu_tab');
+          this.spawnTapRipple(pt.x, pt.y, captured.menuCue === 'menu_open' ? PALETTE.gold : PALETTE.violet);
           this.pulseMenuMotion(180);
         } else {
           this.feedback.play('click', false, false);

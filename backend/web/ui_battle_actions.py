@@ -82,6 +82,10 @@ def action_payload(room, eng, data):
     if cmd.startswith('.s') or cmd.startswith('.a s'):
         sn = int(cmd.split('s')[-1])
         if sn:
+            if getattr(eng, '_classic_play', False):
+                from config.classic_play import hidden_passive_spell_indices
+                if sn in hidden_passive_spell_indices(eng, uid):
+                    raise BadRequest('该技能在经典手动模式下已转为自动被动')
             spell = next((s for s in eng.load_spells(uid) if s['index'] == sn), None)
             if not spell:
                 raise BadRequest('技能不存在')

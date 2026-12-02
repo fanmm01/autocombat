@@ -502,6 +502,10 @@ def prepare_ready(battle_id):
                     except ReactionNeeded:
                         pass
 
+        # ── Classic-mode human-controlled temporary passives ──
+        from config.classic_play import on_battle_start as classic_battle_start, on_turn_start as classic_turn_start
+        classic_battle_start(engine)
+
         # ── Re-sync dynamic action slots after passives (buffs may change AP) ──
         engine._sync_all_initiative_slots()
 
@@ -514,6 +518,8 @@ def prepare_ready(battle_id):
         il_for_active = engine._get_initiative()
         active_idx = st_for_active.get('activeIndex', 0) if st_for_active else 0
         active_entry = il_for_active[active_idx] if 0 <= active_idx < len(il_for_active) else None
+        if active_entry:
+            classic_turn_start(engine, active_entry['userId'])
         output_lines = [f"=== 战斗正式开始！==="]
         output_lines.append(engine._get_initiative_display())
         output_lines.append(_initiative_list_text(engine))

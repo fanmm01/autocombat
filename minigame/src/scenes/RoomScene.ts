@@ -261,20 +261,14 @@ export class RoomScene {
     const padX = Math.max(24, stage.safeLeft);
     const rightX = 1280 - Math.max(24, stage.safeRight);
     const minimal = stage.feedback.settings.quality === 'minimal';
+    stage.menuBgmExpanded = true;
 
-    ctx.fillStyle = PALETTE.bgDeep;
-    ctx.fillRect(0, 0, 1280, 720);
-    if (!minimal) {
-      const grad = ctx.createRadialGradient(640, 260, 40, 640, 260, 620);
-      grad.addColorStop(0, 'rgba(64, 52, 124, 0.22)');
-      grad.addColorStop(1, 'rgba(14, 17, 32, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, 1280, 720);
-    }
+    stage.drawMenuBackdrop(ctx, '#4d3ca6');
 
     const enterT = minimal ? 1 : easeOutCubic((now - this.enterAt) / 220);
     ctx.save();
-    if (enterT < 1) ctx.globalAlpha = enterT;
+    try {
+      if (enterT < 1) ctx.globalAlpha = enterT;
 
     // Header
     fillRoundRect(ctx, 0, 0, 1280, 68, 0, 'rgba(18, 23, 44, 0.95)');
@@ -309,7 +303,9 @@ export class RoomScene {
     } else {
       this.renderWaitingRoom(padX, 92, rightX - padX, 598, this.activeRoom, now);
     }
-    ctx.restore();
+    } finally {
+      ctx.restore();
+    }
   }
 
   private renderRoomList(x: number, y: number, w: number, h: number): void {

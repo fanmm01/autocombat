@@ -197,6 +197,9 @@ def snapshot(room):
                        effects=[], available=basic_attack_available(eng, uid),
                        reason='', cooldown=0, revive_candidates=[], once=False)]
         skills += [spell_info(eng, uid, s) for s in (ch.spells or eng.load_spells(uid) or [])]
+        if getattr(eng, '_classic_play', False):
+            from config.classic_play import classic_turn_skills
+            skills = classic_turn_skills(eng, uid, skills)
         cakes = cake_options(eng, uid)
         next_cake = {key: cakes[0][key] for key in ('item', 'source')} if cakes else None
         turn = dict(uid=eng._resolve_uid(uid), slot_uid=uid, skills=skills,

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, BookText, Image as ImageIcon, Shield, SkipForward, Trophy, UserCheck, UserPlus, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, BookText, Image as ImageIcon, Shield, Trophy, UserCheck, UserPlus, X } from 'lucide-react';
 import { readPreferences, savePreferences } from '../settings/settings';
-import { getBgmTrack } from '../shared/bgm';
 import { useAppAudio } from '../shared/browserAudio';
+import { MenuBgmWidget } from '../shared/MenuBgmWidget';
 import { api } from '../shared/types';
 import { getAuthMe, readGuestTokens } from './api';
 import { AutoChessAuthModal } from './AutoChessAuthModal';
@@ -105,6 +105,7 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
             <button
               type="button"
               className={`button subtle compact-button ac-topbar-rank-pill ac-tier-${rankedProfile.rank_info.tier_id}`}
+              onMouseEnter={() => audio.playMenuCue('menu_hover')}
               onClick={() => openLeaderboard()}
               title={`排位积分 ${rankedProfile.total_lp} · 保段卡 ${rankedProfile.shield_cards} · 局外金币 ${rankedProfile.coins}`}
             >
@@ -113,33 +114,7 @@ export function AutoChessApp({ onSwitchToClassic }: { onSwitchToClassic: () => v
             </button>
           )}
 
-          <button
-            type="button"
-            className="button subtle compact-button ac-topbar-bgm-btn"
-            onMouseEnter={() => audio.playMenuCue('menu_hover')}
-            onClick={() => {
-              audio.playMenuCue('menu_tab');
-              audio.toggleEnabled();
-            }}
-            title={audio.prefs.enabled ? `背景音乐：${getBgmTrack(audio.activeTrackId).title}（点击静音）` : '开启背景音乐'}
-          >
-            {audio.prefs.enabled ? <Volume2 size={15} /> : <VolumeX size={15} />}
-            <span>{audio.prefs.enabled ? 'BGM：开' : 'BGM：关'}</span>
-          </button>
-
-          <button
-            type="button"
-            className="button subtle compact-button ac-topbar-bgm-next"
-            onMouseEnter={() => audio.playMenuCue('menu_hover')}
-            onClick={() => {
-              audio.playMenuCue('menu_tab');
-              audio.cycleTrack();
-            }}
-            title={`切换下一首背景音乐（当前：${getBgmTrack(audio.activeTrackId).title}）`}
-            aria-label="切换下一首背景音乐"
-          >
-            <SkipForward size={14} />
-          </button>
+          <MenuBgmWidget variant="autochess" />
 
           <button
             type="button"

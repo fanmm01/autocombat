@@ -13,7 +13,13 @@ export interface ClassicPoll {
   events: BattleEvent[]; reset: boolean; running: boolean; speed: number;
   controls: Record<string, string>; classic?: Effect;
 }
-export interface ClassicChoice { name: string; command: string; targets: string[]; recommended: string; index: number }
+export interface ClassicMergedOption {
+  index: number; label: string; command: string; targets: string[]; recommended: string; available: boolean; reason?: string; mp_cost?: number | string;
+}
+export interface ClassicChoice {
+  name: string; command: string; targets: string[]; recommended: string; index: number;
+  merged_targeted?: boolean; merged_options?: ClassicMergedOption[];
+}
 export const classicRequest = apiRequest;
 let sequence = 0;
 export function classicRequestId(): string { return `classic-${Date.now()}-${++sequence}-${Math.random().toString(36).slice(2)}`; }

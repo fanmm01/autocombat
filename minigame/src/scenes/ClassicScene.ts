@@ -22,6 +22,26 @@ const notice = '模拟沿用原规则；进入战斗后，主动食用／给予�
 const reactionLabels: Record<string, string> = { auto: '自动', dodge: '闪避', counter: '反击', block: '格挡' };
 const formats: Record<string, string> = { playin12: '12 进 8', groups16: '16 队小组赛', hybrid12: '12 队混合淘汰',
   double16: '16 强双败', single16: '16 强单败', playin18: '18 队附加赛', groups18: '18 队小组赛', nba16: '两半区附加赛' };
+const classicManualNotes: Record<string, string[]> = {
+  Y14: [
+    '【经典手动精简规则（仅玩家操控生效）】',
+    '· 卡带切换：3 个形态切换合为 1 键（冷却与消耗不变）。',
+    '· 魂斗罗：S弹幕·散射 / 集中合为 1 键。',
+    '· 最终幻想：迅捷/勇气模式切换改为被动「自动架势」（敌人在 2 格内自动切勇气，否则切迅捷），重剑自动匹配当前架势，三连斩·散/聚合为 1 键。',
+    '· 音速索尼克：音速冲刺改为被动（回合开始 MP≥5 时自动触发），金环回收自动按金环数释放壹/贰。',
+  ],
+  Y16: [
+    '【经典手动精简规则（仅玩家操控生效）】',
+    '· 灵感大爆发：改为常驻被动「灵感涌动」（每回合消耗 MP 后自动返还 1d3 MP）。',
+    '· 切换兵武：法杖 / 弓 / 剑切换合为 1 键；月影召唤：虚假之月 / 月中的倒影合为 1 键。',
+  ],
+  Y17: [
+    '【经典手动精简规则（仅玩家操控生效）】',
+    '· 凝血式-幻 / 守 / 存、血染披风改为回合自动被动（血刃与护甲开局自动凝聚，低魔高血自动回蓝，轻伤自动疗愈）。',
+    '· 祭炼式-破改为每场 1 次被动「祭炼遗愿」（首次生命归零时自动向敌方造成自身最大体力 50% 的必中贯穿伤害）。',
+    '· 主动保留：血月斩击、血色突刺、污血战争、阿瑞卡纳律动。',
+  ],
+};
 
 export class ClassicScene {
   private profile: ClassicProfile | null = null;
@@ -39,6 +59,7 @@ export class ClassicScene {
   private inspected = '';
   private view: 'setup' | 'tournament' | 'room' = 'setup';
   private overlay: 'wiki' | 'settings' | 'log' | 'saves' | 'items' | 'targets' | 'control' | '' = '';
+  private lastOverlay: 'wiki' | 'settings' | 'log' | 'saves' | 'items' | 'targets' | 'control' | '' = '';
   private wiki = '';
   private busy = false;
   private runToken = 0;
@@ -281,16 +302,28 @@ export class ClassicScene {
         }
       } catch (err) {
         if (!(err instanceof ApiError) || err.status !== 404 || epoch !== this.epoch) throw err;
-        if (this.tournament) { await this.openTournament(this.tournament.id); return 'changed'; }
-        this.openRoom(await api<ClassicRoom>(`/classic/matches/${before.classic.id}`));
+        const recovered = await this.recoverRoomMissing(before, true);
+        return recovered ? 'changed' : 'stop';
       }
       if (this.ended) { await this.refreshProfile(); return 'stop'; }
       return 'timeout';
     }
     if (this.view !== 'tournament' || !this.tournament) return 'stop';
     if (!['running', 'queued'].includes(this.tournament.status) && !this.advanceAfterFollow) return 'stop';
+    const tid = this.tournament.id;
     await new Promise<void>(resolve => setTimeout(() => resolve(), 900));
-    const t = await api<Effect>(this.tourPath);
+    if (epoch !== this.epoch || this.view !== 'tournament' || this.tournament?.id !== tid || !this.foreground) return 'timeout';
+    let t: Effect;
+    try {
+      t = await api<Effect>(this.tourPath);
+    } catch (err) {
+      if (epoch === this.epoch && this.view === 'tournament' && this.tournament?.id === tid
+        && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+        this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tid });
+        return 'stop';
+      }
+      throw err;
+    }
     if (epoch !== this.epoch || this.view !== 'tournament' || this.tournament?.id !== t.id || !this.foreground) return 'timeout';
     if (t.revision >= this.tournament.revision) this.tournament = t;
     if (this.advanceAfterFollow && this.tournament.status === 'paused' && !this.busy) {
@@ -312,8 +345,14 @@ export class ClassicScene {
         this.choicesRevision = reply.revision;
       }
     } catch (err) {
-      if (this.active && this.room?.code === room.code && !(err instanceof ApiError && err.status === 409)) {
-        this.stage.showToast(err instanceof Error ? err.message : String(err));
+      if (this.active && session === this.roomSession && this.room?.code === room.code) {
+        if (err instanceof ApiError && err.status === 404) {
+          await this.recoverRoomMissing(room, true);
+          return;
+        }
+        if (!(err instanceof ApiError && err.status === 409)) {
+          this.stage.showToast(err instanceof Error ? err.message : String(err));
+        }
       }
     } finally { if (session === this.roomSession && this.choicesLoading === room.revision) this.choicesLoading = -1; }
   }
@@ -325,19 +364,36 @@ export class ClassicScene {
     this.overlay = '';
     const payload = { ...action, revision, request_id: classicRequestId() };
     const session = this.roomSession;
-    if (action.command !== '.i end') await this.post(`/rooms/${room.code}/preview`, payload);
-    if (!this.active || !this.foreground || session !== this.roomSession || room.code !== this.room?.code || revision !== this.room.revision) return;
-    const response = await this.post<ClassicRoom>(`/rooms/${room.code}/action`, payload);
-    if (!this.active || !this.foreground || session !== this.roomSession || room.code !== this.room?.code || this.view !== 'room') return;
-    this.roomState(response);
-    if (this.ended) await this.refreshProfile();
+    try {
+      if (action.command !== '.i end') await this.post(`/rooms/${room.code}/preview`, payload);
+      if (!this.active || !this.foreground || session !== this.roomSession || room.code !== this.room?.code || revision !== this.room.revision) return;
+      const response = await this.post<ClassicRoom>(`/rooms/${room.code}/action`, payload);
+      if (!this.active || !this.foreground || session !== this.roomSession || room.code !== this.room?.code || this.view !== 'room') return;
+      this.roomState(response);
+      if (this.ended) await this.refreshProfile();
+    } catch (err) {
+      if (this.active && session === this.roomSession && this.room?.code === room.code && err instanceof ApiError && err.status === 404) {
+        await this.recoverRoomMissing(room, true);
+        return;
+      }
+      throw err;
+    }
   }
 
   private async control(op: string, data: Effect = {}): Promise<void> {
-    if (!this.room) return;
-    const code = this.room.code, session = this.roomSession;
-    const response = await this.post<ClassicRoom>(`/rooms/${code}/control`, { op, ...data });
-    if (this.foreground && session === this.roomSession && this.room?.code === code && this.view === 'room') this.roomState(response);
+    const room = this.room;
+    if (!room) return;
+    const code = room.code, session = this.roomSession;
+    try {
+      const response = await this.post<ClassicRoom>(`/rooms/${code}/control`, { op, ...data });
+      if (this.foreground && session === this.roomSession && this.room?.code === code && this.view === 'room') this.roomState(response);
+    } catch (err) {
+      if (this.active && session === this.roomSession && this.room?.code === code && err instanceof ApiError && err.status === 404) {
+        await this.recoverRoomMissing(room, true);
+        return;
+      }
+      throw err;
+    }
   }
 
   private async selectSide(side: Side): Promise<void> {
@@ -416,9 +472,88 @@ export class ClassicScene {
   }
 
   private returnToSetup(): void {
-    this.navigation++; this.poller.stop(); this.roomSession++;
+    this.navigation++; this.runToken++; this.busy = false; this.poller.stop(); this.roomSession++;
+    this.advanceAfterFollow = false;
     this.playback.reset(null); this.vfx.clear(); this.stage.cancelTouch(); this.stage.feedback.setCombat(false);
+    this.stage.bgm.setSceneContext('setup');
     this.view = 'setup'; this.room = null; this.tournament = null; this.scroll = 0; this.overlay = '';
+  }
+
+  private exitToSetup(toastMsg?: string, stale?: { kind: 'tournament' | 'match'; id?: string }): void {
+    if (stale?.id) {
+      if (stale.kind === 'tournament') this.tournaments = this.tournaments.filter(t => t.id !== stale.id);
+      else this.matches = this.matches.filter(m => m.id !== stale.id);
+    }
+    this.returnToSetup();
+    if (toastMsg && this.active && this.foreground) this.stage.showToast(toastMsg);
+  }
+
+  private async recoverRoomMissing(before: ClassicRoom, toastOnTournament = true): Promise<boolean> {
+    const epoch = this.epoch, session = this.roomSession;
+    const tournamentId = this.tournament?.id ?? (typeof before.classic?.tournament_id === 'string' ? before.classic.tournament_id : '');
+    if (tournamentId) {
+      try {
+        await this.openTournament(tournamentId);
+        if (toastOnTournament && this.active && this.foreground && epoch === this.epoch) {
+          this.stage.showToast('当前战斗房间已失效，已返回赛事总览，可重新进入该场次');
+        }
+        return true;
+      } catch (err) {
+        if (epoch !== this.epoch || !this.active) return false;
+        if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+          this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tournamentId });
+          return false;
+        }
+        throw err;
+      }
+    }
+    const matchId = typeof before.classic?.id === 'string' ? before.classic.id : '';
+    if (!matchId) {
+      this.exitToSetup('对局不存在或服务已重启，已返回经典编队');
+      return false;
+    }
+    try {
+      const reopened = await api<ClassicRoom>(`/classic/matches/${encodeURIComponent(matchId)}`);
+      if (epoch !== this.epoch || session !== this.roomSession || !this.active) return false;
+      this.openRoom(reopened);
+      return true;
+    } catch (err) {
+      if (epoch !== this.epoch || !this.active) return false;
+      if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+        this.exitToSetup('对局不存在或服务已重启，已返回经典编队', { kind: 'match', id: matchId });
+        return false;
+      }
+      throw err;
+    }
+  }
+
+  private async leaveRoom(): Promise<void> {
+    if (!this.active) return;
+    const cachedTournament = this.tournament;
+    if (!cachedTournament) {
+      this.returnToSetup();
+      return;
+    }
+    // Returning from a room must never be blocked by a hung/slow room request.
+    this.poller.stop();
+    this.roomSession++;
+    this.cancelGesture();
+    const token = ++this.runToken;
+    const epoch = this.epoch;
+    this.busy = true;
+    try {
+      await this.openTournament(cachedTournament.id);
+    } catch (err) {
+      if (!this.active || epoch !== this.epoch || token !== this.runToken) return;
+      if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+        this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: cachedTournament.id });
+        return;
+      }
+      this.applyTournament(cachedTournament);
+      if (this.foreground) this.stage.showToast(err instanceof Error ? err.message : String(err));
+    } finally {
+      if (epoch === this.epoch && token === this.runToken) this.busy = false;
+    }
   }
 
   private async create(): Promise<void> {
@@ -436,39 +571,73 @@ export class ClassicScene {
   private async advance(op: string): Promise<void> {
     if (!this.tournament) return;
     const id = this.tournament.id, navigation = this.navigation;
-    const updated = await this.post<Effect>(`${this.tourPath}/advance`, { op, revision: this.tournament.revision,
-      series: this.series || undefined, request_id: classicRequestId() });
-    if (!this.active || !this.foreground || navigation !== this.navigation || this.tournament?.id !== id) return;
-    if (updated.revision >= this.tournament.revision) this.tournament = updated;
-    this.poller.start();
+    try {
+      const updated = await this.post<Effect>(`${this.tourPath}/advance`, { op, revision: this.tournament.revision,
+        series: this.series || undefined, request_id: classicRequestId() });
+      if (!this.active || !this.foreground || navigation !== this.navigation || this.tournament?.id !== id) return;
+      if (updated.revision >= this.tournament.revision) this.tournament = updated;
+      this.poller.start();
+    } catch (err) {
+      if (this.active && navigation === this.navigation && this.tournament?.id === id && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+        this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id });
+        return;
+      }
+      throw err;
+    }
   }
 
   private async setTournamentSpeed(speed: PlaybackSpeed): Promise<void> {
     if (!this.tournament) return;
     const id = this.tournament.id, navigation = this.navigation;
-    const updated = await this.post<Effect>(`${this.tourPath}/advance`, { op: 'speed', speed, request_id: classicRequestId() });
-    if (!this.active || !this.foreground || navigation !== this.navigation || this.tournament?.id !== id) return;
-    if (updated.revision >= this.tournament.revision) this.tournament = updated;
-    this.poller.start();
+    try {
+      const updated = await this.post<Effect>(`${this.tourPath}/advance`, { op: 'speed', speed, request_id: classicRequestId() });
+      if (!this.active || !this.foreground || navigation !== this.navigation || this.tournament?.id !== id) return;
+      if (updated.revision >= this.tournament.revision) this.tournament = updated;
+      this.poller.start();
+    } catch (err) {
+      if (this.active && navigation === this.navigation && this.tournament?.id === id && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+        this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id });
+        return;
+      }
+      throw err;
+    }
   }
 
   private async next(series?: string): Promise<void> {
     if (!this.tournament) return;
-    const data = await this.post<{ room?: ClassicRoom; tournament: Effect }>(`/classic/tournaments/${this.tournament.id}/next`, { series });
-    if (!this.active) return;
-    this.tournament = data.tournament;
-    if (data.room) this.openRoom(data.room);
-    else {
-      this.advanceAfterFollow = data.tournament.status === 'running';
-      this.poller.start();
+    const id = this.tournament.id;
+    try {
+      const data = await this.post<{ room?: ClassicRoom; tournament: Effect }>(`/classic/tournaments/${id}/next`, { series });
+      if (!this.active) return;
+      this.tournament = data.tournament;
+      if (data.room) this.openRoom(data.room);
+      else {
+        this.advanceAfterFollow = data.tournament.status === 'running';
+        this.poller.start();
+      }
+    } catch (err) {
+      if (this.active && this.tournament?.id === id && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+        this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id });
+        return;
+      }
+      throw err;
     }
   }
 
   private async participation(op: string): Promise<void> {
     if (!this.tournament) return;
     if (op === 'sandbox' && !await confirmAction('转为沙盒', '转换后将放弃本次锦标赛奖励。已获得的单场金币保留。')) return;
-    this.tournament = await this.post<Effect>(`${this.tourPath}/participation`, { op, confirmed: true, revision: this.tournament.revision });
-    if (op === 'claim') await this.refreshProfile();
+    const id = this.tournament.id;
+    try {
+      this.tournament = await this.post<Effect>(`${this.tourPath}/participation`, { op, confirmed: true, revision: this.tournament.revision });
+      if (op === 'claim') await this.refreshProfile();
+    } catch (err) {
+      if (this.active && this.tournament?.id === id && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+        this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id });
+        return;
+      }
+      throw err;
+    }
   }
 
   private async settingsPreview(): Promise<void> {
@@ -479,7 +648,15 @@ export class ClassicScene {
     drawClippedText(this.stage.ctx, text, x, y, w, color, `600 ${size}px sans-serif`);
   }
   private button(rect: Rect, label: string, fn: () => void, selected = false, disabled = false): void {
-    drawButton(this.stage, this.stage.ctx, rect, label, fn, { bg: selected ? P.violetDark : P.bgCard, disabled, fontSize: 16 });
+    drawButton(this.stage, this.stage.ctx, rect, label, fn, {
+      bg: selected ? P.violetDark : P.bgCard,
+      border: selected ? '#bba7ff' : undefined,
+      disabled,
+      fontSize: 16,
+      active: selected,
+      menuFeedback: this.view !== 'room' || this.stage.menuFeedback,
+      menuCue: 'menu_tab',
+    });
   }
   private panel(rect: Rect): void {
     fillRoundRect(this.stage.ctx, rect.x, rect.y, rect.w, rect.h, 12, P.bgPanel);
@@ -491,6 +668,7 @@ export class ClassicScene {
     this.ring = null;
     this.scroll = 0;
     this.prepScroll = 0;
+    if (overlay) this.lastOverlay = overlay;
     this.overlay = overlay;
   }
   private wikiFor(serial: string): void { this.wiki = serial; this.show('wiki'); }
@@ -529,8 +707,8 @@ export class ClassicScene {
     }
     const ctx = this.stage.ctx;
     const left = Math.max(22, this.stage.safeLeft), right = 1280 - Math.max(22, this.stage.safeRight);
-    ctx.fillStyle = P.bgDeep; ctx.fillRect(0, 0, 1280, 720);
     if (this.view === 'room') {
+      ctx.fillStyle = P.bgDeep; ctx.fillRect(0, 0, 1280, 720);
       const glow = ctx.createRadialGradient(640, 380, 40, 640, 380, 560);
       glow.addColorStop(0, 'rgba(42, 54, 96, 0.36)');
       glow.addColorStop(0.65, 'rgba(20, 26, 52, 0.16)');
@@ -538,6 +716,12 @@ export class ClassicScene {
       ctx.fillStyle = glow; ctx.fillRect(0, 0, 1280, 720);
       this.renderBattleTopHud(left, right);
     } else {
+      this.stage.menuBgmExpanded = true;
+      this.stage.drawMenuBackdrop(ctx, '#4f3fa2');
+      fillRoundRect(ctx, 0, 0, 1280, 64, 0, 'rgba(18, 23, 44, 0.92)');
+      this.stage.drawTopbarSheen(ctx, 64);
+      ctx.fillStyle = 'rgba(104, 124, 186, 0.32)';
+      ctx.fillRect(0, 63, 1280, 1);
       drawButton(this.stage, ctx, { x: left, y: 12, w: 105, h: 42 }, this.view === 'setup' ? '← 大厅' : '← 返回', () => {
         if (this.view === 'setup') this.back();
         else this.returnToSetup();
@@ -549,9 +733,12 @@ export class ClassicScene {
     if (this.view === 'tournament') this.renderTournament(left, right);
     if (this.view === 'room') this.renderRoom(left, right);
     if (this.ring) this.renderRing();
-    if (this.overlay) {
-      this.stage.menuFeedback = ['wiki', 'settings', 'log', 'saves'].includes(this.overlay);
-      this.renderOverlay(left, right); this.stage.menuFeedback = false;
+    const overlayT = this.stage.stepModalSpring('classic-overlay', Boolean(this.overlay));
+    const overlayKind = this.overlay || this.lastOverlay;
+    if ((this.overlay || overlayT > 0.02) && overlayKind) {
+      this.stage.menuFeedback = ['wiki', 'settings', 'log', 'saves'].includes(overlayKind);
+      this.renderOverlay(left, right, overlayKind, overlayT, Boolean(this.overlay));
+      this.stage.menuFeedback = false;
     }
     if (this.playback.caughtUpUntil > now) {
       drawPill(ctx, 560, 668, 160, 26, 'rgba(18, 24, 46, 0.90)', P.borderBright, '已同步最新战况', P.textSub, 12);
@@ -573,9 +760,13 @@ export class ClassicScene {
   }
 
   private renderSetup(left: number, right: number): void {
+    const ctx = this.stage.ctx;
     const box = { x: left, y: 74, w: right - left, h: 621 };
     this.panel(box);
     const tabs: [Mode, string][] = [['free', '自由对战'], ['tournament', '锦标赛'], ['sandbox', '沙盒']];
+    const modeIdx = Math.max(0, tabs.findIndex(([m]) => m === this.mode));
+    const modeIndX = this.stage.stepTabIndicator('classic-mode', left + 18 + 132 * modeIdx);
+    fillRoundRect(ctx, modeIndX - 2, 89, 126, 50, 12, 'rgba(156, 134, 236, 0.24)');
     tabs.forEach(([mode, label], i) => this.button({ x: left + 18 + 132 * i, y: 91, w: 122, h: 46 }, label, () => {
       this.navigation++; this.mode = mode; this.rosterSide = 'Y'; this.teams = { Y: [], X: [] }; this.scroll = 0; this.rosterOffset = 0;
     }, this.mode === mode));
@@ -584,6 +775,8 @@ export class ClassicScene {
       this.matches = m.matches; this.tournaments = t.tournaments.filter(item => item.classic); this.show('saves');
     }));
     this.label('每队人数', left + 20, 171, 115, P.textSub);
+    const sizeIndX = this.stage.stepTabIndicator('classic-size', left + 121 + (this.size - 1) * 87);
+    fillRoundRect(ctx, sizeIndX - 2, 148, 84, 44, 11, 'rgba(156, 134, 236, 0.24)');
     [1, 2, 3, 4].forEach((size, i) => this.button({ x: left + 121 + i * 87, y: 150, w: 80, h: 40 }, `${size} 人`, () => {
       this.size = size; this.teams.Y = this.teams.Y.slice(0, size); this.teams.X = this.teams.X.slice(0, size);
     }, this.size === size));
@@ -619,25 +812,43 @@ export class ClassicScene {
       const selected = this.teams[this.rosterSide].includes(c.serial);
       const owned = Boolean(this.profile?.unlocked.includes(c.serial));
       const usable = owned || this.mode === 'sandbox' || this.rosterSide === 'X';
-      fillRoundRect(ctx, x, y, width, 253, 12, selected ? P.violetDark : owned ? P.bgCard : '#161b2f');
-      strokeRoundRect(ctx, x, y, width, 253, 12, selected ? P.gold : owned ? P.borderBright : '#2c3452', selected ? 2 : 1);
-      if (this.profile) {
-        drawPill(ctx, x + width - 58, y + 8, 50, 18,
-          owned ? 'rgba(72, 214, 141, 0.14)' : 'rgba(245, 158, 11, 0.12)',
-          owned ? 'rgba(72, 214, 141, 0.55)' : 'rgba(245, 158, 11, 0.45)',
-          owned ? '已获取' : '未获取', owned ? P.emerald : P.amber, 10);
+      const cardRect = { x, y, w: width, h: 253 };
+      const pressed = !this.busy && this.stage.isPressed(cardRect);
+      const cardScale = this.busy ? 1 : this.stage.getPressScale(`roster:${c.serial}`, pressed);
+      const minimal = this.stage.feedback.settings.quality === 'minimal';
+      ctx.save();
+      try {
+        if (cardScale !== 1 && !minimal) {
+          ctx.translate(x + width / 2, y + 126.5);
+          ctx.scale(cardScale, cardScale);
+          ctx.translate(-(x + width / 2), -(y + 126.5));
+        }
+        fillRoundRect(ctx, x, y, width, 253, 12, selected ? P.violetDark : owned ? P.bgCard : '#161b2f');
+        if (selected && !minimal) {
+          const glowAlpha = 0.25 + 0.2 * Math.sin(Date.now() * 0.004 + index);
+          strokeRoundRect(ctx, x - 1.5, y - 1.5, width + 3, 256, 13, `rgba(244, 200, 106, ${glowAlpha.toFixed(2)})`, 2.5);
+        }
+        strokeRoundRect(ctx, x, y, width, 253, 12, selected ? P.gold : owned ? P.borderBright : '#2c3452', selected ? 2 : 1);
+        if (this.profile) {
+          drawPill(ctx, x + width - 58, y + 8, 50, 18,
+            owned ? 'rgba(72, 214, 141, 0.14)' : 'rgba(245, 158, 11, 0.12)',
+            owned ? 'rgba(72, 214, 141, 0.55)' : 'rgba(245, 158, 11, 0.45)',
+            owned ? '已获取' : '未获取', owned ? P.emerald : P.amber, 10);
+        }
+        drawEmblemBadge(ctx, x + width / 2, y + 66, 36, c.emblem, c.color, selected ? P.gold : owned ? P.borderBright : '#3b4466');
+        drawClippedText(ctx, c.name, x + width / 2, y + 126, width - 18, owned || usable ? P.textMain : P.textSub, '700 18px sans-serif', 'center');
+        drawClippedText(ctx, c.role, x + width / 2, y + 154, width - 18, P.textSub, '13px sans-serif', 'center');
+        drawClippedText(ctx, selected ? '✓ 已选择' : usable ? '点击选择' : `${this.profile?.prices[c.serial] ?? 300} 金币解锁`,
+          x + width / 2, y + 186, width - 18, selected ? P.gold : usable ? P.textSub : P.amber, '600 14px sans-serif', 'center');
+        fillRoundRect(ctx, x + 8, y + 208, width - 16, 36, 8, P.bgPanel);
+        drawClippedText(ctx, '角色百科', x + width / 2, y + 231, width - 20, P.textSub, '14px sans-serif', 'center');
+      } finally {
+        ctx.restore();
       }
-      drawEmblemBadge(ctx, x + width / 2, y + 66, 36, c.emblem, c.color, selected ? P.gold : owned ? P.borderBright : '#3b4466');
-      drawClippedText(ctx, c.name, x + width / 2, y + 126, width - 18, owned || usable ? P.textMain : P.textSub, '700 18px sans-serif', 'center');
-      drawClippedText(ctx, c.role, x + width / 2, y + 154, width - 18, P.textSub, '13px sans-serif', 'center');
-      drawClippedText(ctx, selected ? '✓ 已选择' : usable ? '点击选择' : `${this.profile?.prices[c.serial] ?? 300} 金币解锁`,
-        x + width / 2, y + 186, width - 18, selected ? P.gold : usable ? P.textSub : P.amber, '600 14px sans-serif', 'center');
-      fillRoundRect(ctx, x + 8, y + 208, width - 16, 36, 8, P.bgPanel);
-      drawClippedText(ctx, '角色百科', x + width / 2, y + 231, width - 20, P.textSub, '14px sans-serif', 'center');
       const hitLeft = Math.max(x, rect.x), hitRight = Math.min(x + width, rect.x + rect.w);
-      if (!this.busy) this.stage.addHitRegion({ x: hitLeft, y, w: hitRight - hitLeft, h: 201, onTap: () => this.selectRoster(c) });
+      if (!this.busy) this.stage.addHitRegion({ x: hitLeft, y, w: hitRight - hitLeft, h: 201, menuFeedback: true, menuCue: 'menu_tab', onTap: () => this.selectRoster(c) });
       const wikiLeft = Math.max(x + 8, rect.x), wikiRight = Math.min(x + width - 8, rect.x + rect.w);
-      if (wikiRight > wikiLeft) this.stage.addHitRegion({ x: wikiLeft, y: y + 208, w: wikiRight - wikiLeft, h: 36, onTap: () => this.wikiFor(c.serial) });
+      if (wikiRight > wikiLeft) this.stage.addHitRegion({ x: wikiLeft, y: y + 208, w: wikiRight - wikiLeft, h: 36, menuFeedback: true, menuCue: 'menu_open', onTap: () => this.wikiFor(c.serial) });
     });
     ctx.restore();
     this.stage.addScrollZone({ ...rect, key: 'classic-roster', axis: 'x', contentWidth, contentHeight: rect.h,
@@ -812,8 +1023,7 @@ export class ClassicScene {
     ctx.fillRect(0, 53, 1280, 1);
 
     drawButton(this.stage, ctx, { x: left, y: 10, w: 84, h: 34 }, '← 返回', () => {
-      if (this.tournament) void this.run(() => this.openTournament(this.tournament!.id));
-      else this.returnToSetup();
+      void this.leaveRoom();
     }, { fontSize: 13, radius: 17, bg: 'rgba(30, 38, 66, 0.95)', border: P.borderBright, menuFeedback: true, menuCue: 'menu_tab' });
 
     let lx = left + 92;
@@ -1197,7 +1407,9 @@ export class ClassicScene {
 
       const hitSize = cell * (u.size === 2 ? 2 : 1);
       if (this.humanTurn) this.gestureRegion({ x: x - hitSize / 2, y: y - hitSize / 2, w: hitSize, h: hitSize }, `target:${u.uid}`,
-        () => this.choices.filter(choice => choice.targets.includes(u.uid)).map(choice => ({ label: choice.name, value: { command: choice.command, target: u.uid } })),
+        () => this.choices.flatMap(choice => choice.merged_options?.length
+          ? choice.merged_options.filter(opt => opt.targets.includes(u.uid)).map(opt => ({ label: opt.label, value: { command: opt.command, target: u.uid } }))
+          : choice.targets.includes(u.uid) ? [{ label: choice.name, value: { command: choice.command, target: u.uid } }] : []),
         () => { this.inspected = u.uid; });
       else this.stage.addHitRegion({ x: x - hitSize / 2, y: y - hitSize / 2, w: hitSize, h: hitSize, onTap: () => { this.inspected = u.uid; } });
     }
@@ -1471,7 +1683,16 @@ export class ClassicScene {
       this.label('检测到本场操控了对手。本场无金币，请确认是否计入赛果。', dock.x + 18, dock.y + 70, dock.w - 36, P.textSub, 13);
       const resolveResult = (op: string) => void this.run(async () => {
         if (!this.tournament) return;
-        await this.openTournament(this.tournament.id);
+        const tid = this.tournament.id;
+        try {
+          await this.openTournament(tid);
+        } catch (err) {
+          if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+            this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tid });
+            return;
+          }
+          throw err;
+        }
         await this.participation(op);
         if (op === 'discard_result') await this.next();
       });
@@ -1479,12 +1700,21 @@ export class ClassicScene {
       this.button({ x: dock.x + 194, y: dock.y + 86, w: 166, h: 42 }, '丢弃赛果重打', () => resolveResult('discard_result'), false, this.busy);
     }
     drawButton(this.stage, ctx, { x: dock.x + dock.w - 172, y: dock.y + 86, w: 154, h: 42 }, this.tournament ? '赛事总览' : '返回编队', () => {
-      if (this.tournament) void this.run(() => this.openTournament(this.tournament!.id));
-      else this.returnToSetup();
+      void this.leaveRoom();
     }, { bg: P.violetDark, border: P.gold, radius: 21, fontSize: 15 });
     if (this.tournament && !room.classic.requires_decision) {
       drawButton(this.stage, ctx, { x: dock.x + dock.w - 338, y: dock.y + 86, w: 154, h: 42 }, '下一场', () => void this.run(async () => {
-        await this.openTournament(this.tournament!.id);
+        if (!this.tournament) return;
+        const tid = this.tournament.id;
+        try {
+          await this.openTournament(tid);
+        } catch (err) {
+          if (err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+            this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tid });
+            return;
+          }
+          throw err;
+        }
         if (this.tournament?.phase === 'playoffs' && (this.tournament.classic.placement == null || this.tournament.classic.sandbox)) await this.next();
       }), { bg: P.violetDark, border: P.cyan, radius: 21, fontSize: 15, disabled: this.busy });
     }
@@ -1509,8 +1739,17 @@ export class ClassicScene {
     drawCircleButton(this.stage, ctx, { cx: left + 50, cy: 556, r: 32 }, '移动', () => {
       if (this.cells.length) { this.cells = []; return; }
       void this.run(async () => {
-        const r = await this.post<Effect>(`/rooms/${room.code}/options`, { revision: room.revision, command: 'move' });
-        if (this.room?.revision === r.revision) this.cells = r.cells;
+        const session = this.roomSession;
+        try {
+          const r = await this.post<Effect>(`/rooms/${room.code}/options`, { revision: room.revision, command: 'move' });
+          if (this.room?.revision === r.revision) this.cells = r.cells;
+        } catch (err) {
+          if (this.active && session === this.roomSession && this.room?.code === room.code && err instanceof ApiError && err.status === 404) {
+            await this.recoverRoomMissing(room, true);
+            return;
+          }
+          throw err;
+        }
       });
     }, {
       accent: P.cyan, motif: 'wing', active: moveActive, pulse: moveActive,
@@ -1614,6 +1853,32 @@ export class ClassicScene {
           return;
         }
         if (!c) { this.stage.showToast(this.choicesRevision === room.revision ? '无合法目标' : '正在读取合法目标'); return; }
+        if (c.merged_options?.length) {
+          if (!c.merged_targeted) {
+            if (c.merged_options.length === 1) {
+              void this.run(() => this.action({ command: c.merged_options![0].command }));
+              return;
+            }
+            this.parameterSkill = null;
+            this.targetRevision = room.revision;
+            this.optionActions = c.merged_options.map(opt => ({ label: opt.label, action: { command: opt.command } }));
+            this.show('targets');
+            return;
+          }
+          this.parameterSkill = null;
+          this.targetRevision = room.revision;
+          this.optionActions = c.merged_options.flatMap(opt => {
+            const ordered = opt.recommended && opt.targets.includes(opt.recommended)
+              ? [opt.recommended, ...opt.targets.filter(t => t !== opt.recommended)]
+              : opt.targets;
+            return ordered.map((target, idx) => ({
+              label: `${opt.label} → ${this.targetName(target)}${idx === 0 && ordered.length > 1 ? '（推荐）' : ''}`,
+              action: { command: opt.command, target },
+            }));
+          });
+          this.show('targets');
+          return;
+        }
         if (skill.revive_candidates?.length || skill.effects?.some((e: Effect) => e.type === 8)) {
           this.parameterSkill = null;
           this.targetRevision = room.revision;
@@ -1645,7 +1910,16 @@ export class ClassicScene {
         this.gestureRegion(
           { x: circle.cx - circle.r, y: circle.cy - circle.r, w: circle.r * 2, h: circle.r * 2 },
           `skill:${skill.command}`,
-          () => (choice()?.targets ?? []).map(target => ({ label: this.targetName(target), value: { command: skill.command, target } })),
+          () => {
+            const c = choice();
+            if (c?.merged_options?.length) {
+              return c.merged_options.map(opt => ({
+                label: opt.label,
+                value: { command: opt.command, target: opt.recommended || undefined },
+              }));
+            }
+            return (c?.targets ?? []).map(target => ({ label: this.targetName(target), value: { command: skill.command, target } }));
+          },
           tap,
           circle,
         );
@@ -1793,74 +2067,119 @@ export class ClassicScene {
     ctx.restore();
   }
 
-  private renderOverlay(left: number, right: number): void {
+  private renderOverlay(
+    left: number,
+    right: number,
+    overlayKind: Exclude<typeof this.overlay, ''>,
+    modalT: number,
+    interactive: boolean,
+  ): void {
     const ctx = this.stage.ctx;
-    this.stage.clearHits();
-    ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(0, 0, 1280, 720);
+    const minimal = this.stage.feedback.settings.quality === 'minimal';
+    if (interactive) this.stage.clearHits();
     const rect = { x: left + 62, y: 55, w: right - left - 124, h: 610 };
-    this.panel(rect);
-    this.button({ x: rect.x + rect.w - 111, y: 70, w: 94, h: 43 }, '关闭', () => this.show(''));
-    const titles = { wiki: '经典角色百科', settings: '季后赛设置', saves: '赛事与存档', log: '战斗记录', items: '食用与给予 · 主动作', targets: '选择目标', control: '操控队伍' };
-    if (!this.overlay) return;
-    this.label(titles[this.overlay], rect.x + 20, 96, rect.w - 155, P.gold, 22);
-    const body = { x: rect.x + 20, y: 125, w: rect.w - 40, h: 514 };
-    if (this.overlay === 'wiki') {
-      const c = this.character(this.wiki);
-      if (!c) return;
-      const clean = (s: string) => s.replace(/\[\[([^|\]]+)(?:\|[^\]]+)?\]\]/g, '$1');
-      const lines = [c.name + ' · ' + c.role, ...c.traits.map(t => `${t.name}　${t.description}`), c.basic, ...c.passives,
-        ...c.skills.flatMap(skill => [`${skill.name} · ${skill.timing}　${skill.cost}　${skill.limits}`, skill.description, ...skill.facts])].filter(Boolean);
-      const charWidth = Math.max(20, Math.floor(body.w / 17));
-      const wrapped = lines.flatMap(line => clean(line).split('\n').flatMap(part => Array.from({ length: Math.max(1, Math.ceil(part.length / charWidth)) }, (_, i) => part.slice(i * charWidth, (i + 1) * charWidth))));
-      this.scrollList(body, wrapped.length, 27, (i, y) => this.label(wrapped[i], body.x + 5, y + 18, body.w - 10, i === 0 ? P.gold : P.textMain, 16));
-    } else if (this.overlay === 'settings') this.renderSettings(body);
-    else if (this.overlay === 'log') {
-      const n = Math.max(12, Math.floor(body.w / 16));
-      const rows = this.logs.flatMap(line => line.split('\n').flatMap(part => Array.from({ length: Math.max(1, Math.ceil(part.length / n)) }, (_, i) => part.slice(i * n, (i + 1) * n))));
-      this.scrollList(body, rows.length, 24, (i, y) => this.label(rows[i], body.x + 4, y + 18, body.w - 10, P.textSub, 15));
-    } else if (this.overlay === 'saves') {
-      const rows = [
-        ...this.tournaments.map(t => ({ label: `${t.format} 锦标赛 · ${this.team(t, 0)} · ${t.phase === 'regular' ? '常规赛' : t.phase === 'done' ? '已完成' : '季后赛'}`, open: () => this.openTournament(t.id) })),
-        ...this.matches.map(m => ({ label: `${m.sandbox ? '沙盒' : '自由对战'} · ${m.params.team_a.map((s: string) => this.name(s)).join('·')} 对 ${m.params.team_b.map((s: string) => this.name(s)).join('·')} · ${m.result ? '已完成' : '继续'}`, open: async () => { this.tournament = null; this.openRoom(await api<ClassicRoom>(`/classic/matches/${m.id}`)); } })),
-      ];
-      if (!rows.length) this.label('还没有经典对局', body.x, body.y + 36, body.w, P.textSub);
-      this.scrollList(body, rows.length, 51, (i, y) => {
-        if (y >= body.y && y + 46 <= body.y + body.h) this.button({ x: body.x, y, w: body.w, h: 46 }, rows[i].label, () => void this.run(rows[i].open));
+    ctx.save();
+    try {
+      ctx.globalAlpha *= modalT;
+      ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(0, 0, 1280, 720);
+      const scale = minimal ? 1 : 0.985 + 0.015 * modalT;
+      const slideY = minimal ? 0 : (1 - modalT) * 8;
+      if (scale !== 1 || slideY !== 0) {
+        ctx.translate(rect.x + rect.w / 2, rect.y + rect.h / 2 + slideY);
+        ctx.scale(scale, scale);
+        ctx.translate(-(rect.x + rect.w / 2), -(rect.y + rect.h / 2));
+      }
+      this.panel(rect);
+      drawButton(this.stage, ctx, { x: rect.x + rect.w - 111, y: 70, w: 94, h: 43 }, '关闭', () => this.show(''), {
+        bg: P.bgCard,
+        fontSize: 16,
+        disabled: !interactive,
+        menuFeedback: true,
+        menuCue: 'menu_close',
       });
-    } else if (this.overlay === 'control') {
-      const units = this.units().filter(u => !u.summon || u.uid === u.representative);
-      this.renderParticipantCards({ x: body.x, y: body.y, w: body.w, h: 388 }, units);
-      ctx.fillStyle = 'rgba(98, 118, 178, 0.28)';
-      ctx.fillRect(body.x, body.y + 394, body.w, 1);
-      this.drawSides(body.x, body.y + 404);
-      const switched = this.side !== 'spectator' && this.side !== (this.room?.classic.reward_side || this.room?.classic.registered_side);
-      if (switched) {
-        drawClippedText(ctx, '切换操作队伍后本场无单场金币；正常赛事将在赛后确认赛果处理。', body.x + 418, body.y + 423, body.w - 422, P.rose, '600 13px "PingFang SC", sans-serif');
+      const titles = { wiki: '经典角色百科', settings: '季后赛设置', saves: '赛事与存档', log: '战斗记录', items: '食用与给予 · 主动作', targets: '选择目标', control: '操控队伍' };
+      this.label(titles[overlayKind], rect.x + 20, 96, rect.w - 155, P.gold, 22);
+      const body = { x: rect.x + 20, y: 125, w: rect.w - 40, h: 514 };
+      if (overlayKind === 'wiki') {
+        const c = this.character(this.wiki);
+        if (!c) return;
+        const clean = (s: string) => s.replace(/\[\[([^|\]]+)(?:\|[^\]]+)?\]\]/g, '$1');
+        const classicNotes = classicManualNotes[c.serial] ?? [];
+        const lines = [c.name + ' · ' + c.role, ...classicNotes, ...c.traits.map(t => `${t.name}　${t.description}`), c.basic, ...c.passives,
+          ...c.skills.flatMap(skill => [`${skill.name} · ${skill.timing}　${skill.cost}　${skill.limits}`, skill.description, ...skill.facts])].filter(Boolean);
+        const charWidth = Math.max(20, Math.floor(body.w / 17));
+        const wrapped = lines.flatMap(line => clean(line).split('\n').flatMap(part => Array.from({ length: Math.max(1, Math.ceil(part.length / charWidth)) }, (_, i) => part.slice(i * charWidth, (i + 1) * charWidth))));
+        this.scrollList(body, wrapped.length, 27, (i, y) => this.label(wrapped[i], body.x + 5, y + 18, body.w - 10, i === 0 ? P.gold : P.textMain, 16));
+      } else if (overlayKind === 'settings') this.renderSettings(body);
+      else if (overlayKind === 'log') {
+        const n = Math.max(12, Math.floor(body.w / 16));
+        const rows = this.logs.flatMap(line => line.split('\n').flatMap(part => Array.from({ length: Math.max(1, Math.ceil(part.length / n)) }, (_, i) => part.slice(i * n, (i + 1) * n))));
+        this.scrollList(body, rows.length, 24, (i, y) => this.label(rows[i], body.x + 4, y + 18, body.w - 10, P.textSub, 15));
+      } else if (overlayKind === 'saves') {
+        const rows = [
+          ...this.tournaments.map(t => ({ label: `${t.format} 锦标赛 · ${this.team(t, 0)} · ${t.phase === 'regular' ? '常规赛' : t.phase === 'done' ? '已完成' : '季后赛'}`, open: () => this.openTournament(t.id) })),
+          ...this.matches.map(m => ({ label: `${m.sandbox ? '沙盒' : '自由对战'} · ${m.params.team_a.map((s: string) => this.name(s)).join('·')} 对 ${m.params.team_b.map((s: string) => this.name(s)).join('·')} · ${m.result ? '已完成' : '继续'}`, open: async () => { this.tournament = null; this.openRoom(await api<ClassicRoom>(`/classic/matches/${m.id}`)); } })),
+        ];
+        if (!rows.length) this.label('还没有经典对局', body.x, body.y + 36, body.w, P.textSub);
+        this.scrollList(body, rows.length, 51, (i, y) => {
+          if (y >= body.y && y + 46 <= body.y + body.h) this.button({ x: body.x, y, w: body.w, h: 46 }, rows[i].label, () => void this.run(rows[i].open), false, !interactive);
+        });
+      } else if (overlayKind === 'control') {
+        const units = this.units().filter(u => !u.summon || u.uid === u.representative);
+        this.renderParticipantCards({ x: body.x, y: body.y, w: body.w, h: 388 }, units);
+        ctx.fillStyle = 'rgba(98, 118, 178, 0.28)';
+        ctx.fillRect(body.x, body.y + 394, body.w, 1);
+        this.drawSides(body.x, body.y + 404);
+        const switched = this.side !== 'spectator' && this.side !== (this.room?.classic.reward_side || this.room?.classic.registered_side);
+        if (switched) {
+          drawClippedText(ctx, '切换操作队伍后本场无单场金币；正常赛事将在赛后确认赛果处理。', body.x + 418, body.y + 423, body.w - 422, P.rose, '600 13px "PingFang SC", sans-serif');
+        } else {
+          drawClippedText(ctx, '点按上方我方角色卡片即可直接选择或取消手动操控', body.x + 418, body.y + 423, body.w - 422, P.textSub, '13px "PingFang SC", sans-serif');
+        }
+        drawButton(this.stage, ctx, { x: body.x, y: body.y + 456, w: 204, h: 46 }, '应用控制设置', () => void this.run(async () => {
+          await this.control('selection', { side: this.side, units: this.selected }); this.show('');
+        }), { bg: P.violetDark, border: P.gold, radius: 23, fontSize: 15, disabled: this.busy || !interactive });
+        if (this.tournament && !this.room?.classic.sandbox) {
+          drawButton(this.stage, ctx, { x: body.x + 216, y: body.y + 456, w: 164, h: 46 }, '转为沙盒', () => void this.run(async () => {
+            const tid = this.tournament?.id;
+            try {
+              this.tournament = await api<Effect>(this.tourPath);
+            } catch (err) {
+              if (tid && err instanceof ApiError && (err.status === 404 || err.status === 403)) {
+                this.exitToSetup('赛事不存在或服务已重启，已返回经典编队', { kind: 'tournament', id: tid });
+                return;
+              }
+              throw err;
+            }
+            await this.participation('sandbox');
+            if (this.room) {
+              try {
+                this.roomState(await getClassicRoom(this.room.code));
+              } catch (err) {
+                if (err instanceof ApiError && err.status === 404) {
+                  await this.recoverRoomMissing(this.room, true);
+                  return;
+                }
+                throw err;
+              }
+            }
+            this.show('');
+          }), { radius: 23, fontSize: 15, disabled: this.busy || !interactive });
+        }
       } else {
-        drawClippedText(ctx, '点按上方我方角色卡片即可直接选择或取消手动操控', body.x + 418, body.y + 423, body.w - 422, P.textSub, '13px "PingFang SC", sans-serif');
+        const items = (this.turn?.cake_options ?? []).map((item: Effect) => ({ label: `食用 · ${item.item} ×${item.count} · ${item.source === 'shared' ? '队伍库存' : '个人库存'}`,
+          action: { command: '.a eat', cake_item: item.item, cake_source: item.source } }));
+        const actor = this.units().find(u => u.uid === this.turn?.uid);
+        const give = this.units().filter(u => u.team === actor?.team && u.uid !== actor?.uid && u.life_state !== 'defeated').map(u => ({ label: `给予 · ${u.name}`, action: { command: '.a give', target: u.uid } }));
+        const rows = overlayKind === 'items' ? [...items, ...give] : this.optionActions;
+        const top = overlayKind === 'targets' && this.parameterSkill ? this.renderParameters(body, this.parameterSkill) : 0;
+        const list = { ...body, y: body.y + top, h: body.h - top };
+        this.scrollList(list, rows.length, 50, (i, y) => {
+          if (y >= list.y && y + 44 <= list.y + list.h) this.button({ x: list.x, y, w: list.w, h: 44 }, rows[i].label, () => void this.run(() => this.action(rows[i].action, overlayKind === 'targets' ? this.targetRevision : undefined)), false, !interactive);
+        });
       }
-      drawButton(this.stage, ctx, { x: body.x, y: body.y + 456, w: 204, h: 46 }, '应用控制设置', () => void this.run(async () => {
-        await this.control('selection', { side: this.side, units: this.selected }); this.show('');
-      }), { bg: P.violetDark, border: P.gold, radius: 23, fontSize: 15, disabled: this.busy });
-      if (this.tournament && !this.room?.classic.sandbox) {
-        drawButton(this.stage, ctx, { x: body.x + 216, y: body.y + 456, w: 164, h: 46 }, '转为沙盒', () => void this.run(async () => {
-          this.tournament = await api<Effect>(this.tourPath);
-          await this.participation('sandbox');
-          if (this.room) this.roomState(await getClassicRoom(this.room.code));
-          this.show('');
-        }), { radius: 23, fontSize: 15, disabled: this.busy });
-      }
-    } else {
-      const items = (this.turn?.cake_options ?? []).map((item: Effect) => ({ label: `食用 · ${item.item} ×${item.count} · ${item.source === 'shared' ? '队伍库存' : '个人库存'}`,
-        action: { command: '.a eat', cake_item: item.item, cake_source: item.source } }));
-      const actor = this.units().find(u => u.uid === this.turn?.uid);
-      const give = this.units().filter(u => u.team === actor?.team && u.uid !== actor?.uid && u.life_state !== 'defeated').map(u => ({ label: `给予 · ${u.name}`, action: { command: '.a give', target: u.uid } }));
-      const rows = this.overlay === 'items' ? [...items, ...give] : this.optionActions;
-      const top = this.overlay === 'targets' && this.parameterSkill ? this.renderParameters(body, this.parameterSkill) : 0;
-      const list = { ...body, y: body.y + top, h: body.h - top };
-      this.scrollList(list, rows.length, 50, (i, y) => {
-        if (y >= list.y && y + 44 <= list.y + list.h) this.button({ x: list.x, y, w: list.w, h: 44 }, rows[i].label, () => void this.run(() => this.action(rows[i].action, this.overlay === 'targets' ? this.targetRevision : undefined)));
-      });
+    } finally {
+      ctx.restore();
     }
   }
 
@@ -1927,9 +2246,19 @@ export class ClassicScene {
       }, value !== undefined);
     });
     this.button({ x: rect.x + fields.length * col, y: rect.y, w: col - 9, h: 45 }, '查找合法目标', () => void this.run(async () => {
-      if (this.room?.revision !== this.targetRevision) throw Error('战况已更新，请重新选择技能');
+      if (!this.room || this.room.revision !== this.targetRevision) throw Error('战况已更新，请重新选择技能');
+      const room = this.room, session = this.roomSession;
       const params = { ...this.parameters };
-      const out = await this.post<{ choices: ClassicChoice[] }>(`/classic/rooms/${this.room.code}/choices`, { revision: this.targetRevision, command: skill.command, params });
+      let out: { choices: ClassicChoice[] };
+      try {
+        out = await this.post<{ choices: ClassicChoice[] }>(`/classic/rooms/${room.code}/choices`, { revision: this.targetRevision, command: skill.command, params });
+      } catch (err) {
+        if (this.active && session === this.roomSession && this.room?.code === room.code && err instanceof ApiError && err.status === 404) {
+          await this.recoverRoomMissing(room, true);
+          return;
+        }
+        throw err;
+      }
       const choice = out.choices[0];
       if (!choice) { this.stage.showToast('该参数组合当前无法使用'); return; }
       this.optionActions = choice.targets.length

@@ -228,7 +228,13 @@ export function AutoChessPage({
   useEffect(() => {
     let ctx: BgmSceneContext = 'lobby';
     if (!activeMatch) {
-      ctx = room ? 'rooms' : 'lobby';
+      if (wikiTarget?.tab === 'stories') {
+        ctx = 'story';
+      } else if (wikiTarget) {
+        ctx = 'library';
+      } else {
+        ctx = room ? 'rooms' : 'lobby';
+      }
     } else if (startingCombat || activeMatch.phase === 'combat' || playback.settling) {
       ctx = 'combat';
     } else if (activeMatch.phase === 'finished' || activeMatch.phase === 'round_result') {
@@ -237,7 +243,7 @@ export function AutoChessPage({
       ctx = 'prep';
     }
     audio.setSceneContext(ctx);
-  }, [audio.setSceneContext, activeMatch?.phase, Boolean(activeMatch), Boolean(room), playback.settling, startingCombat]);
+  }, [audio.setSceneContext, activeMatch?.phase, Boolean(activeMatch), Boolean(room), playback.settling, startingCombat, wikiTarget?.tab, Boolean(wikiTarget)]);
   useEffect(() => {
     if (!activeMatch || playback.settling || !['round_result', 'finished'].includes(activeMatch.phase)) return;
     const key = `${activeMatch.id}:${activeMatch.round_num}:${activeMatch.phase}`;
@@ -1105,11 +1111,16 @@ export function AutoChessPage({
           </div>
         )}
 
-        <div className="ac-hud-group" role="group" aria-label="自走棋规则集">
+        <div className="ac-hud-group ac-ruleset-group" role="group" aria-label="自走棋规则集">
           <button type="button" className={'button ' + (halfHsLobby ? 'subtle' : 'primary')}
-            aria-pressed={!halfHsLobby} onClick={() => onRulesetChange('standard')}>标准模式</button>
+            aria-pressed={!halfHsLobby}
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
+            onClick={() => { audio.playMenuCue('menu_tab'); onRulesetChange('standard'); }}>标准模式</button>
           <button type="button" className={'button ' + (halfHsLobby ? 'primary' : 'subtle')}
-            aria-pressed={halfHsLobby} onClick={() => {
+            aria-pressed={halfHsLobby}
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
+            onClick={() => {
+              audio.playMenuCue('menu_tab');
               onRulesetChange('half_hs');
               setMode('lobby4');
               if (lobbyMobileTab === 'pvp') setLobbyMobileTab('ranked');
@@ -1122,7 +1133,8 @@ export function AutoChessPage({
             role="tab"
             aria-selected={lobbyMobileTab === 'ranked'}
             className={lobbyMobileTab === 'ranked' ? 'active' : ''}
-            onClick={() => setLobbyMobileTab('ranked')}
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
+            onClick={() => { audio.playMenuCue('menu_tab'); setLobbyMobileTab('ranked'); }}
           >
             🏆 8人排位
           </button>
@@ -1131,7 +1143,8 @@ export function AutoChessPage({
             role="tab"
             aria-selected={lobbyMobileTab === 'pve'}
             className={lobbyMobileTab === 'pve' ? 'active' : ''}
-            onClick={() => setLobbyMobileTab('pve')}
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
+            onClick={() => { audio.playMenuCue('menu_tab'); setLobbyMobileTab('pve'); }}
           >
             {halfHsLobby ? '4 人演习' : '⚔️ 单人 / PvE'}
           </button>
@@ -1140,7 +1153,8 @@ export function AutoChessPage({
             role="tab"
             aria-selected={lobbyMobileTab === 'pvp'}
             className={lobbyMobileTab === 'pvp' ? 'active' : ''}
-            onClick={() => setLobbyMobileTab('pvp')}
+            onMouseEnter={() => audio.playMenuCue('menu_hover')}
+            onClick={() => { audio.playMenuCue('menu_tab'); setLobbyMobileTab('pvp'); }}
           >
             👥 多人联机
           </button>}
@@ -1313,7 +1327,8 @@ export function AutoChessPage({
                 <button
                   type="button"
                   className={'ac-mode-pill ' + (mode === 'lobby4' ? 'active' : '')}
-                  onClick={() => setMode('lobby4')}
+                  onMouseEnter={() => audio.playMenuCue('menu_hover')}
+                  onClick={() => { audio.playMenuCue('menu_tab'); setMode('lobby4'); }}
                 >
                   <strong>{halfHsLobby ? '半变身 4 人大厅' : '4 人 AI 锦标大厅'}</strong>
                   <small>与 3 名策略各异的 AI 指挥官争夺第一名，第 4、8、12 回合可选星序祝福</small>
@@ -1321,7 +1336,8 @@ export function AutoChessPage({
                 {!halfHsLobby && <button
                   type="button"
                   className={'ac-mode-pill ' + (mode === 'pve12' ? 'active' : '')}
-                  onClick={() => setMode('pve12')}
+                  onMouseEnter={() => audio.playMenuCue('menu_hover')}
+                  onClick={() => { audio.playMenuCue('menu_tab'); setMode('pve12'); }}
                 >
                   <strong>12 波星序试炼 (PvE)</strong>
                   <small>迎战 12 波逐步强化的主题守卫阵营，检验构筑上限</small>
@@ -1335,7 +1351,8 @@ export function AutoChessPage({
                     key={ar.id}
                     type="button"
                     className={'ac-arena-card ' + (arenaPreset === ar.id ? 'active' : '')}
-                    onClick={() => setArenaPreset(ar.id)}
+                    onMouseEnter={() => audio.playMenuCue('menu_hover')}
+                    onClick={() => { audio.playMenuCue('menu_tab'); setArenaPreset(ar.id); }}
                   >
                     <strong>{ar.name}</strong>
                     <p>{ar.description}</p>
