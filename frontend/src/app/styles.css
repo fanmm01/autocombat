@@ -131,7 +131,7 @@
 .bgm-eq i:nth-child(2){animation-delay:-.3s;animation-duration:.72s}
 .bgm-eq i:nth-child(3){animation-delay:-.6s;animation-duration:1.05s}
 .bgm-eq.compact{height:11px;width:11px}
-.bgm-popover{position:absolute;top:calc(100% + 8px);right:0;width:304px;background:#fff;border:1px solid #dfd6ee;border-radius:14px;box-shadow:0 18px 46px rgba(56,41,84,.18);padding:12px;z-index:120;display:flex;flex-direction:column;gap:10px;transform-origin:top right;animation:bgm-popover-in .2s cubic-bezier(.22,1,.36,1) both}
+.bgm-popover{position:absolute;top:calc(100% + 8px);right:0;width:304px;max-height:calc(100vh - 72px);overflow-y:auto;background:#fff;border:1px solid #dfd6ee;border-radius:14px;box-shadow:0 18px 46px rgba(56,41,84,.18);padding:12px;z-index:120;display:flex;flex-direction:column;gap:10px;transform-origin:top right;animation:bgm-popover-in .2s cubic-bezier(.22,1,.36,1) both}
 .bgm-popover-head{display:flex;flex-direction:column;gap:8px;padding-bottom:8px;border-bottom:1px solid #f0ebf7}
 .bgm-popover-title{display:flex;align-items:center;gap:6px;color:#544577;font-size:12px}
 .bgm-popover-title strong{font-weight:600}

@@ -1,7 +1,7 @@
 import { DragGesture } from '@shared/autochess/playback/gesture';
 import { drawMotif } from '@shared/autochess/playback/SignatureVfx';
 import type { SkillVfx } from '@shared/classic/skillVfx';
-import type { MenuCue } from '@shared/shared/bgm';
+import { BGM_TRACKS, type MenuCue } from '@shared/shared/bgm';
 import { readStorage, writeStorage } from '../platform/wechat/storage';
 import {
   DEFAULT_LOBBY_SETTINGS,
@@ -1033,6 +1033,8 @@ export class Stage {
   private settingsOpen = false;
   private themePickerOpen = false;
   private settingsScroll = 0;
+  private bgmPickerOpen = false;
+  private bgmPickerScroll = 0;
   private modalSpring = new SpringValue(0);
   private readonly modalSprings = new Map<string, SpringValue>();
   private activeDialog: StageDialogState | null = null;
@@ -1240,6 +1242,7 @@ export class Stage {
     if (this.settingsOpen === open) return;
     this.settingsOpen = open;
     if (open) {
+      this.bgmPickerOpen = false;
       this.settingsScroll = 0;
     } else {
       this.themePickerOpen = false;
@@ -1250,6 +1253,15 @@ export class Stage {
       this.modalSpring.target = open ? 1 : 0;
       this.pulseMenuMotion(280);
     }
+  }
+  setBgmPickerOpen(open: boolean): void {
+    if (this.bgmPickerOpen === open) return;
+    this.bgmPickerOpen = open;
+    if (open) {
+      if (this.settingsOpen) this.setSettingsOpen(false);
+      this.bgmPickerScroll = 0;
+    }
+    this.pulseMenuMotion(280);
   }
   isPressed(rect: Rect): boolean { return !!this.pressedRect && !this.dragging && pointInRect(rect.x + rect.w / 2, rect.y + rect.h / 2, this.pressedRect); }
   isPressedCircle(circle: Circle): boolean {
@@ -1492,6 +1504,7 @@ export class Stage {
     this.renderTapRipples();
     this.renderBgmDock();
     this.battleTransition.render(this.ctx, Date.now(), this.feedback.settings.quality === 'minimal');
+    this.renderBgmPicker();
     this.renderSettings();
     this.renderDialog();
     this.renderToast();
@@ -1530,12 +1543,10 @@ export class Stage {
     const awaiting = enabled && !playing;
     const handleBgmLongPress = (vx: number, vy: number) => {
       this.bgm.unlock();
-      this.bgm.cycleTrack();
-      this.feedback.playMenu('menu_tab');
+      this.feedback.playMenu('menu_open');
       wx.vibrateShort?.({ type: 'light', fail: () => {} });
       this.spawnTapRipple(vx, vy, PALETTE.gold);
-      this.pulseMenuMotion(220);
-      this.showToast(`已切换 BGM：${this.bgm.getTrackLabel()}`, 1800);
+      this.setBgmPickerOpen(true);
     };
 
     if (!this.menuBgmExpanded) {
@@ -1724,8 +1735,289 @@ export class Stage {
     );
   }
 
+  private renderBgmPicker(): void {
+    const modalT = this.stepModalSpring('bgm-picker', this.bgmPickerOpen);
+    if (!this.bgmPickerOpen && modalT <= 0.02) return;
+    if (this.bgmPickerOpen) this.clearHits();
+
+    const ctx = this.ctx;
+    const minimal = this.feedback.settings.quality === 'minimal';
+    const interactive = this.bgmPickerOpen;
+    const playing = this.bgm.isPlaying;
+
+    ctx.save();
+    try {
+      ctx.globalAlpha = modalT;
+      fillRoundRect(ctx, 0, 0, 1280, 720, 0, THEME.surfaces.scrim);
+      if (interactive) {
+        this.addHitRegion({
+          x: 0,
+          y: 0,
+          w: 1280,
+          h: 720,
+          menuFeedback: true,
+          menuCue: 'menu_close',
+          onTap: () => { this.setBgmPickerOpen(false); },
+        });
+      }
+
+      const panel: Rect = { x: 320, y: 54, w: 640, h: 612 };
+      const scale = minimal ? 1 : 0.94 + 0.06 * modalT;
+      if (scale !== 1) {
+        ctx.translate(panel.x + panel.w / 2, panel.y + panel.h / 2);
+        ctx.scale(scale, scale);
+        ctx.translate(-(panel.x + panel.w / 2), -(panel.y + panel.h / 2));
+      }
+
+      drawGlassPanel(ctx, panel, { radius: 18, fill: THEME.surfaces.glassFillSolid, border: PALETTE.borderBright });
+      if (interactive) {
+        this.addHitRegion({ x: panel.x, y: panel.y, w: panel.w, h: panel.h, onTap: () => {} });
+      }
+
+      drawClippedText(
+        ctx,
+        '星序原声 · 选择背景音乐',
+        panel.x + 28,
+        panel.y + 36,
+        320,
+        PALETTE.gold,
+        '700 22px "PingFang SC", sans-serif',
+      );
+
+      // Top-right mode controls: playback loop mode + auto-scene toggle
+      const loopMode = this.bgm.prefs.loopMode;
+      drawButton(
+        this,
+        ctx,
+        { x: panel.x + panel.w - 252, y: panel.y + 18, w: 112, h: 34 },
+        this.bgm.getLoopModeLabel(),
+        () => {
+          this.bgm.cycleLoopMode();
+          this.showToast(`播放模式：${this.bgm.getLoopModeLabel()}`, 1500);
+        },
+        {
+          fontSize: 15,
+          radius: 17,
+          bg: loopMode === 'sequence' ? PALETTE.bgCard : THEME.surfaces.dockActiveBg,
+          border:
+            loopMode === 'single'
+              ? PALETTE.goldSoft
+              : loopMode === 'shuffle'
+                ? PALETTE.cyan
+                : PALETTE.borderBright,
+          color:
+            loopMode === 'single'
+              ? PALETTE.gold
+              : loopMode === 'shuffle'
+                ? PALETTE.cyan
+                : PALETTE.textSub,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+          disabled: !interactive,
+        },
+      );
+
+      const isAuto = this.bgm.prefs.mode === 'auto';
+      drawButton(
+        this,
+        ctx,
+        { x: panel.x + panel.w - 130, y: panel.y + 18, w: 106, h: 34 },
+        isAuto ? '自动场景' : '恢复自动',
+        () => {
+          if (isAuto) {
+            this.bgm.setMode('manual');
+            this.showToast('已固定当前曲目', 1400);
+          } else {
+            this.bgm.setAutoMode();
+            this.showToast(`已恢复自动场景：${this.bgm.getTrackLabel()}`, 1600);
+          }
+        },
+        {
+          fontSize: 15,
+          radius: 17,
+          bg: isAuto ? THEME.surfaces.dockActiveBg : PALETTE.bgCard,
+          border: isAuto ? PALETTE.violet : PALETTE.borderBright,
+          color: isAuto ? PALETTE.gold : PALETTE.textSub,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+          disabled: !interactive,
+        },
+      );
+
+      // Scrollable BGM track list
+      const listRect: Rect = { x: panel.x + 24, y: panel.y + 68, w: panel.w - 48, h: 462 };
+      const rowH = 68;
+      const rowGap = 8;
+      const rowPitch = rowH + rowGap;
+      const contentHeight = Math.max(0, BGM_TRACKS.length * rowPitch - rowGap);
+      const maxScroll = Math.max(0, contentHeight - listRect.h);
+      this.bgmPickerScroll = Math.max(0, Math.min(maxScroll, this.bgmPickerScroll));
+
+      if (interactive && maxScroll > 0) {
+        this.addScrollZone({
+          ...listRect,
+          key: 'bgm-picker-tracks',
+          axis: 'y',
+          contentHeight,
+          getOffset: () => this.bgmPickerScroll,
+          onScroll: (next) => { this.bgmPickerScroll = next; },
+        });
+      }
+
+      ctx.save();
+      try {
+        ctx.beginPath();
+        ctx.rect(listRect.x, listRect.y, listRect.w, listRect.h);
+        ctx.clip();
+
+        BGM_TRACKS.forEach((track, i) => {
+          const ry = listRect.y + i * rowPitch - this.bgmPickerScroll;
+          if (ry + rowH < listRect.y || ry > listRect.y + listRect.h) return;
+
+          const rowRect: Rect = { x: listRect.x, y: ry, w: listRect.w - (maxScroll > 0 ? 12 : 0), h: rowH };
+          const selected = this.bgm.activeTrackId === track.id;
+          const rowInteractive =
+            interactive && ry >= listRect.y - 4 && ry + rowH <= listRect.y + listRect.h + 4;
+
+          fillRoundRect(
+            ctx,
+            rowRect.x,
+            rowRect.y,
+            rowRect.w,
+            rowRect.h,
+            12,
+            selected ? THEME.surfaces.dockActiveBg : PALETTE.bgCard,
+          );
+          strokeRoundRect(
+            ctx,
+            rowRect.x,
+            rowRect.y,
+            rowRect.w,
+            rowRect.h,
+            12,
+            selected ? PALETTE.gold : PALETTE.border,
+            selected ? 1.6 : 1,
+          );
+
+          drawClippedText(
+            ctx,
+            selected ? '♪' : String(i + 1),
+            rowRect.x + 26,
+            rowRect.y + rowRect.h / 2,
+            28,
+            selected ? PALETTE.gold : PALETTE.textMuted,
+            selected ? '700 20px sans-serif' : '600 16px sans-serif',
+            'center',
+            'middle',
+          );
+
+          drawClippedText(
+            ctx,
+            track.albumTrack,
+            rowRect.x + 52,
+            rowRect.y + 24,
+            rowRect.w - 154,
+            selected ? PALETTE.gold : PALETTE.textMain,
+            '700 18px "PingFang SC", sans-serif',
+            'left',
+            'middle',
+          );
+
+          drawClippedText(
+            ctx,
+            track.style,
+            rowRect.x + 52,
+            rowRect.y + 48,
+            rowRect.w - 154,
+            PALETTE.textMuted,
+            '14px "PingFang SC", sans-serif',
+            'left',
+            'middle',
+          );
+
+          const badgeText = selected ? (playing ? '播放中' : '当前') : '切换';
+          drawClippedText(
+            ctx,
+            badgeText,
+            rowRect.x + rowRect.w - 18,
+            rowRect.y + rowRect.h / 2,
+            76,
+            selected ? PALETTE.gold : PALETTE.textSub,
+            '600 15px "PingFang SC", sans-serif',
+            'right',
+            'middle',
+          );
+
+          if (rowInteractive) {
+            this.addHitRegion({
+              ...rowRect,
+              menuFeedback: true,
+              menuCue: 'menu_tab',
+              onTap: () => {
+                this.bgm.selectTrack(track.id);
+                this.showToast(`已切换 BGM：${track.title}`, 1800);
+              },
+            });
+          }
+        });
+      } finally {
+        ctx.restore();
+      }
+
+      if (maxScroll > 0) {
+        const trackX = listRect.x + listRect.w - 6;
+        const trackY = listRect.y + 4;
+        const trackH = listRect.h - 8;
+        const thumbH = Math.max(40, Math.round((listRect.h / contentHeight) * trackH));
+        const thumbY = trackY + Math.round((this.bgmPickerScroll / maxScroll) * (trackH - thumbH));
+        fillRoundRect(ctx, trackX, trackY, 4, trackH, 2, THEME.surfaces.scrollTrack);
+        fillRoundRect(ctx, trackX, thumbY, 4, thumbH, 2, PALETTE.violet);
+      }
+
+      // Bottom footer actions
+      const footerY = panel.y + panel.h - 62;
+      drawButton(
+        this,
+        ctx,
+        { x: panel.x + 24, y: footerY, w: 184, h: 42 },
+        this.bgm.prefs.enabled ? '背景音乐：开启' : '背景音乐：静音',
+        () => { this.bgm.toggleEnabled(); },
+        {
+          fontSize: 16,
+          radius: 12,
+          bg: PALETTE.bgCard,
+          border: this.bgm.prefs.enabled ? PALETTE.violet : PALETTE.borderBright,
+          color: this.bgm.prefs.enabled ? PALETTE.textMain : PALETTE.textMuted,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+          disabled: !interactive,
+        },
+      );
+
+      drawButton(
+        this,
+        ctx,
+        { x: panel.x + panel.w - 156, y: footerY, w: 132, h: 42 },
+        '完成',
+        () => { this.setBgmPickerOpen(false); },
+        {
+          fontSize: 18,
+          radius: 12,
+          bg: PALETTE.violetDark,
+          border: PALETTE.gold,
+          color: THEME.surfaces.onAccent,
+          menuFeedback: true,
+          menuCue: 'menu_close',
+          disabled: !interactive,
+        },
+      );
+    } finally {
+      ctx.restore();
+    }
+  }
+
   addHitRegion(region: HitRegion): void {
-    if (this.settingsOpen || this.menuFeedback) region.menuFeedback = true;
+    if (this.settingsOpen || this.bgmPickerOpen || this.menuFeedback) region.menuFeedback = true;
     this.hitRegions.push(region);
   }
 

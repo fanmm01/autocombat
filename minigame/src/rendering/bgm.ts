@@ -350,6 +350,29 @@ export class WxBgmPlayer {
     void this.syncPlayback();
   }
 
+  selectTrack(trackId: BgmTrackId): void {
+    this.prefs = normalizeBgmPreferences({
+      ...this.prefs,
+      enabled: true,
+      mode: 'manual',
+      trackId,
+    });
+    this.activeTrackId = this.prefs.trackId;
+    this.persist();
+    void this.syncPlayback();
+  }
+
+  setAutoMode(): void {
+    this.prefs = normalizeBgmPreferences({
+      ...this.prefs,
+      enabled: true,
+      mode: 'auto',
+    });
+    this.activeTrackId = resolveTrackForContext(this.sceneContext, this.prefs);
+    this.persist();
+    void this.syncPlayback();
+  }
+
   setLoopMode(loopMode: BgmLoopMode): void {
     this.prefs = normalizeBgmPreferences({ ...this.prefs, loopMode });
     this.persist();

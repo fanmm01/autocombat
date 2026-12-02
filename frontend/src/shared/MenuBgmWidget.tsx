@@ -98,8 +98,8 @@ export function MenuBgmWidget({ variant }: MenuBgmWidgetProps) {
       holdOriginRef.current = null;
       longPressHandledRef.current = true;
       setHolding(false);
-      audio.playMenuCue('menu_tab');
-      audio.cycleTrack();
+      audio.playMenuCue('menu_open');
+      setOpen(true);
     }, BGM_LONG_PRESS_MS);
   };
 
@@ -157,10 +157,10 @@ export function MenuBgmWidget({ variant }: MenuBgmWidgetProps) {
     : `button subtle compact-button ac-topbar-bgm-menu ${open ? 'open' : ''}`;
 
   const toggleTitle = !audio.prefs.enabled
-    ? '开启背景音乐（长按切换下一首）'
+    ? '开启背景音乐（长按展开 BGM 列表）'
     : awaitingUnlock
-      ? `点击开启星序原声：${activeTrack.title}（长按切换下一首）`
-      : `静音背景音乐（当前：${activeTrack.title} · 长按切换下一首）`;
+      ? `点击开启星序原声：${activeTrack.title}（长按展开 BGM 列表）`
+      : `静音背景音乐（当前：${activeTrack.title} · 长按展开 BGM 列表）`;
 
   const toggleAriaLabel = !audio.prefs.enabled
     ? '开启背景音乐'

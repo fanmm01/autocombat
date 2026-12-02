@@ -24,7 +24,7 @@ try {
     $versionFile = Join-Path $Root "VERSION"
     if ($Version) {
         $Version = $Version.Trim()
-        Set-Content -Path $versionFile -Value $Version -NoNewline -Encoding UTF8
+        [System.IO.File]::WriteAllText($versionFile, $Version, [System.Text.UTF8Encoding]::new($false))
 
         $readmePath = Join-Path $Root "README.md"
         if (Test-Path $readmePath) {
