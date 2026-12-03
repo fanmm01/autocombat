@@ -369,7 +369,7 @@ test('short tap smart-casts merged, parameterized, zone, and revive skills; long
   ];
   f.render();
 
-  const spellOrbs = f.stage.hitRegions.filter(h => h.circle && h.circle.r === 31);
+  const spellOrbs = f.stage.hitRegions.filter(h => h.circle && h.circle.r === 37);
   assert.equal(spellOrbs.length, 4);
 
   // 1. Short tap on merged switch skill -> smart-casts top option without opening selector.
@@ -405,7 +405,7 @@ test('short tap smart-casts merged, parameterized, zone, and revive skills; long
   // 6. Long press + in-place release on merged skill -> opens full targets option picker.
   f.scene.overlay = '';
   f.render();
-  const orbs2 = f.stage.hitRegions.filter(h => h.circle && h.circle.r === 31);
+  const orbs2 = f.stage.hitRegions.filter(h => h.circle && h.circle.r === 37);
   orbs2[1].onHold(orbs2[1].circle.cx, orbs2[1].circle.cy);
   assert.ok(f.scene.ring);
   assert.deepEqual(f.scene.ring.options.map(o => o.label), ['S弹幕·集中', 'S弹幕·散射']);
@@ -416,7 +416,7 @@ test('short tap smart-casts merged, parameterized, zone, and revive skills; long
   // 7. Long press on pure zone skill (no targets for ring) -> opens zone confirmation modal.
   f.scene.overlay = '';
   f.render();
-  const orbs3 = f.stage.hitRegions.filter(h => h.circle && h.circle.r === 31);
+  const orbs3 = f.stage.hitRegions.filter(h => h.circle && h.circle.r === 37);
   orbs3[3].onHold(orbs3[3].circle.cx, orbs3[3].circle.cy);
   assert.equal(f.scene.overlay, 'targets');
   assert.equal(f.scene.optionActions[0].action.command, '.s2');
@@ -426,7 +426,7 @@ test('short tap smart-casts merged, parameterized, zone, and revive skills; long
   room.snapshot.turn.skills[4] = { index: 3, name: '返生之花', command: '.s3', timing: '2', mp_cost: 6, effects: [{ type: 19 }], revive_candidates: ['u3'], available: true };
   f.scene.choices[3] = { index: 3, name: '返生之花', command: '.s3', targets: ['u3'], recommended: 'u3', recommended_command: '.s3' };
   f.render();
-  const orbs4 = f.stage.hitRegions.filter(h => h.circle && h.circle.r === 31);
+  const orbs4 = f.stage.hitRegions.filter(h => h.circle && h.circle.r === 37);
   orbs4[3].onTap(orbs4[3].circle.cx, orbs4[3].circle.cy);
   await settle();
   assert.equal(f.scene.overlay, '');
@@ -758,6 +758,8 @@ test('tournament standings show qualification zones and finished tournaments dis
   assert.ok(f.drawn.some(s => s.includes('🏆 冠军 角色1')), 'done tournament should show champion in podium banner');
   assert.ok(f.drawn.some(s => s.includes('亚军 角色2') && s.includes('季军 角色3')), 'podium banner should show runner-up and third place');
   assert.ok(f.drawn.includes('领奖并结束参赛'), 'unclaimed finished tournament should offer claim button');
+  const claimBtn = f.stage.hitRegions.find(h => h.w === 264 && h.h === 62);
+  assert.ok(claimBtn && claimBtn.x > 900 && claimBtn.y >= 610, 'claim button should sit larger in the bottom-right corner');
   f.scene.onLeave();
 });
 

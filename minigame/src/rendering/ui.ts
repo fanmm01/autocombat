@@ -18,6 +18,23 @@ import {
   type LobbyStripDensity,
   type LobbySwipeMode,
 } from '../components/lobbyConfig';
+import {
+  BATTLE_CONTROL_LABELS,
+  BATTLE_CONTROL_ORDER,
+  BATTLE_LAYOUT_SCALES,
+  BATTLE_LAYOUT_STORAGE_KEY,
+  DEFAULT_BATTLE_LAYOUT,
+  clampControlOffset,
+  cloneBattleLayout,
+  formatOffsetLabel,
+  isDefaultBattleLayout,
+  normalizeBattleLayout,
+  resolveTacticalButton,
+  resolveWheelAnchor,
+  type BattleButtonOffset,
+  type BattleControlKey,
+  type BattleControlLayout,
+} from '../components/battleLayoutConfig';
 import { WxBgmPlayer } from './bgm';
 import { WxFeedback } from './feedback';
 import { drawEmblemIcon } from './emblems';
@@ -67,6 +84,32 @@ export {
 };
 
 export type ClassicWheelLayout = 'dual_arc' | 'arc4' | 'arc5';
+export type SettingsCategoryId = 'display' | 'battle' | 'audio' | 'feedback';
+
+export const SETTINGS_CATEGORIES: readonly { id: SettingsCategoryId; label: string }[] = [
+  { id: 'display', label: '显示与外观' },
+  { id: 'battle', label: '战斗与操控' },
+  { id: 'audio', label: '音效与音乐' },
+  { id: 'feedback', label: '动效与反馈' },
+];
+
+export {
+  BATTLE_CONTROL_LABELS,
+  BATTLE_CONTROL_ORDER,
+  BATTLE_LAYOUT_SCALES,
+  BATTLE_LAYOUT_STORAGE_KEY,
+  DEFAULT_BATTLE_LAYOUT,
+  clampControlOffset,
+  cloneBattleLayout,
+  formatOffsetLabel,
+  isDefaultBattleLayout,
+  normalizeBattleLayout,
+  resolveTacticalButton,
+  resolveWheelAnchor,
+  type BattleButtonOffset,
+  type BattleControlKey,
+  type BattleControlLayout,
+};
 
 export const CLASSIC_WHEEL_LABELS: Record<ClassicWheelLayout, string> = {
   dual_arc: '双层同心弧',
@@ -1029,6 +1072,12 @@ export class Stage {
   textSize: TextSizePreset = 'small';
   themeId: ThemeId = 'starlight';
   lobbySettings: LobbySettings = { ...DEFAULT_LOBBY_SETTINGS };
+  battleLayout: BattleControlLayout = cloneBattleLayout(DEFAULT_BATTLE_LAYOUT);
+  settingsTab: SettingsCategoryId = 'display';
+  layoutEditorOpen = false;
+  private layoutEditorDraft: BattleControlLayout = cloneBattleLayout(DEFAULT_BATTLE_LAYOUT);
+  private layoutEditorSelected: BattleControlKey = 'move';
+  private layoutDragOrigin: { key: BattleControlKey; startX: number; startY: number; baseOffset: BattleButtonOffset } | null = null;
   private captured: HitRegion | null = null;
   private settingsOpen = false;
   private themePickerOpen = false;
@@ -1254,6 +1303,56 @@ export class Stage {
       this.pulseMenuMotion(280);
     }
   }
+  setSettingsTab(tab: SettingsCategoryId): void {
+    if (this.settingsTab === tab) return;
+    this.settingsTab = tab;
+    this.settingsScroll = 0;
+    if (tab !== 'display') this.themePickerOpen = false;
+    this.pulseMenuMotion(180);
+  }
+  setBattleLayout(layout: BattleControlLayout): void {
+    this.battleLayout = normalizeBattleLayout(layout);
+    writeStorage(BATTLE_LAYOUT_STORAGE_KEY, this.battleLayout);
+  }
+  resetBattleLayout(): void {
+    this.setBattleLayout(cloneBattleLayout(DEFAULT_BATTLE_LAYOUT));
+    if (this.layoutEditorOpen) {
+      this.layoutEditorDraft = cloneBattleLayout(DEFAULT_BATTLE_LAYOUT);
+    }
+    this.showToast('已恢复默认按钮布局', 1500);
+  }
+  stepBattleLayoutScale(delta = 1): void {
+    const idx = BATTLE_LAYOUT_SCALES.findIndex(s => Math.abs(s - this.battleLayout.scale) < 0.01);
+    const baseIdx = idx >= 0 ? idx : BATTLE_LAYOUT_SCALES.indexOf(1);
+    const nextIdx = delta === 0
+      ? (baseIdx + 1) % BATTLE_LAYOUT_SCALES.length
+      : Math.max(0, Math.min(BATTLE_LAYOUT_SCALES.length - 1, baseIdx + delta));
+    const next = cloneBattleLayout(this.battleLayout);
+    next.scale = BATTLE_LAYOUT_SCALES[nextIdx];
+    this.setBattleLayout(next);
+  }
+  openBattleLayoutEditor(initialSelected: BattleControlKey = 'move'): void {
+    this.cancelTouch();
+    this.settingsOpen = false;
+    this.themePickerOpen = false;
+    this.bgmPickerOpen = false;
+    this.layoutEditorDraft = cloneBattleLayout(this.battleLayout);
+    this.layoutEditorSelected = initialSelected;
+    this.layoutDragOrigin = null;
+    this.layoutEditorOpen = true;
+    this.pulseMenuMotion(220);
+  }
+  closeBattleLayoutEditor(save: boolean): void {
+    this.cancelTouch();
+    this.layoutDragOrigin = null;
+    if (save) {
+      this.setBattleLayout(this.layoutEditorDraft);
+      this.showToast('已保存自定义按钮位置', 1600);
+    }
+    this.layoutEditorOpen = false;
+    this.settingsTab = 'battle';
+    this.setSettingsOpen(true);
+  }
   setBgmPickerOpen(open: boolean): void {
     if (this.bgmPickerOpen === open) return;
     this.bgmPickerOpen = open;
@@ -1374,6 +1473,7 @@ export class Stage {
     this.themeId = normalizeThemeId(readStorage<unknown>(THEME_STORAGE_KEY));
     applyTheme(this.themeId);
     this.lobbySettings = normalizeLobbySettings(readStorage<unknown>(LOBBY_SETTINGS_STORAGE_KEY));
+    this.battleLayout = normalizeBattleLayout(readStorage<unknown>(BATTLE_LAYOUT_STORAGE_KEY));
     setTextSizePreset(this.textSize);
     Stage.activeInstance = this;
     (globalThis as Record<string, unknown>)[ACTIVE_STAGE_KEY] = this;
@@ -2067,6 +2167,11 @@ export class Stage {
 
   private renderSettings(): void {
     const ctx = this.ctx;
+    if (this.layoutEditorOpen) {
+      this.clearHits();
+      this.renderBattleLayoutEditor();
+      return;
+    }
     drawButton(
       this,
       ctx,
@@ -2105,7 +2210,7 @@ export class Stage {
           onTap: () => { this.setSettingsOpen(false); },
         });
       }
-      const panel = { x: 336, y: 20, w: 608, h: 680 };
+      const panel: Rect = { x: 300, y: 20, w: 680, h: 680 };
       const scale = this.feedback.settings.quality === 'minimal' ? 1 : 0.94 + 0.06 * modalT;
       if (scale !== 1) {
         ctx.translate(panel.x + panel.w / 2, panel.y + panel.h / 2);
@@ -2116,86 +2221,313 @@ export class Stage {
       if (this.settingsOpen) {
         this.addHitRegion({ x: panel.x, y: panel.y, w: panel.w, h: panel.h, onTap: () => {} });
       }
-      drawClippedText(ctx, '显示、动效与主页设置', 368, 52, 420, PALETTE.gold, '700 24px "PingFang SC", sans-serif');
-      drawClippedText(ctx, '↕ 可上下滑动', 912, 52, 140, PALETTE.textMuted, '15px "PingFang SC", sans-serif', 'right', 'middle');
+      drawClippedText(ctx, '游戏设置', 328, 48, 360, PALETTE.gold, '700 24px "PingFang SC", sans-serif');
+
+      // 4 categorized top tabs
+      const tabW = 152;
+      const tabGap = 8;
+      const tabStartX = 324;
+      const tabY = 74;
+      const tabH = 38;
+      SETTINGS_CATEGORIES.forEach((cat, i) => {
+        const tx = tabStartX + i * (tabW + tabGap);
+        const active = this.settingsTab === cat.id;
+        drawButton(
+          this,
+          ctx,
+          { x: tx, y: tabY, w: tabW, h: tabH },
+          cat.label,
+          () => { this.setSettingsTab(cat.id); },
+          {
+            bg: active ? PALETTE.violetDark : PALETTE.bgCard,
+            border: active ? '#bba7ff' : PALETTE.border,
+            color: active ? THEME.surfaces.onAccent : PALETTE.textSub,
+            fontSize: 16,
+            radius: 10,
+            active,
+            disabled: !this.settingsOpen,
+            menuFeedback: true,
+            menuCue: 'menu_tab',
+          },
+        );
+        if (active) {
+          fillRoundRect(ctx, tx + 24, tabY + tabH - 3, tabW - 48, 3, 2, PALETTE.gold);
+        }
+      });
+
       const settings = this.feedback.settings;
       const currentTheme = getThemeDefinition(this.themeId);
-      const rows: [string, string, () => void, string?, boolean?][] = [
-        [
-          '主题切换',
-          `${currentTheme.name} ${this.themePickerOpen ? '▴' : '▾'}`,
-          () => { this.toggleThemePicker(); },
-          PALETTE.gold,
-          true,
-        ],
-        ['文字字号', TEXT_SIZE_LABELS[this.textSize], () => { this.cycleTextSize(); }, PALETTE.gold],
-        ['主页样式', LOBBY_LAYOUT_LABELS[this.lobbySettings.layout], () => { this.cycleLobbyLayout(); }, PALETTE.cyan],
-        ['竖条宽度', LOBBY_DENSITY_LABELS[this.lobbySettings.density], () => { this.cycleLobbyDensity(); }, PALETTE.violet],
-        ['滑动手感', LOBBY_SWIPE_LABELS[this.lobbySettings.swipeMode], () => { this.cycleLobbySwipeMode(); }, PALETTE.violet],
-        ['动效品质', { standard: '标准', smooth: '流畅', minimal: '极简' }[settings.quality], () => {
-          settings.quality = settings.quality === 'standard' ? 'smooth' : settings.quality === 'smooth' ? 'minimal' : 'standard';
-          this.feedback.save();
-        }],
-        ['音效', settings.sound ? '开启' : '关闭', () => { settings.sound = !settings.sound; this.feedback.save(); }],
-        ['音量', `${Math.round(settings.volume * 100)}%`, () => { settings.volume = settings.volume >= 1 ? 0 : Math.min(1, Math.round((settings.volume + 0.15) * 100) / 100); this.feedback.save(); }],
-        ['背景音乐', this.bgm.prefs.enabled ? '开启' : '关闭', () => { this.bgm.toggleEnabled(); }],
-        ['背景曲目', this.bgm.getTrackLabel(), () => { this.bgm.cycleTrack(); }],
-        ['播放模式', this.bgm.getLoopModeLabel(), () => { this.bgm.cycleLoopMode(); }],
-        ['音乐音量', `${Math.round(this.bgm.prefs.volume * 100)}%`, () => { this.bgm.stepVolume(); }],
-        ['关键时刻轻震', settings.vibration ? '开启' : '关闭', () => { settings.vibration = !settings.vibration; this.feedback.save(); }],
-        ['棋盘轻震', settings.shake ? '开启' : '关闭', () => { settings.shake = !settings.shake; this.feedback.save(); }],
-        ['震屏幅度', settings.shake ? this.feedback.getShakeScaleLabel() : '已关闭（点此开启）', () => {
-          if (!settings.shake) {
-            settings.shake = true;
-            this.feedback.save();
-          } else {
-            this.feedback.cycleShakeScale();
+      const layoutDefault = isDefaultBattleLayout(this.battleLayout);
+      const scalePct = Math.round(this.battleLayout.scale * 100);
+
+      type SettingsItem =
+        | { kind: 'section'; title: string }
+        | {
+            kind: 'row';
+            label: string;
+            value: string;
+            change: () => void;
+            accent?: string;
+            isThemeRow?: boolean;
+            disabled?: boolean;
           }
-        }, settings.shake ? PALETTE.gold : PALETTE.textMuted],
-        ['高光闪光', settings.flash ? '开启' : '关闭', () => { settings.flash = !settings.flash; this.feedback.save(); }],
-        ['经典招式盘', CLASSIC_WHEEL_LABELS[this.classicWheelLayout], () => { this.cycleClassicWheelLayout(); }],
-      ];
-      const listRect = { x: 356, y: 78, w: 572, h: 528 };
-      const rowPitch = 44;
+        | { kind: 'summary'; lines: string[] };
+
+      const itemsByTab: Record<SettingsCategoryId, SettingsItem[]> = {
+        display: [
+          { kind: 'section', title: '外观与字号' },
+          {
+            kind: 'row',
+            label: '主题切换',
+            value: `${currentTheme.name} ${this.themePickerOpen ? '▴' : '▾'}`,
+            change: () => { this.toggleThemePicker(); },
+            accent: PALETTE.gold,
+            isThemeRow: true,
+          },
+          {
+            kind: 'row',
+            label: '文字字号',
+            value: TEXT_SIZE_LABELS[this.textSize],
+            change: () => { this.cycleTextSize(); },
+            accent: PALETTE.gold,
+          },
+          { kind: 'section', title: '主页排版' },
+          {
+            kind: 'row',
+            label: '主页样式',
+            value: LOBBY_LAYOUT_LABELS[this.lobbySettings.layout],
+            change: () => { this.cycleLobbyLayout(); },
+            accent: PALETTE.cyan,
+          },
+          {
+            kind: 'row',
+            label: '竖条宽度',
+            value: LOBBY_DENSITY_LABELS[this.lobbySettings.density],
+            change: () => { this.cycleLobbyDensity(); },
+            accent: PALETTE.violet,
+          },
+          {
+            kind: 'row',
+            label: '滑动手感',
+            value: LOBBY_SWIPE_LABELS[this.lobbySettings.swipeMode],
+            change: () => { this.cycleLobbySwipeMode(); },
+            accent: PALETTE.violet,
+          },
+        ],
+        battle: [
+          { kind: 'section', title: '招式轮盘' },
+          {
+            kind: 'row',
+            label: '经典招式盘',
+            value: CLASSIC_WHEEL_LABELS[this.classicWheelLayout],
+            change: () => { this.cycleClassicWheelLayout(); },
+            accent: PALETTE.cyan,
+          },
+          { kind: 'section', title: '自定义按钮位置' },
+          {
+            kind: 'row',
+            label: '自定义按钮位置',
+            value: layoutDefault ? '进入拖拽调节 ↗' : '已自定义 · 调节 ↗',
+            change: () => { this.openBattleLayoutEditor('move'); },
+            accent: PALETTE.gold,
+          },
+          {
+            kind: 'row',
+            label: '按钮整体缩放',
+            value: `${scalePct}%${scalePct === 100 ? '（默认）' : ''}`,
+            change: () => { this.stepBattleLayoutScale(0); },
+            accent: PALETTE.violet,
+          },
+          {
+            kind: 'summary',
+            lines: [
+              `左下操作区：移动 ${formatOffsetLabel(this.battleLayout.offsets.move)}  ·  道具 ${formatOffsetLabel(this.battleLayout.offsets.items)}`,
+              `反应 ${formatOffsetLabel(this.battleLayout.offsets.reaction)}  ·  结束 ${formatOffsetLabel(this.battleLayout.offsets.end)}  ·  招式盘 ${formatOffsetLabel(this.battleLayout.offsets.wheel)}`,
+            ],
+          },
+          {
+            kind: 'row',
+            label: '恢复默认布局',
+            value: layoutDefault ? '当前为默认' : '一键恢复默认',
+            change: () => { this.resetBattleLayout(); },
+            accent: layoutDefault ? PALETTE.textMuted : PALETTE.amber,
+            disabled: layoutDefault,
+          },
+        ],
+        audio: [
+          { kind: 'section', title: '战斗与界面音效' },
+          {
+            kind: 'row',
+            label: '音效',
+            value: settings.sound ? '开启' : '关闭',
+            change: () => { settings.sound = !settings.sound; this.feedback.save(); },
+          },
+          {
+            kind: 'row',
+            label: '音量',
+            value: `${Math.round(settings.volume * 100)}%`,
+            change: () => {
+              settings.volume = settings.volume >= 1 ? 0 : Math.min(1, Math.round((settings.volume + 0.15) * 100) / 100);
+              this.feedback.save();
+            },
+          },
+          { kind: 'section', title: '背景音乐' },
+          {
+            kind: 'row',
+            label: '背景音乐',
+            value: this.bgm.prefs.enabled ? '开启' : '关闭',
+            change: () => { this.bgm.toggleEnabled(); },
+          },
+          {
+            kind: 'row',
+            label: '背景曲目',
+            value: this.bgm.getTrackLabel(),
+            change: () => { this.bgm.cycleTrack(); },
+          },
+          {
+            kind: 'row',
+            label: '播放模式',
+            value: this.bgm.getLoopModeLabel(),
+            change: () => { this.bgm.cycleLoopMode(); },
+          },
+          {
+            kind: 'row',
+            label: '音乐音量',
+            value: `${Math.round(this.bgm.prefs.volume * 100)}%`,
+            change: () => { this.bgm.stepVolume(); },
+          },
+        ],
+        feedback: [
+          { kind: 'section', title: '视觉动效' },
+          {
+            kind: 'row',
+            label: '动效品质',
+            value: { standard: '标准', smooth: '流畅', minimal: '极简' }[settings.quality],
+            change: () => {
+              settings.quality = settings.quality === 'standard' ? 'smooth' : settings.quality === 'smooth' ? 'minimal' : 'standard';
+              this.feedback.save();
+            },
+            accent: PALETTE.cyan,
+          },
+          {
+            kind: 'row',
+            label: '高光闪光',
+            value: settings.flash ? '开启' : '关闭',
+            change: () => { settings.flash = !settings.flash; this.feedback.save(); },
+          },
+          { kind: 'section', title: '震动与打击反馈' },
+          {
+            kind: 'row',
+            label: '关键时刻轻震',
+            value: settings.vibration ? '开启' : '关闭',
+            change: () => { settings.vibration = !settings.vibration; this.feedback.save(); },
+          },
+          {
+            kind: 'row',
+            label: '棋盘轻震',
+            value: settings.shake ? '开启' : '关闭',
+            change: () => { settings.shake = !settings.shake; this.feedback.save(); },
+          },
+          {
+            kind: 'row',
+            label: '震屏幅度',
+            value: settings.shake ? this.feedback.getShakeScaleLabel() : '已关闭（点此开启）',
+            change: () => {
+              if (!settings.shake) {
+                settings.shake = true;
+                this.feedback.save();
+              } else {
+                this.feedback.cycleShakeScale();
+              }
+            },
+            accent: settings.shake ? PALETTE.gold : PALETTE.textMuted,
+          },
+        ],
+      };
+
+      const items = itemsByTab[this.settingsTab];
+      const listRect: Rect = { x: 316, y: 124, w: 648, h: 496 };
       const pickerBoxH = 144;
-      const pickerExtraH = this.themePickerOpen ? pickerBoxH + 12 : 0;
-      const contentHeight = rows.length * rowPitch + pickerExtraH;
+      const itemHeight = (it: SettingsItem): number => {
+        if (it.kind === 'section') return 36;
+        if (it.kind === 'summary') return 60;
+        return 48 + (it.isThemeRow && this.themePickerOpen ? pickerBoxH + 12 : 0);
+      };
+      const contentHeight = items.reduce((sum, it) => sum + itemHeight(it), 8);
       const maxScroll = Math.max(0, contentHeight - listRect.h);
       this.settingsScroll = Math.max(0, Math.min(maxScroll, this.settingsScroll));
+
+      if (maxScroll > 0) {
+        drawClippedText(ctx, '↕ 可上下滑动', 956, 48, 140, PALETTE.textMuted, '15px "PingFang SC", sans-serif', 'right', 'middle');
+      } else {
+        const activeCat = SETTINGS_CATEGORIES.find(c => c.id === this.settingsTab);
+        drawClippedText(ctx, activeCat?.label ?? '', 956, 48, 160, PALETTE.textSub, '600 15px "PingFang SC", sans-serif', 'right', 'middle');
+      }
+
       if (this.settingsOpen && maxScroll > 0) {
         this.addScrollZone({
           ...listRect,
-          key: 'settings-rows',
+          key: `settings-rows-${this.settingsTab}`,
           axis: 'y',
           contentHeight,
           getOffset: () => this.settingsScroll,
           onScroll: next => { this.settingsScroll = next; },
         });
       }
+
       ctx.save();
       try {
         ctx.beginPath();
         ctx.rect(listRect.x, listRect.y, listRect.w, listRect.h);
         ctx.clip();
-        rows.forEach(([label, value, change, accent, isThemeRow], i) => {
-          const extraOffset = i > 0 ? pickerExtraH : 0;
-          const ry = listRect.y + 24 + i * rowPitch + extraOffset - this.settingsScroll;
-          const btnY = ry - 18;
-          const btnH = 36;
+
+        let curY = listRect.y + 4 - this.settingsScroll;
+        for (const it of items) {
+          const h = itemHeight(it);
+          if (it.kind === 'section') {
+            if (curY + h >= listRect.y && curY <= listRect.y + listRect.h) {
+              const sy = curY + 20;
+              fillRoundRect(ctx, 328, sy - 7, 4, 14, 2, PALETTE.gold);
+              drawClippedText(ctx, it.title, 340, sy, 220, PALETTE.textSub, '700 15px "PingFang SC", sans-serif');
+              ctx.fillStyle = THEME.surfaces.topbarBorder;
+              ctx.fillRect(460, sy, 486, 1);
+            }
+            curY += h;
+            continue;
+          }
+          if (it.kind === 'summary') {
+            const boxRect: Rect = { x: 328, y: curY + 4, w: 618, h: 52 };
+            if (boxRect.y + boxRect.h >= listRect.y && boxRect.y <= listRect.y + listRect.h) {
+              fillRoundRect(ctx, boxRect.x, boxRect.y, boxRect.w, boxRect.h, 10, THEME.surfaces.glassFillMuted);
+              strokeRoundRect(ctx, boxRect.x, boxRect.y, boxRect.w, boxRect.h, 10, PALETTE.border, 1);
+              drawClippedText(ctx, it.lines[0] ?? '', boxRect.x + 14, boxRect.y + 18, boxRect.w - 28, PALETTE.textSub, '14px "PingFang SC", sans-serif');
+              drawClippedText(ctx, it.lines[1] ?? '', boxRect.x + 14, boxRect.y + 38, boxRect.w - 28, PALETTE.textMuted, '14px "PingFang SC", sans-serif');
+            }
+            curY += h;
+            continue;
+          }
+
+          const ry = curY + 24;
+          const btnY = ry - 19;
+          const btnH = 38;
           if (btnY + btnH >= listRect.y && btnY <= listRect.y + listRect.h) {
-            const fullyInteractive = this.settingsOpen && btnY >= listRect.y - 4 && btnY + btnH <= listRect.y + listRect.h + 4;
-            drawClippedText(ctx, label, 368, ry, 280, PALETTE.textMain, '19px "PingFang SC", sans-serif');
-            drawButton(this, ctx, { x: 672, y: btnY, w: 236, h: btnH }, value, change, {
+            const fullyInteractive =
+              this.settingsOpen &&
+              !it.disabled &&
+              btnY >= listRect.y - 4 &&
+              btnY + btnH <= listRect.y + listRect.h + 4;
+            drawClippedText(ctx, it.label, 336, ry, 310, PALETTE.textMain, '19px "PingFang SC", sans-serif');
+            drawButton(this, ctx, { x: 678, y: btnY, w: 268, h: btnH }, it.value, it.change, {
               fontSize: 17,
-              border: accent ?? undefined,
-              color: accent ?? undefined,
-              active: isThemeRow ? this.themePickerOpen : false,
+              border: it.accent ?? undefined,
+              color: it.accent ?? undefined,
+              active: it.isThemeRow ? this.themePickerOpen : false,
               menuFeedback: true,
               menuCue: 'menu_tab',
               disabled: !fullyInteractive,
             });
-            if (isThemeRow) {
-              const dotCx = 689;
+            if (it.isThemeRow) {
+              const dotCx = 696;
               const dotCy = ry;
               ctx.beginPath();
               ctx.arc(dotCx, dotCy, 7, 0, Math.PI * 2);
@@ -2207,9 +2539,9 @@ export class Stage {
             }
           }
 
-          if (isThemeRow && this.themePickerOpen) {
-            const pickerY = ry + 26;
-            const pickerRect: Rect = { x: 364, y: pickerY, w: 546, h: pickerBoxH };
+          if (it.isThemeRow && this.themePickerOpen) {
+            const pickerY = curY + 52;
+            const pickerRect: Rect = { x: 328, y: pickerY, w: 618, h: pickerBoxH };
             if (pickerRect.y + pickerRect.h >= listRect.y && pickerRect.y <= listRect.y + listRect.h) {
               fillRoundRect(ctx, pickerRect.x, pickerRect.y, pickerRect.w, pickerRect.h, 12, THEME.surfaces.glassFillMuted);
               strokeRoundRect(ctx, pickerRect.x, pickerRect.y, pickerRect.w, pickerRect.h, 12, PALETTE.border, 1.2);
@@ -2255,7 +2587,6 @@ export class Stage {
                   selected ? 2 : 1.1,
                 );
 
-                // Dual-tone theme swatch preview badge
                 const swX = cx + 9;
                 const swY = cy + 12;
                 const swSize = 31;
@@ -2314,12 +2645,13 @@ export class Stage {
               });
             }
           }
-        });
+          curY += h;
+        }
       } finally {
         ctx.restore();
       }
       if (maxScroll > 0) {
-        const trackX = 924;
+        const trackX = 960;
         const trackY = listRect.y + 4;
         const trackH = listRect.h - 8;
         const thumbH = Math.max(40, Math.round((listRect.h / contentHeight) * trackH));
@@ -2330,7 +2662,7 @@ export class Stage {
       drawButton(
         this,
         ctx,
-        { x: 368, y: 636, w: 544, h: 46 },
+        { x: 328, y: 634, w: 624, h: 48 },
         '完成',
         () => { this.setSettingsOpen(false); },
         { bg: PALETTE.violetDark, border: PALETTE.gold, color: THEME.surfaces.onAccent, fontSize: 20, menuFeedback: true, menuCue: 'menu_close', disabled: !this.settingsOpen },
@@ -2338,6 +2670,291 @@ export class Stage {
     } finally {
       ctx.restore();
     }
+  }
+
+  private renderBattleLayoutEditor(): void {
+    const ctx = this.ctx;
+    const draft = this.layoutEditorDraft;
+    const sel = this.layoutEditorSelected;
+    const left = Math.max(22, this.safeLeft);
+    const right = VIRTUAL_W - Math.max(22, this.safeRight);
+
+    // 1. Opaque battlefield backdrop + subtle alignment grid
+    ctx.fillStyle = PALETTE.bgDeep;
+    ctx.fillRect(0, 0, VIRTUAL_W, VIRTUAL_H);
+    ctx.save();
+    ctx.fillStyle = THEME.isLight ? 'rgba(40, 50, 80, 0.12)' : 'rgba(140, 160, 220, 0.12)';
+    for (let gx = 32; gx < VIRTUAL_W; gx += 32) {
+      for (let gy = 80; gy < VIRTUAL_H; gy += 32) {
+        ctx.fillRect(gx, gy, 2, 2);
+      }
+    }
+    ctx.restore();
+
+    // 2. Simulated battlefield reference wireframe (exact ClassicScene regions)
+    const infoRect: Rect = { x: left, y: 66, w: 238, h: 422 };
+    const ordersRect: Rect = { x: right - 260, y: 66, w: 260, h: 350 };
+    const arenaRect: Rect = { x: left + 250, y: 66, w: right - left - 522, h: 638 };
+    const drawGuideBox = (r: Rect, title: string) => {
+      fillRoundRect(ctx, r.x, r.y, r.w, r.h, 12, THEME.surfaces.glassFillMuted);
+      strokeRoundRect(ctx, r.x, r.y, r.w, r.h, 12, PALETTE.border, 1.1);
+      drawClippedText(ctx, title, r.x + r.w / 2, r.y + 22, r.w - 20, PALETTE.textMuted, '600 15px "PingFang SC", sans-serif', 'center', 'middle');
+    };
+    drawGuideBox(infoRect, '角色详情区（参考）');
+    drawGuideBox(ordersRect, '先攻顺序区（参考）');
+    drawGuideBox(arenaRect, '战场棋盘区（拖动下方按钮以避开或贴合操作习惯）');
+
+    // Subtle 10x8 chessboard silhouette inside arena
+    ctx.save();
+    const cell = 56;
+    const gridW = cell * 10;
+    const gridH = cell * 8;
+    const gx0 = Math.round(arenaRect.x + (arenaRect.w - gridW) / 2);
+    const gy0 = Math.round(arenaRect.y + 44 + (arenaRect.h - 60 - gridH) / 2);
+    ctx.strokeStyle = THEME.isLight ? 'rgba(40, 50, 80, 0.10)' : 'rgba(130, 150, 210, 0.12)';
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= 10; x++) {
+      ctx.beginPath(); ctx.moveTo(gx0 + x * cell, gy0); ctx.lineTo(gx0 + x * cell, gy0 + gridH); ctx.stroke();
+    }
+    for (let y = 0; y <= 8; y++) {
+      ctx.beginPath(); ctx.moveTo(gx0, gy0 + y * cell); ctx.lineTo(gx0 + gridW, gy0 + y * cell); ctx.stroke();
+    }
+    ctx.restore();
+
+    // Bottom-left settings/BGM safe zone warning outline
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    strokeRoundRect(ctx, 6, 662, 114, 52, 10, PALETTE.amber, 1.3);
+    ctx.setLineDash([]);
+    drawClippedText(ctx, '⚙ / ♪ 避让区', 63, 688, 106, PALETTE.amber, '600 13px "PingFang SC", sans-serif', 'center', 'middle');
+    ctx.restore();
+
+    // 3. Top editing toolbar
+    fillRoundRect(ctx, 0, 0, VIRTUAL_W, 60, 0, THEME.surfaces.topbarBg);
+    ctx.fillStyle = THEME.surfaces.topbarBorder;
+    ctx.fillRect(0, 59, VIRTUAL_W, 1);
+
+    drawPill(ctx, 16, 14, 150, 32, 'rgba(244, 200, 106, 0.16)', PALETTE.gold, '自定义按钮位置', PALETTE.gold, 15);
+    const selOff = draft.offsets[sel];
+    drawClippedText(
+      ctx,
+      `已选：${BATTLE_CONTROL_LABELS[sel]} · ${formatOffsetLabel(selOff)}`,
+      178,
+      30,
+      258,
+      PALETTE.cyan,
+      '700 16px "PingFang SC", sans-serif',
+    );
+
+    const nudge = (ddx: number, ddy: number) => {
+      const cur = draft.offsets[sel];
+      draft.offsets[sel] = clampControlOffset(sel, left, right, draft, cur.dx + ddx, cur.dy + ddy);
+    };
+    const nudgeSpecs: [string, number, number][] = [['←', -8, 0], ['↑', 0, -8], ['↓', 0, 8], ['→', 8, 0]];
+    nudgeSpecs.forEach(([sym, ddx, ddy], i) => {
+      drawButton(this, ctx, { x: 446 + i * 46, y: 12, w: 40, h: 36 }, sym, () => nudge(ddx, ddy), {
+        fontSize: 18,
+        radius: 9,
+        border: PALETTE.borderBright,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+      });
+    });
+
+    const stepDraftScale = (delta: number) => {
+      const idx = BATTLE_LAYOUT_SCALES.findIndex(s => Math.abs(s - draft.scale) < 0.01);
+      const baseIdx = idx >= 0 ? idx : BATTLE_LAYOUT_SCALES.indexOf(1);
+      const nextIdx = Math.max(0, Math.min(BATTLE_LAYOUT_SCALES.length - 1, baseIdx + delta));
+      draft.scale = BATTLE_LAYOUT_SCALES[nextIdx];
+      for (const key of BATTLE_CONTROL_ORDER) {
+        draft.offsets[key] = clampControlOffset(key, left, right, draft, draft.offsets[key].dx, draft.offsets[key].dy);
+      }
+    };
+    drawButton(this, ctx, { x: 642, y: 12, w: 36, h: 36 }, '-', () => stepDraftScale(-1), {
+      fontSize: 20, radius: 9, disabled: draft.scale <= BATTLE_LAYOUT_SCALES[0], menuFeedback: true,
+    });
+    drawPill(ctx, 682, 14, 74, 32, 'rgba(156, 134, 236, 0.16)', PALETTE.violet, `${Math.round(draft.scale * 100)}%`, PALETTE.textMain, 15);
+    drawButton(this, ctx, { x: 760, y: 12, w: 36, h: 36 }, '+', () => stepDraftScale(1), {
+      fontSize: 20, radius: 9, disabled: draft.scale >= BATTLE_LAYOUT_SCALES[BATTLE_LAYOUT_SCALES.length - 1], menuFeedback: true,
+    });
+
+    drawButton(this, ctx, { x: 814, y: 12, w: 88, h: 36 }, '重置此项', () => {
+      draft.offsets[sel] = { dx: 0, dy: 0 };
+    }, { fontSize: 15, radius: 9, border: PALETTE.borderBright, menuFeedback: true });
+
+    drawButton(this, ctx, { x: 910, y: 12, w: 88, h: 36 }, '全部重置', () => {
+      this.layoutEditorDraft = cloneBattleLayout(DEFAULT_BATTLE_LAYOUT);
+    }, { fontSize: 15, radius: 9, border: PALETTE.amber, color: PALETTE.amber, menuFeedback: true });
+
+    drawButton(this, ctx, { x: 1012, y: 12, w: 76, h: 36 }, '取消', () => {
+      this.closeBattleLayoutEditor(false);
+    }, { fontSize: 16, radius: 9, menuFeedback: true, menuCue: 'menu_close' });
+
+    drawButton(this, ctx, { x: 1096, y: 12, w: 104, h: 36 }, '保存布局', () => {
+      this.closeBattleLayoutEditor(true);
+    }, {
+      bg: PALETTE.violetDark,
+      border: PALETTE.gold,
+      color: THEME.surfaces.onAccent,
+      fontSize: 16,
+      radius: 9,
+      active: true,
+      menuFeedback: true,
+      menuCue: 'menu_tab',
+    });
+
+    // Helper to bind drag + tap on any circular preview button
+    const bindDraggableCircle = (key: BattleControlKey, circle: Circle) => {
+      this.addHitRegion({
+        x: circle.cx - circle.r,
+        y: circle.cy - circle.r,
+        w: circle.r * 2,
+        h: circle.r * 2,
+        circle,
+        menuFeedback: true,
+        menuCue: 'menu_tab',
+        onTap: () => {
+          this.layoutEditorSelected = key;
+        },
+        onDragStart: () => {
+          this.layoutEditorSelected = key;
+          this.layoutDragOrigin = {
+            key,
+            startX: this.downX,
+            startY: this.downY,
+            baseOffset: { ...this.layoutEditorDraft.offsets[key] },
+          };
+        },
+        onDragMove: (x, y) => {
+          const origin = this.layoutDragOrigin;
+          if (!origin || origin.key !== key) return;
+          const nextDx = origin.baseOffset.dx + (x - origin.startX);
+          const nextDy = origin.baseOffset.dy + (y - origin.startY);
+          this.layoutEditorDraft.offsets[key] = clampControlOffset(key, left, right, this.layoutEditorDraft, nextDx, nextDy);
+        },
+        onDrop: (x, y) => {
+          const origin = this.layoutDragOrigin;
+          if (origin && origin.key === key) {
+            const nextDx = origin.baseOffset.dx + (x - origin.startX);
+            const nextDy = origin.baseOffset.dy + (y - origin.startY);
+            this.layoutEditorDraft.offsets[key] = clampControlOffset(key, left, right, this.layoutEditorDraft, nextDx, nextDy);
+          }
+          this.layoutDragOrigin = null;
+        },
+        onDragCancel: () => {
+          this.layoutDragOrigin = null;
+        },
+      });
+    };
+
+    const drawSelectionGuides = (cx: number, cy: number, r: number, title: string) => {
+      ctx.save();
+      ctx.setLineDash([5, 4]);
+      ctx.strokeStyle = hexToRgba(PALETTE.cyan, 0.72);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx - r - 34, cy); ctx.lineTo(cx + r + 34, cy);
+      ctx.moveTo(cx, cy - r - 34); ctx.lineTo(cx, cy + r + 34);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 6, 0, Math.PI * 2);
+      ctx.strokeStyle = PALETTE.gold;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      const pillY = Math.max(66, cy - r - 34);
+      drawPill(ctx, cx - 58, pillY, 116, 24, THEME.surfaces.toastBg, PALETTE.cyan, title, PALETTE.cyan, 13);
+      ctx.restore();
+    };
+
+    // 4. Bottom-left 4 tactical buttons (each independently draggable)
+    const tacSpecs: {
+      key: Exclude<BattleControlKey, 'wheel'>;
+      label: string;
+      sublabel: string;
+      accent: string;
+      motif: SkillVfx[0];
+      fontSize: number;
+    }[] = [
+      { key: 'move', label: '移动', sublabel: '5步', accent: PALETTE.cyan, motif: 'wing', fontSize: 19 },
+      { key: 'items', label: '道具', sublabel: '食/赠', accent: '#f2a666', motif: 'cake', fontSize: 18 },
+      { key: 'reaction', label: '反应', sublabel: '自动', accent: PALETTE.violet, motif: 'ward', fontSize: 18 },
+      { key: 'end', label: '结束', sublabel: '回合', accent: PALETTE.gold, motif: 'star', fontSize: 21 },
+    ];
+    for (const spec of tacSpecs) {
+      const circle = resolveTacticalButton(spec.key, left, draft);
+      const isSel = sel === spec.key;
+      drawCircleButton(this, ctx, circle, spec.label, () => {}, {
+        accent: spec.accent,
+        motif: spec.motif,
+        sublabel: spec.sublabel,
+        sublabelColor: spec.accent,
+        active: isSel,
+        skipHit: true,
+        fontSize: Math.round(spec.fontSize * draft.scale),
+      });
+      if (isSel) drawSelectionGuides(circle.cx, circle.cy, circle.r, spec.label);
+      bindDraggableCircle(spec.key, circle);
+    }
+
+    // 5. Bottom-right Skill Wheel group (dragging anchor or any orb moves the entire wheel)
+    const wheel = resolveWheelAnchor(right, draft);
+    const wheelSel = sel === 'wheel';
+    const placePreviewArc = (labels: string[], radius: number, orbR: number, startDeg: number, endDeg: number, fullCount: number) => {
+      const scaledR = Math.round(radius * wheel.scale);
+      const scaledOrbR = Math.round(orbR * wheel.scale);
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(wheel.cx, wheel.cy, scaledR, (166 * Math.PI) / 180, (282 * Math.PI) / 180);
+      ctx.strokeStyle = wheelSel ? hexToRgba(PALETTE.gold, 0.55) : 'rgba(130, 150, 210, 0.28)';
+      ctx.lineWidth = wheelSel ? 2 : 1.5;
+      ctx.setLineDash([4, 6]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      const step = (endDeg - startDeg) / Math.max(1, fullCount - 1);
+      const span = step * (labels.length - 1);
+      const mid = (startDeg + endDeg) / 2;
+      labels.forEach((lbl, i) => {
+        const deg = labels.length === 1 ? mid : mid - span / 2 + i * step;
+        const rad = (deg * Math.PI) / 180;
+        const orb: Circle = {
+          cx: Math.round(wheel.cx + Math.cos(rad) * scaledR),
+          cy: Math.round(wheel.cy + Math.sin(rad) * scaledR),
+          r: scaledOrbR,
+        };
+        drawCircleButton(this, ctx, orb, lbl, () => {}, {
+          accent: i % 2 === 0 ? PALETTE.violet : PALETTE.cyan,
+          motif: i % 2 === 0 ? 'flare' : 'star',
+          skipHit: true,
+          fontSize: Math.round((scaledOrbR >= 34 ? 17 : 14)),
+        });
+        bindDraggableCircle('wheel', orb);
+      });
+    };
+
+    if (this.classicWheelLayout === 'dual_arc') {
+      placePreviewArc(['技能1', '技能2', '技能3', '技能4'], 124, 32, 170, 278, 4);
+      placePreviewArc(['技能5', '技能6', '技能7', '技能8', '技能9', '技能10'], 200, 29.5, 170, 280, 6);
+    } else if (this.classicWheelLayout === 'arc5') {
+      placePreviewArc(['技能1', '技能2', '技能3', '技能4', '技能5'], 158, 33, 168, 280, 5);
+    } else {
+      placePreviewArc(['技能1', '技能2', '技能3', '技能4'], 142, 37, 166, 280, 4);
+    }
+
+    const basicCircle: Circle = { cx: wheel.cx, cy: wheel.cy, r: wheel.r0 };
+    drawCircleButton(this, ctx, basicCircle, '普攻', () => {}, {
+      accent: PALETTE.gold,
+      motif: 'slash',
+      sublabel: '拖动整盘',
+      sublabelColor: PALETTE.gold,
+      active: wheelSel,
+      skipHit: true,
+      fontSize: Math.round(21 * wheel.scale),
+    });
+    if (wheelSel) drawSelectionGuides(basicCircle.cx, basicCircle.cy, basicCircle.r, '招式轮盘');
+    bindDraggableCircle('wheel', basicCircle);
   }
 
   get hasOpenDialog(): boolean {

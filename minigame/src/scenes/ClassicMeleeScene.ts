@@ -7,7 +7,6 @@ import {
   type Character,
   type ClassicChoice,
   type ClassicProfile,
-  type ClassicRoom,
   type Effect,
 } from '../net/classicApi';
 import {
@@ -73,6 +72,8 @@ import {
   hexToRgba,
   promptInput,
   resolveFontSize,
+  resolveTacticalButton,
+  resolveWheelAnchor,
   strokeRoundRect,
   type Circle,
   type Rect,
@@ -432,7 +433,7 @@ export class ClassicMeleeScene {
     this.addLogs(room.history ?? []);
     const ownUnit = room.snapshot.units.find(u => u.controller === room.me);
     this.inspected = ownUnit?.uid ?? room.snapshot.units[0]?.uid ?? '';
-    this.playback.reset(room as unknown as ClassicRoom, true);
+    this.playback.reset(room, true);
     this.vfx.clear();
     this.cutin.clear();
     this.host.stage.bgm.setSceneContext('combat');
@@ -444,7 +445,7 @@ export class ClassicMeleeScene {
       accent: '#fb7185',
       emblem: 'horn',
     });
-    if (this.humanTurn) void this.loadChoices();
+    if (this.authoritativeHumanTurn) void this.loadChoices();
     this.poller.start();
   }
 
@@ -483,9 +484,9 @@ export class ClassicMeleeScene {
       if (this.active && this.view === 'battle' && this.battle?.code === fresh.code) {
         this.battle = fresh;
         this.addLogs(fresh.history ?? []);
-        this.playback.reset(fresh as unknown as ClassicRoom, true);
+        this.playback.reset(fresh, true);
         this.cutin.clear();
-        if (this.humanTurn) void this.loadChoices();
+        if (this.authoritativeHumanTurn) void this.loadChoices();
       }
     } catch {
       // Ignore transient foreground sync errors; poller will catch up.
@@ -515,11 +516,15 @@ export class ClassicMeleeScene {
     return (this.battle?.snapshot.turn as Effect | null) ?? null;
   }
 
-  private get humanTurn(): boolean {
+  private get authoritativeHumanTurn(): boolean {
     const room = this.battle;
-    if (!room || this.ended || this.playback.blocked) return false;
+    if (!room || this.ended) return false;
     if (room.snapshot.reaction) return false;
     return Boolean(this.turn && this.turn.controller === room.me);
+  }
+
+  private get humanTurn(): boolean {
+    return this.foreground && !this.playback.blocked && this.authoritativeHumanTurn;
   }
 
   private units(room = this.battle): Effect[] {
@@ -621,16 +626,20 @@ export class ClassicMeleeScene {
     const prevRev = this.battle?.revision ?? -1;
     this.battle = next;
     if (events.length) {
-      this.playback.ingest(next as unknown as ClassicRoom, events);
+      const outcome = this.playback.ingest(next, events);
+      if (outcome === 'gap') {
+        this.playback.reset(next, true);
+        this.cutin.clear();
+      }
     } else if (next.revision !== prevRev) {
-      this.playback.reset(next as unknown as ClassicRoom, true);
+      this.playback.reset(next, true);
       this.cutin.clear();
     }
     if (next.revision !== prevRev) {
       this.choicesRevision = -1;
       this.cancelGesture();
     }
-    if (this.humanTurn) {
+    if (this.authoritativeHumanTurn) {
       void this.loadChoices();
     }
   }
@@ -2326,11 +2335,16 @@ export class ClassicMeleeScene {
     const dimmed = !this.humanTurn;
     const moveActive = this.cells.length > 0;
     const moveRem = Number(actor?.move_remaining ?? 0);
+    const layout = this.host.stage.battleLayout;
+    const moveCircle = resolveTacticalButton('move', left, layout);
+    const itemsCircle = resolveTacticalButton('items', left, layout);
+    const reactionCircle = resolveTacticalButton('reaction', left, layout);
+    const endCircle = resolveTacticalButton('end', left, layout);
 
     drawCircleButton(
       this.host.stage,
       ctx,
-      { cx: left + 50, cy: 556, r: 32 },
+      moveCircle,
       '移动',
       () => {
         if (this.cells.length) {
@@ -2354,6 +2368,7 @@ export class ClassicMeleeScene {
         sublabelColor: P.cyan,
         disabled: !this.humanTurn || this.busy,
         dimmed,
+        fontSize: Math.round(19 * layout.scale),
       },
     );
 
@@ -2362,7 +2377,7 @@ export class ClassicMeleeScene {
     drawCircleButton(
       this.host.stage,
       ctx,
-      { cx: left + 144, cy: 548, r: 28 },
+      itemsCircle,
       '道具',
       () => {
         this.overlayScroll = 0;
@@ -2376,6 +2391,7 @@ export class ClassicMeleeScene {
         badgeColor: '#ffd29d',
         disabled: cakeDisabled,
         dimmed,
+        fontSize: Math.round(18 * layout.scale),
       },
     );
 
@@ -2389,7 +2405,7 @@ export class ClassicMeleeScene {
     drawCircleButton(
       this.host.stage,
       ctx,
-      { cx: left + 62, cy: 640, r: 28 },
+      reactionCircle,
       '反应',
       () => {
         if (!who) return;
@@ -2404,6 +2420,7 @@ export class ClassicMeleeScene {
         sublabel: REACTION_LABELS[policy] ?? '自动',
         sublabelColor: '#d2c7ff',
         disabled: !who || this.busy,
+        fontSize: Math.round(18 * layout.scale),
       },
     );
 
@@ -2411,7 +2428,7 @@ export class ClassicMeleeScene {
     drawCircleButton(
       this.host.stage,
       ctx,
-      { cx: left + 154, cy: 636, r: 36 },
+      endCircle,
       '结束',
       () => void this.run(() => this.submitAction({ command: '.i end' })),
       {
@@ -2423,6 +2440,7 @@ export class ClassicMeleeScene {
         pulse: mainSpent,
         disabled: !this.humanTurn || this.busy,
         dimmed,
+        fontSize: Math.round(21 * layout.scale),
       },
     );
   }
@@ -2472,9 +2490,11 @@ export class ClassicMeleeScene {
     const basic = skills.find(s => s.index === 0);
     const spells = skills.filter(s => s.index !== 0);
     const dimmed = !this.humanTurn;
-    const cx0 = right - 54;
-    const cy0 = 642;
-    const r0 = 39;
+    const wheel = resolveWheelAnchor(right, this.host.stage.battleLayout);
+    const cx0 = wheel.cx;
+    const cy0 = wheel.cy;
+    const r0 = wheel.r0;
+    const wScale = wheel.scale;
 
     const drawSkillOrb = (skill: Effect, circle: Circle, isPrimary = false) => {
       const choice = () => this.choices.find(c => c.command === skill.command);
@@ -2537,7 +2557,7 @@ export class ClassicMeleeScene {
         disabled,
         dimmed,
         skipHit: true,
-        fontSize: isPrimary ? 18 : circle.r >= 29 ? 15 : 13,
+        fontSize: isPrimary ? 21 : circle.r >= 32 ? 17 : 15,
       });
       if (!disabled) {
         this.gestureRegion(
@@ -2567,18 +2587,22 @@ export class ClassicMeleeScene {
     const angles = this.arcAngles(visible.length, 168, 280, 5);
     visible.forEach((skill, i) => {
       const rad = (angles[i] * Math.PI) / 180;
-      drawSkillOrb(skill, { cx: cx0 + Math.cos(rad) * 130, cy: cy0 + Math.sin(rad) * 130, r: 27 });
+      drawSkillOrb(skill, {
+        cx: cx0 + Math.cos(rad) * Math.round(158 * wScale),
+        cy: cy0 + Math.sin(rad) * Math.round(158 * wScale),
+        r: Math.round(33 * wScale),
+      });
     });
     if (spells.length > pageSize) {
       drawCircleButton(
         this.host.stage,
         ctx,
-        { cx: right - 202, cy: 504, r: 22 },
+        { cx: Math.round(cx0 - 164 * wScale), cy: Math.round(cy0 - 156 * wScale), r: Math.round(26 * wScale) },
         `${page + 1}/${pageCount}`,
         () => {
           this.skillPage = (page + 1) % pageCount;
         },
-        { accent: P.gold, sublabel: '换页', fontSize: 13 },
+        { accent: P.gold, sublabel: '换页', fontSize: 15 },
       );
     }
 
@@ -2591,7 +2615,7 @@ export class ClassicMeleeScene {
         sublabel: actor ? '等待中' : '待命',
         disabled: true,
         dimmed: true,
-        fontSize: 17,
+        fontSize: 20,
       });
     }
   }

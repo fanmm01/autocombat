@@ -285,3 +285,20 @@ test('classic circular skill wheel renders all 10 skills without paging in dual_
   }
   scene.onLeave();
 });
+
+test('melee room with classic=null and classic_melee.started ingests without throwing and honors manual deadline', () => {
+  let now = 0;
+  const p = new ClassicPlayback(() => now);
+  const base = room(0);
+  const melee = { ...base, classic: null, classic_melee: { started: true } };
+  p.reset(melee);
+  const next = copy(melee);
+  next.revision = 1;
+  next.snapshot.turn.controller = 'p';
+  const steps = Array.from({ length: 8 }, () => ({ kind: 'revive', uid: 'a', coord: 'A1' }));
+  assert.equal(p.ingest(next, [event(1, next.snapshot, steps)]), 'ok');
+  p.update(now);
+  now = 799; p.update(now); assert.equal(p.blocked, true);
+  now = 800; p.update(now); assert.equal(p.blocked, false);
+  assert.equal(p.snapshot, next.snapshot);
+});

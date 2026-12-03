@@ -212,6 +212,73 @@ const artifacts = path.resolve(process.env.UI_TEST_ARTIFACTS || path.join(root, 
     });
     await page.screenshot({ path: path.join(artifacts, 'tournament-replay-tabs.png') });
 
+    // Capture active battle screen with enlarged HUD, tactical cluster, and dual-arc skill wheel
+    await page.evaluate(() => {
+      scene.overlay = '';
+      scene.replayModal = null;
+      const battleRoom = {
+        code: 'BTL1', me: 'p1', revision: 5, running: true, speed: 2, controls: {},
+        classic: { id: 'm1', tournament_id: 'tour', started: true, side: 'Y', registered_side: 'Y', params: { team_a: ['Y1'], team_b: ['Y2'] } },
+        tournament: { id: 'tour', series: 'FINAL', score: [2, 1], best_of: 7, stage: '总决赛' },
+        snapshot: {
+          state: { phase: 'active', round: 3 },
+          map: { width: 10, height: 8, obstacles: { E4: true, F5: true } },
+          effects: [], graveyard: [],
+          initiative: [{ userId: 'u1', baseUserId: 'u1' }, { userId: 'u2', baseUserId: 'u2' }],
+          units: [
+            { uid: 'u1', serial: 'Y1', name: '星焰先锋', team: 'Y', coord: 'C4', hp: 16, hp_max: 20, mp: 14, mp_max: 18, san: 70, life_state: 'active', summon: false, representative: 'u1', statuses: [], buffs: [{ auxType: '护盾' }], inventory: [], controller: 'p1', actions: { 主动: 1, 附加: 2 }, move_remaining: 5, reaction_choices: ['dodge', 'block'] },
+            { uid: 'u2', serial: 'Y2', name: '霜月守卫', team: 'X', coord: 'H4', hp: 13, hp_max: 20, mp: 10, mp_max: 16, san: 65, life_state: 'active', summon: false, representative: 'u2', statuses: [], buffs: [], inventory: [], controller: 'ai', actions: { 主动: 1, 附加: 1 }, move_remaining: 4 },
+          ],
+          turn: {
+            uid: 'u1', slot_uid: 'u1', controller: 'p1', actions: { 主动: 1, 附加: 2 },
+            cake_options: [{ item: '草莓蛋糕', count: 2 }],
+            skills: [
+              { index: 0, name: '基本攻击', command: '.s0', timing: '2', mp_cost: 0, effects: [], available: true },
+              { index: 1, name: '炽光突刺', command: '.s1', timing: '2', mp_cost: 3, effects: [], available: true },
+              { index: 2, name: '星陨连斩', command: '.s2', timing: '2', mp_cost: 4, effects: [], available: true },
+              { index: 3, name: '炎盾护体', command: '.s3', timing: '3', mp_cost: 2, effects: [{ type: 5 }], available: true },
+              { index: 4, name: '瞬步追击', command: '.s4', timing: '3', mp_cost: 2, effects: [], available: true },
+              { index: 5, name: '烈阳领域', command: '.s5', timing: '2', mp_cost: 5, effects: [{ type: 8 }], available: true },
+              { index: 6, name: '星火共振', command: '.s6', timing: '3', mp_cost: 2, effects: [], available: true },
+              { index: 7, name: '终焉星爆', command: '.s7', timing: '2', mp_cost: 6, once: true, effects: [], available: true },
+            ],
+          },
+        },
+        history: [],
+      };
+      scene.loadChoices = async () => {};
+      scene.openRoom(battleRoom);
+      render();
+    });
+    await page.screenshot({ path: path.join(artifacts, 'battle-enlarged-buttons.png') });
+
+    // Capture categorized settings modal (Display & Battle tabs) + full-screen visual drag editor
+    await page.evaluate(() => {
+      stage.feedback.settings.quality = 'minimal';
+      stage.setSettingsTab('display');
+      stage.setSettingsOpen(true);
+      render();
+    });
+    await page.screenshot({ path: path.join(artifacts, 'settings-categorized-display.png') });
+
+    await page.evaluate(() => {
+      stage.setSettingsTab('battle');
+      render();
+    });
+    await page.screenshot({ path: path.join(artifacts, 'settings-categorized-battle.png') });
+
+    await page.evaluate(() => {
+      stage.openBattleLayoutEditor('move');
+      render();
+    });
+    await page.screenshot({ path: path.join(artifacts, 'settings-layout-editor.png') });
+
+    await page.evaluate(() => {
+      stage.closeBattleLayoutEditor(false);
+      stage.setSettingsOpen(false);
+      render();
+    });
+
     assert.deepEqual(errors, []);
     await page.evaluate(() => { scene.onLeave(); stage.feedback.mixer.dispose(); });
     fs.writeFileSync(path.join(artifacts, 'report.json'), JSON.stringify({ environment: 'Real Edge Canvas with wx and network fixtures', roster, standings, restored, speedControls, errors }, null, 2));

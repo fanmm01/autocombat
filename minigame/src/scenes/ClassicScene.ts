@@ -44,7 +44,8 @@ import { renderSkillDetailView, wrapCanvasLines } from '../components/skillDetai
 import { readStorage, writeStorage } from '../platform/wechat/storage';
 import { LongPoller } from '../net/poller';
 import { PALETTE as P, THEME, Stage, drawButton, drawCircleButton, drawClippedText, drawEmblemBadge,
-  drawGlassPanel, drawPill, drawProgressBar, fillRoundRect, hexToRgba, resolveFontSize, strokeRoundRect, type Circle, type Rect } from '../rendering/ui';
+  drawGlassPanel, drawPill, drawProgressBar, fillRoundRect, hexToRgba, resolveFontSize, resolveTacticalButton,
+  resolveWheelAnchor, strokeRoundRect, type Circle, type Rect } from '../rendering/ui';
 import { ApiError, getSavedPlayerName } from '../platform/wechat/transport';
 
 type Side = 'Y' | 'X' | 'spectator';
@@ -1811,14 +1812,18 @@ export class ClassicScene {
           });
         }
       }
-      if (t.classic?.placement != null && !isSandbox) {
-        controls.push({ label: '领奖并结束参赛', fn: () => this.participation('claim'), tone: 'gold' });
-      }
-    } else {
+    }
+    const showClaim = !pending && !isClaimed && t.classic?.placement != null && !isSandbox;
+    const claimW = 264;
+    const claimH = 62;
+    const claimReserve = showClaim ? claimW + 16 : 0;
+
+    if (isClaimed) {
       this.label(`已领取 ${t.classic?.prize ?? 0} 金币`, left + 22, 638, 320, P.gold, 19);
     }
 
-    const buttonWidth = Math.min(196, (box.w - 44) / Math.max(1, controls.length) - 10);
+    const availableW = Math.max(120, box.w - 44 - claimReserve);
+    const buttonWidth = Math.min(196, availableW / Math.max(1, controls.length) - 10);
     controls.forEach((ctrl, i) => {
       const style = ctrl.tone === 'primary'
         ? { bg: P.violetDark, border: '#bba7ff', color: P.textMain, active: true }
@@ -1837,6 +1842,27 @@ export class ClassicScene {
         menuCue: 'menu_tab',
       });
     });
+
+    if (showClaim) {
+      drawButton(
+        this.stage,
+        ctx,
+        { x: right - 20 - claimW, y: 616, w: claimW, h: claimH },
+        '领奖并结束参赛',
+        () => { void this.run(() => this.participation('claim')); },
+        {
+          bg: 'rgba(244, 200, 106, 0.24)',
+          border: P.gold,
+          color: P.gold,
+          fontSize: 22,
+          radius: 14,
+          active: true,
+          disabled: this.busy,
+          menuFeedback: true,
+          menuCue: 'menu_tab',
+        },
+      );
+    }
   }
 
   private renderGroupTables(rect: Rect, t: Effect): void {
@@ -3262,18 +3288,25 @@ export class ClassicScene {
     const dimmed = !this.humanTurn;
     const moveActive = this.cells.length > 0;
     const moveRem = Number(actor?.move_remaining ?? 0);
+    const layout = this.stage.battleLayout;
+    const moveCircle = resolveTacticalButton('move', left, layout);
+    const itemsCircle = resolveTacticalButton('items', left, layout);
+    const reactionCircle = resolveTacticalButton('reaction', left, layout);
+    const endCircle = resolveTacticalButton('end', left, layout);
 
-    // Subtle curved tactical deck backdrop
+    // Subtle curved tactical deck backdrop following custom center
+    const deckCx = Math.round((moveCircle.cx + itemsCircle.cx + reactionCircle.cx + endCircle.cx) / 4);
+    const deckCy = Math.round((moveCircle.cy + itemsCircle.cy + reactionCircle.cy + endCircle.cy) / 4);
     ctx.save();
     ctx.beginPath();
-    ctx.arc(left + 112, 600, 82, 0, Math.PI * 2);
+    ctx.arc(deckCx, deckCy, Math.round(92 * layout.scale), 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(98, 118, 178, 0.16)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.restore();
 
     // 1. Move orb (top-left)
-    drawCircleButton(this.stage, ctx, { cx: left + 50, cy: 556, r: 32 }, '移动', () => {
+    drawCircleButton(this.stage, ctx, moveCircle, '移动', () => {
       if (this.cells.length) { this.cells = []; return; }
       void this.run(async () => {
         const session = this.roomSession;
@@ -3291,37 +3324,37 @@ export class ClassicScene {
     }, {
       accent: P.cyan, motif: 'wing', active: moveActive, pulse: moveActive,
       sublabel: moveActive ? '取消' : this.humanTurn && moveRem > 0 ? `${moveRem}步` : undefined,
-      sublabelColor: P.cyan, disabled: !this.humanTurn || this.busy, dimmed,
+      sublabelColor: P.cyan, disabled: !this.humanTurn || this.busy, dimmed, fontSize: Math.round(19 * layout.scale),
     });
 
     // 2. Items orb (top-right)
     const cakeCount = (this.turn?.cake_options ?? []).reduce((sum: number, item: Effect) => sum + Number(item.count ?? 0), 0);
     const cakeDisabled = !this.humanTurn || this.busy || Boolean(this.turn?.cake_unavailable_reason);
-    drawCircleButton(this.stage, ctx, { cx: left + 144, cy: 548, r: 28 }, '道具', () => this.show('items'), {
+    drawCircleButton(this.stage, ctx, itemsCircle, '道具', () => this.show('items'), {
       accent: '#f2a666', motif: 'cake', sublabel: '食/赠',
       badge: cakeCount > 0 ? `×${cakeCount}` : undefined, badgeColor: '#ffd29d',
-      disabled: cakeDisabled, dimmed,
+      disabled: cakeDisabled, dimmed, fontSize: Math.round(18 * layout.scale),
     });
 
-    // 3. Reaction orb (bottom-left, safely clear of bottom-left ⚙ icon at x<=42, y>=684)
+    // 3. Reaction orb (bottom-left, safely clear of bottom-left ⚙ / ♪ icons at y>=666)
     const who = selected?.controller === room.me ? selected : actor?.controller === room.me ? actor : this.units().find(u => u.controller === room.me);
     const policy = who?.auto_reaction?.choice ?? 'auto';
-    drawCircleButton(this.stage, ctx, { cx: left + 62, cy: 640, r: 28 }, '反应', () => {
+    drawCircleButton(this.stage, ctx, reactionCircle, '反应', () => {
       if (!who) return;
       const all: string[] = ['auto', ...(who.reaction_choices ?? [])];
       void this.run(() => this.control('reaction', { uid: who.uid, choice: all[(all.indexOf(policy) + 1) % all.length] }));
     }, {
       accent: P.violet, motif: 'ward', sublabel: reactionLabels[policy] ?? '自动',
-      sublabelColor: '#d2c7ff', disabled: !who || this.busy,
+      sublabelColor: '#d2c7ff', disabled: !who || this.busy, fontSize: Math.round(18 * layout.scale),
     });
 
     // 4. End Turn orb (bottom-right primary)
     const mainSpent = this.humanTurn && Number(actor?.actions?.['主动'] ?? 1) <= 0;
-    drawCircleButton(this.stage, ctx, { cx: left + 154, cy: 636, r: 36 }, '结束', () => {
+    drawCircleButton(this.stage, ctx, endCircle, '结束', () => {
       void this.run(() => this.action({ command: '.i end' }));
     }, {
       accent: P.gold, motif: 'star', sublabel: '回合', sublabelColor: P.gold,
-      active: mainSpent, pulse: mainSpent, disabled: !this.humanTurn || this.busy, dimmed,
+      active: mainSpent, pulse: mainSpent, disabled: !this.humanTurn || this.busy, dimmed, fontSize: Math.round(21 * layout.scale),
     });
   }
 
@@ -3364,7 +3397,8 @@ export class ClassicScene {
     const layout = this.stage.classicWheelLayout;
     const dimmed = !this.humanTurn;
 
-    const cx0 = right - 54, cy0 = 642, r0 = 39;
+    const wheel = resolveWheelAnchor(right, this.stage.battleLayout);
+    const cx0 = wheel.cx, cy0 = wheel.cy, r0 = wheel.r0, wScale = wheel.scale;
     const drawGuideArc = (radius: number, alpha = 0.18) => {
       ctx.save();
       ctx.beginPath();
@@ -3451,7 +3485,7 @@ export class ClassicScene {
         disabled,
         dimmed,
         skipHit: true,
-        fontSize: isPrimary ? 19 : circle.r >= 30 ? 16 : 14,
+        fontSize: isPrimary ? 21 : circle.r >= 34 ? 18 : circle.r >= 30 ? 16 : 15,
       });
       if (!disabled) {
         this.gestureRegion(
@@ -3477,11 +3511,13 @@ export class ClassicScene {
 
     const placeRing = (items: Effect[], radius: number, orbR: number, startDeg: number, endDeg: number, fullCount: number) => {
       if (!items.length) return;
-      drawGuideArc(radius, dimmed ? 0.10 : 0.22);
+      const scaledR = Math.round(radius * wScale);
+      const scaledOrbR = Math.round(orbR * wScale * 2) / 2;
+      drawGuideArc(scaledR, dimmed ? 0.10 : 0.22);
       const angles = this.arcAngles(items.length, startDeg, endDeg, fullCount);
       items.forEach((skill, i) => {
         const rad = angles[i] * Math.PI / 180;
-        drawSkillOrb(skill, { cx: cx0 + Math.cos(rad) * radius, cy: cy0 + Math.sin(rad) * radius, r: orbR });
+        drawSkillOrb(skill, { cx: cx0 + Math.cos(rad) * scaledR, cy: cy0 + Math.sin(rad) * scaledR, r: scaledOrbR });
       });
     };
 
@@ -3491,35 +3527,35 @@ export class ClassicScene {
       const page = Math.min(this.skillPage, pageCount - 1);
       const visible = spells.slice(page * pageSize, page * pageSize + pageSize);
       if (visible.length <= 4) {
-        placeRing(visible, 122, 31, 170, 278, 4);
+        placeRing(visible, 142, 37, 166, 280, 4);
       } else {
-        placeRing(visible.slice(0, 4), 112, 28, 172, 277, 4);
-        placeRing(visible.slice(4, 10), 178, 25.5, 168, 278, 6);
+        placeRing(visible.slice(0, 4), 124, 32, 170, 278, 4);
+        placeRing(visible.slice(4, 10), 200, 29.5, 170, 280, 6);
       }
       if (spells.length > pageSize) {
-        drawCircleButton(this.stage, ctx, { cx: right - 208, cy: 468, r: 22 }, `${page + 1}/${pageCount}`, () => {
+        drawCircleButton(this.stage, ctx, { cx: Math.round(cx0 - 168 * wScale), cy: Math.round(cy0 - 188 * wScale), r: Math.round(26 * wScale) }, `${page + 1}/${pageCount}`, () => {
           this.skillPage = (page + 1) % pageCount;
-        }, { accent: P.gold, sublabel: '换页', fontSize: 14, menuFeedback: true });
+        }, { accent: P.gold, sublabel: '换页', fontSize: 15, menuFeedback: true });
       }
     } else if (layout === 'arc5') {
       const pageSize = 5;
       const pageCount = Math.max(1, Math.ceil(spells.length / pageSize));
       const page = Math.min(this.skillPage, pageCount - 1);
-      placeRing(spells.slice(page * pageSize, page * pageSize + pageSize), 130, 27, 168, 280, 5);
+      placeRing(spells.slice(page * pageSize, page * pageSize + pageSize), 158, 33, 168, 280, 5);
       if (spells.length > pageSize) {
-        drawCircleButton(this.stage, ctx, { cx: right - 200, cy: 504, r: 22 }, `${page + 1}/${pageCount}`, () => {
+        drawCircleButton(this.stage, ctx, { cx: Math.round(cx0 - 164 * wScale), cy: Math.round(cy0 - 156 * wScale), r: Math.round(26 * wScale) }, `${page + 1}/${pageCount}`, () => {
           this.skillPage = (page + 1) % pageCount;
-        }, { accent: P.gold, sublabel: '换页', fontSize: 14, menuFeedback: true });
+        }, { accent: P.gold, sublabel: '换页', fontSize: 15, menuFeedback: true });
       }
     } else {
       const pageSize = 4;
       const pageCount = Math.max(1, Math.ceil(spells.length / pageSize));
       const page = Math.min(this.skillPage, pageCount - 1);
-      placeRing(spells.slice(page * pageSize, page * pageSize + pageSize), 122, 31, 170, 278, 4);
+      placeRing(spells.slice(page * pageSize, page * pageSize + pageSize), 142, 37, 166, 280, 4);
       if (spells.length > pageSize) {
-        drawCircleButton(this.stage, ctx, { cx: right - 196, cy: 508, r: 22 }, `${page + 1}/${pageCount}`, () => {
+        drawCircleButton(this.stage, ctx, { cx: Math.round(cx0 - 156 * wScale), cy: Math.round(cy0 - 148 * wScale), r: Math.round(26 * wScale) }, `${page + 1}/${pageCount}`, () => {
           this.skillPage = (page + 1) % pageCount;
-        }, { accent: P.gold, sublabel: '换页', fontSize: 14, menuFeedback: true });
+        }, { accent: P.gold, sublabel: '换页', fontSize: 15, menuFeedback: true });
       }
     }
 
@@ -3528,7 +3564,7 @@ export class ClassicScene {
       drawSkillOrb(basic, { cx: cx0, cy: cy0, r: r0 }, true);
     } else {
       drawCircleButton(this.stage, ctx, { cx: cx0, cy: cy0, r: r0 }, '普攻', () => {}, {
-        accent: P.gold, motif: 'slash', sublabel: '待命', disabled: true, dimmed: true, fontSize: 18,
+        accent: P.gold, motif: 'slash', sublabel: '待命', disabled: true, dimmed: true, fontSize: 20,
       });
     }
   }

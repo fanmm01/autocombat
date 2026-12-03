@@ -1,6 +1,15 @@
 import type { BattleEvent, PresentationStep, Snapshot } from '@shared/shared/types';
 import { applyStep, eventSteps, MAX_BACKLOG, stepDuration } from '@shared/classic/playback';
-import type { ClassicRoom } from '../net/classicApi';
+
+export interface PlaybackRoom {
+  code: string;
+  me: string;
+  revision: number;
+  speed: number;
+  snapshot: Snapshot;
+  classic?: { started?: boolean } | null;
+  classic_melee?: { started?: boolean } | null;
+}
 
 export interface ClassicCue {
   id: string;
@@ -21,7 +30,7 @@ export class ClassicPlayback {
   cues: ClassicCue[] = [];
   time = 0;
   caughtUpUntil = 0;
-  private latest: ClassicRoom | null = null;
+  private latest: PlaybackRoom | null = null;
   private jobs: Job[] = [];
   private waiting = new Map<number, BattleEvent>();
   private remaining = 0;
@@ -35,7 +44,7 @@ export class ClassicPlayback {
   get pending(): number { return this.jobs.length; }
   get blocked(): boolean { return this.pending > 0 || !!this.latest && this.revision < this.latest.revision; }
   get animating(): boolean { return this.blocked || this.cues.length > 0; }
-  reset(room: ClassicRoom | null, notify = false): void {
+  reset(room: PlaybackRoom | null, notify = false): void {
     this.latest = room;
     this.code = room?.code ?? '';
     this.received = this.revision = room?.revision ?? -1;
@@ -47,7 +56,7 @@ export class ClassicPlayback {
     this.caughtUpUntil = notify ? this.lastWall + 1000 : 0;
   }
 
-  ingest(room: ClassicRoom, events: BattleEvent[]): 'ok' | 'gap' | 'synced' {
+  ingest(room: PlaybackRoom, events: BattleEvent[]): 'ok' | 'gap' | 'synced' {
     if (room.code !== this.code || !this.snapshot) {
       this.reset(room); return 'synced';
     }
@@ -105,7 +114,8 @@ export class ClassicPlayback {
     }
     if (this.blocked) {
       const terminal = latest.snapshot.state.phase === 'ended';
-      const manual = latest.classic.started && latest.snapshot.turn?.controller === latest.me;
+      const started = Boolean(latest.classic?.started ?? latest.classic_melee?.started ?? false);
+      const manual = started && latest.snapshot.turn?.controller === latest.me;
       const reaction = latest.snapshot.reaction?.controller === latest.me;
       if (terminal || manual || reaction) this.deadline = Math.min(this.deadline ?? Infinity, this.now() + (terminal ? 1000 : 800));
     }

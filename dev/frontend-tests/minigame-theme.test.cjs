@@ -80,7 +80,17 @@ function createFixture(initialStorage = {}) {
     touchHandlers.end(evt);
   };
 
-  return { ui, theme, stage, drawn, fillCalls, storage, ctx, render, tap };
+  const drag = (x1, y1, x2, y2) => {
+    const startEvt = { changedTouches: [{ identifier: 1, clientX: x1, clientY: y1 }], touches: [{ identifier: 1, clientX: x1, clientY: y1 }] };
+    const midEvt = { changedTouches: [{ identifier: 1, clientX: Math.round((x1 + x2) / 2), clientY: Math.round((y1 + y2) / 2) }], touches: [{ identifier: 1, clientX: Math.round((x1 + x2) / 2), clientY: Math.round((y1 + y2) / 2) }] };
+    const endEvt = { changedTouches: [{ identifier: 1, clientX: x2, clientY: y2 }], touches: [{ identifier: 1, clientX: x2, clientY: y2 }] };
+    touchHandlers.start(startEvt);
+    touchHandlers.move(midEvt);
+    touchHandlers.move(endEvt);
+    touchHandlers.end(endEvt);
+  };
+
+  return { ui, theme, stage, drawn, fillCalls, storage, ctx, render, tap, drag };
 }
 
 test('all 7 minigame themes exist and meet readability contrast thresholds', () => {
@@ -143,20 +153,25 @@ test('Settings renders 主题切换 button, expands all 7 theme swatches, switch
   f.render();
   f.tap(34, 690);
   f.render();
-  assert.ok(f.drawn.includes('显示、动效与主页设置'));
+  assert.ok(f.drawn.includes('游戏设置'));
+  assert.ok(f.drawn.includes('显示与外观'));
+  assert.ok(f.drawn.includes('战斗与操控'));
+  assert.ok(f.drawn.includes('音效与音乐'));
+  assert.ok(f.drawn.includes('动效与反馈'));
   assert.ok(f.drawn.includes('主题切换'));
   assert.ok(f.drawn.includes('星夜（默认） ▾'));
 
-  // Tap the 主题切换 toggle button at { x: 672, y: 84, w: 236, h: 36 }
-  f.tap(780, 102);
+  // Tap the 主题切换 toggle button inside Display category (section y:128..164, row ry=188 -> btnY=169..207, x:678..946)
+  f.tap(800, 188);
   f.render();
   assert.ok(f.drawn.includes('星夜（默认） ▴'));
   for (const label of ['星夜', '纯黑', '乳白', '雾灰', '晴空蓝', '护眼绿', '淡樱粉']) {
     assert.ok(f.drawn.includes(label), `Expected theme card label "${label}" to be visible`);
   }
 
-  // Tap "纯黑" (obsidian, col 1, row 0 inside pickerRect { x: 364, y: 128, w: 546, h: 144 })
-  f.tap(364 + 12 + 124 + 10 + 50, 128 + 12 + 25);
+  // pickerRect { x: 328, y: 216, w: 618, h: 144 }, padX=12, padY=12, gapX=10, cardW=141, cardH=55
+  // Tap "纯黑" (obsidian, col 1, row 0)
+  f.tap(328 + 12 + 141 + 10 + 60, 216 + 12 + 25);
   f.render();
   assert.equal(f.stage.themeId, 'obsidian');
   assert.equal(f.ui.PALETTE.bgDeep, '#070709');
@@ -164,7 +179,7 @@ test('Settings renders 主题切换 button, expands all 7 theme swatches, switch
   assert.ok(f.drawn.includes('曜石黑 ▴'));
 
   // Tap "乳白" (ivory, col 2, row 0)
-  f.tap(364 + 12 + 2 * (124 + 10) + 50, 128 + 12 + 25);
+  f.tap(328 + 12 + 2 * (141 + 10) + 60, 216 + 12 + 25);
   f.render();
   assert.equal(f.stage.themeId, 'ivory');
   assert.equal(f.ui.THEME.isLight, true);
@@ -172,18 +187,105 @@ test('Settings renders 主题切换 button, expands all 7 theme swatches, switch
   assert.equal(f.storage.get('minigame-theme-v1'), 'ivory');
 
   // Tap "淡樱粉" (sakura_pink, col 2, row 1)
-  f.tap(364 + 12 + 2 * (124 + 10) + 50, 128 + 12 + 55 + 10 + 25);
+  f.tap(328 + 12 + 2 * (141 + 10) + 60, 216 + 12 + 55 + 10 + 25);
   f.render();
   assert.equal(f.stage.themeId, 'sakura_pink');
   assert.equal(f.storage.get('minigame-theme-v1'), 'sakura_pink');
 
-  // Close settings via 完成 button { x: 368, y: 636, w: 544, h: 46 } -> picker collapses on reopen
-  f.tap(640, 659);
+  // Close settings via 完成 button { x: 328, y: 634, w: 624, h: 48 } -> picker collapses on reopen
+  f.tap(640, 658);
   f.render();
   assert.ok(!f.drawn.includes('主题切换'));
   f.tap(34, 690);
   f.render();
   assert.ok(f.drawn.includes('淡樱粉 ▾'));
+});
+
+test('Settings categories switch cleanly and custom battle button layout editor drags, nudges, persists, and resets', () => {
+  const f = createFixture();
+
+  // Open settings and switch across all 4 tabs
+  f.render();
+  f.tap(34, 690);
+  f.render();
+  assert.equal(f.stage.settingsTab, 'display');
+  assert.ok(f.drawn.includes('主页样式'));
+
+  // Tap 音效与音乐 tab (index 2: x = 324 + 2*(152+8) = 644..796, y = 74..112)
+  f.tap(720, 93);
+  f.render();
+  assert.equal(f.stage.settingsTab, 'audio');
+  assert.ok(f.drawn.includes('背景音乐'));
+  assert.ok(!f.drawn.includes('主题切换'));
+
+  // Tap 动效与反馈 tab (index 3: x = 804..956)
+  f.tap(880, 93);
+  f.render();
+  assert.equal(f.stage.settingsTab, 'feedback');
+  assert.ok(f.drawn.includes('动效品质'));
+  assert.ok(f.drawn.includes('棋盘轻震'));
+
+  // Tap 战斗与操控 tab (index 1: x = 484..636)
+  f.tap(560, 93);
+  f.render();
+  assert.equal(f.stage.settingsTab, 'battle');
+  assert.ok(f.drawn.includes('经典招式盘'));
+  assert.ok(f.drawn.includes('自定义按钮位置'));
+  assert.ok(f.drawn.includes('进入拖拽调节 ↗'));
+
+  // Open visual drag layout editor (row after section 36 + row 48 + section 36 -> curY = 128 + 120 = 248, ry = 272)
+  f.tap(800, 272);
+  f.render();
+  assert.equal(f.stage.layoutEditorOpen, true);
+  assert.ok(f.drawn.includes('自定义按钮位置'));
+  assert.ok(f.drawn.includes('保存布局'));
+  assert.ok(f.drawn.includes('移动'));
+  assert.ok(f.drawn.includes('普攻'));
+
+  // Drag 'move' button (default cx=78, cy=538) by (+40, -30) via touch gesture
+  f.drag(78, 538, 118, 508);
+  f.render();
+
+  // Drag 'wheel' anchor ('普攻' default cx=1198, cy=642) by (-30, -20)
+  f.drag(1198, 642, 1168, 622);
+  f.render();
+
+  // Select 'move' again and nudge right once (+8px) and up once (-8px): → is x=604, ↑ is x=512
+  f.tap(118, 508);
+  f.render();
+  f.tap(604, 30);
+  f.render();
+  f.tap(512, 30);
+  f.render();
+
+  // Increase scale (+ button at x = 760..796, y = 12..48)
+  f.tap(778, 30);
+  f.render();
+
+  // Save layout (保存布局 at x = 1096..1200, y = 12..48)
+  f.tap(1148, 30);
+  f.render();
+  assert.equal(f.stage.layoutEditorOpen, false);
+  assert.equal(f.stage.battleLayout.offsets.move.dx, 48);
+  assert.equal(f.stage.battleLayout.offsets.move.dy, -38);
+  assert.equal(f.stage.battleLayout.offsets.wheel.dx, -30);
+  assert.equal(f.stage.battleLayout.offsets.wheel.dy, -20);
+  assert.equal(f.stage.battleLayout.scale, 1.05);
+  assert.ok(f.storage.has('classic-battle-layout-v1'));
+
+  // Restoring a fresh Stage preserves custom battle layout
+  const f2 = createFixture({ 'classic-battle-layout-v1': f.storage.get('classic-battle-layout-v1') });
+  assert.equal(f2.stage.battleLayout.offsets.move.dx, 48);
+  assert.equal(f2.stage.battleLayout.offsets.move.dy, -38);
+  assert.equal(f2.stage.battleLayout.offsets.wheel.dx, -30);
+  assert.equal(f2.stage.battleLayout.offsets.wheel.dy, -20);
+  assert.equal(f2.stage.battleLayout.scale, 1.05);
+
+  // Reset restores defaults cleanly
+  f2.stage.resetBattleLayout();
+  assert.equal(f2.stage.battleLayout.offsets.move.dx, 0);
+  assert.equal(f2.stage.battleLayout.offsets.move.dy, 0);
+  assert.equal(f2.stage.battleLayout.scale, 1);
 });
 
 test('drawButton auto-contrast keeps dark CTA labels bright on light themes and themeAccent adapts light accents', () => {
