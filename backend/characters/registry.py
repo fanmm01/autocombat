@@ -3,7 +3,7 @@
 from importlib import import_module
 from characters.events import RuleEvents, RuleContext, RuleSubscription, method_handler
 
-CHARACTER_MODULES = tuple('characters.y' + str(i) for i in (*range(1, 20), 60))
+CHARACTER_MODULES = tuple('characters.y' + str(i) for i in range(1, 20))
 SUBSCRIPTIONS = tuple(
     RuleSubscription(event, module.ROLE_ID, handler)
     for module in (import_module(name) for name in CHARACTER_MODULES)

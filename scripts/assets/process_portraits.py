@@ -2,7 +2,7 @@
 """Package character portraits for WeChat MiniGame subpackage and WebUI.
 
 Features:
-- Non-destructive per-character framing normalization (NORMALIZE_FRAMING) so all 20
+- Non-destructive per-character framing normalization (NORMALIZE_FRAMING) so all 19
   characters share consistent head size, eye-line height, and upper-body framing.
 - Incremental single-character replacement (--only), automatic pre-overwrite backups
   (.tmpwork/portrait-backups/<timestamp>/), rollback (--rollback), optional 5x4 visual
@@ -24,7 +24,7 @@ MINIGAME_SUBPKG_DIR = PROJECT_ROOT / "minigame" / "static" / "subpkg-portraits"
 WEB_PORTRAITS_DIR = PROJECT_ROOT / "frontend" / "public" / "portraits"
 BACKUP_ROOT = PROJECT_ROOT / ".tmpwork" / "portrait-backups"
 
-EXPECTED_SERIALS = [f"Y{i}" for i in range(1, 20)] + ["Y60"]
+EXPECTED_SERIALS = [f"Y{i}" for i in range(1, 20)]
 SUPPORTED_EXTS = (".png", ".jpg", ".jpeg", ".webp")
 
 MG_SIZE = (600, 800)
@@ -58,7 +58,6 @@ NORMALIZE_FRAMING: dict[str, tuple[float, float, float]] = {
     "Y17": (1.32, 0.50, 0.42),
     "Y18": (0.91, 0.50, 1.00),
     "Y19": (1.36, 0.50, 0.84),
-    "Y60": (1.00, 0.50, 0.06),
 }
 
 

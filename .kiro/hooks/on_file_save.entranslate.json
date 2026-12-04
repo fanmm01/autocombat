@@ -1,0 +1,11 @@
+{
+  "version": "v1",
+  "name": "on_file_save_en_translate",
+  "type": "prompt",
+  "events": ["on_file_save"],
+  "description": "Automatically translate saved file content to English using agy",
+  "conditions": {
+    "file_extensions": [".md", ".txt", ".py", ".js", ".ts", ".java", ".go", ".rs", ".c", ".cpp", ".h", ".hpp"]
+  },
+  "template": "agy -p \"Your task is to translate any Chinese text in the following content to English while preserving code, formatting, and structure. Only output the translated content.\""
+}

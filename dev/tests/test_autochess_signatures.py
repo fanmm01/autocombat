@@ -8,7 +8,6 @@ from autochess.autochess_catalog import CHAR_DATA_BY_SERIAL
 from autochess.autochess_match import AutoChessMatch
 from autochess.motion import public_steps, sunset_anchors
 from catalog.characters_data import load_character_to_engine
-from characters.y60 import DATA as LEGACY_SNOW
 from combat.battle_engine import FullBattleEngine, action_committed
 from combat.presentation import capture
 
@@ -25,9 +24,9 @@ EXPECTED = {
     'Y16-S002': 'summon', 'Y16-S010': 'prepare', 'Y16-S011': 'effect',
     'Y16-S012': 'defeat', 'Y17-S011': 'impact',
     'Y18-S001': 'summon', 'Y18-S002': 'effect', 'Y18-S003': 'effect', 'Y18-S004': 'effect',
-    'Y19-S002': 'impact', 'Y19-S004': 'sunset', 'Y60-S001': 'effect',
+    'Y19-S002': 'impact', 'Y19-S004': 'sunset', 'Y6-S001': 'effect',
 }
-CARDS = dict(CHAR_DATA_BY_SERIAL, Y60=LEGACY_SNOW)
+CARDS = dict(CHAR_DATA_BY_SERIAL)
 
 
 def battle(serial, seed=159):

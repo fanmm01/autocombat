@@ -40,7 +40,7 @@ export const signatures = {
   'Y18-S004': ['frost', '#365ea2', 6, 'area'],
   'Y19-S002': ['leaf', '#b45623', 2, 'line'],
   'Y19-S004': ['sun', '#b24130', 7, 'area'],
-  'Y60-S001': ['frost', '#49969d', 7, 'area'],
+  'Y6-S001': ['frost', '#49969d', 7, 'area'],
 } satisfies Record<string, SkillVfx>;
 
 const forms: Record<string, string> = {

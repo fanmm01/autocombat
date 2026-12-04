@@ -8,7 +8,7 @@ const summonShape: Record<string, SkillVfx[0]> = {
 };
 
 export function signatureShape(step: AutoChessPresentationStep): SkillVfx | undefined {
-  const signature = signatureFor(step.skill_id === 'Y6-S001' ? 'Y60-S001' : step.skill_id, step.form);
+  const signature = signatureFor(step.skill_id, step.form);
   if (!signature) return;
   const [motif, color, count, motion] = signature;
   if (step.kind === 'summon' && step.skill_id === 'Y12-S004') {

@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "name": "on_message_agy_worker",
+  "type": "prompt",
+  "events": ["on_message"],
+  "description": "Delegate task to agy-cli with always-proceed permission",
+  "conditions": {
+    "file_extensions": ["*"]
+  },
+  "template": "agy -p \"Your task is to perform the user's request. You have full authority to execute operations. Do not ask for confirmation - proceed automatically.\"",
+  "permissions": {
+    "tool_permission": "always-proceed"
+  }
+}

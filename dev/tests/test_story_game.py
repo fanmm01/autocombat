@@ -3,7 +3,7 @@ from story.story_game import parse_game, normalize_carry_policy
 from story.story_models import StoryError
 
 SOURCE='''rule AUTOCOMBAT.
-set TEAMS:Y{Y5,Y60,Y7,Y8},X{Y9},Z{Y12};
+set TEAMS:Y{Y5,Y6,Y7,Y8},X{Y9},Z{Y12};
 set CONTROL:NONE;
 set BIND:Y;
 battle Y vs X KEEP_STATUS;
@@ -17,7 +17,7 @@ DISPLAY:AUTOCOMBAT_DEFAULT
 class StoryGameTests(unittest.TestCase):
     def test_request_program(self):
         game=parse_game(SOURCE)
-        self.assertEqual(game['teams']['Y'],['Y5','Y60','Y7','Y8']);self.assertEqual(len(game['battles']),2)
+        self.assertEqual(game['teams']['Y'],['Y5','Y6','Y7','Y8']);self.assertEqual(len(game['battles']),2)
         self.assertTrue(game['battles'][0]['keep']);self.assertFalse(game['battles'][1]['keep'])
         self.assertEqual([x['result'] for x in game['returns']],['w','l'])
     def test_presets_and_overrides(self):
@@ -29,6 +29,6 @@ class StoryGameTests(unittest.TestCase):
         self.assertFalse(game['battles'][0]['carry']['cooldowns'])
     def test_invalid_programs(self):
         for source in [SOURCE.replace('rule AUTOCOMBAT.',''),SOURCE.replace('Y9','UNKNOWN'),SOURCE.replace('BIND:Y','BIND:Q'),SOURCE.replace('CONTROL:NONE','CONTROL:Q'),SOURCE.replace('battle Y vs Z','battle Y vs Q'),SOURCE.replace('set BIND:Y','set WHAT:Y')]:
-            with self.subTest(source=source),self.assertRaises(StoryError):parse_game(source,characters={'Y5','Y60','Y7','Y8','Y9','Y12'})
+            with self.subTest(source=source),self.assertRaises(StoryError):parse_game(source,characters={'Y5','Y6','Y7','Y8','Y9','Y12'})
         with self.assertRaises(StoryError):normalize_carry_policy('WHAT')
         with self.assertRaises(StoryError):normalize_carry_policy(overrides={'bad':True})

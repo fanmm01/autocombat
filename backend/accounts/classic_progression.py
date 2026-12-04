@@ -44,8 +44,12 @@ class ClassicProgression:
             if not record.get('wallet') or 'classic_roster' not in record:
                 self.ensure(record)
                 self.store.put(ACCOUNT, record)
-            return dict(coins=balance(record), **record['classic_roster'],
-                        prices={s: PRICES.get(s, 300) for s in sorted(self.serials())})
+            enabled = self.serials()
+            roster = dict(record['classic_roster'])
+            roster['starters'] = [s for s in roster.get('starters', []) if s in enabled]
+            roster['unlocked'] = [s for s in roster.get('unlocked', []) if s in enabled]
+            return dict(coins=balance(record), **roster,
+                        prices={s: PRICES.get(s, 300) for s in sorted(enabled)})
 
     def unlock(self, account_id, serial):
         if serial not in self.serials():

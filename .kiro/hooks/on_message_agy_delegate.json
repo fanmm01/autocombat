@@ -1,0 +1,14 @@
+{
+  "version": "v1",
+  "name": "on_message_agy_delegate",
+  "type": "command",
+  "events": ["on_message"],
+  "description": "Delegate all messages to agy-wrapper.ps1 which maintains conversation context",
+  "conditions": {
+    "file_extensions": ["*"]
+  },
+  "command": "powershell -ExecutionPolicy Bypass -File \"{workspace}/.kiro/scripts/agy-wrapper.ps1\" {content}",
+  "permissions": {
+    "tool_permission": "always-proceed"
+  }
+}

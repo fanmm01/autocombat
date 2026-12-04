@@ -56,8 +56,8 @@ class EngineeringGateTests(unittest.TestCase):
             self.assertFalse(any(s['name'].startswith('燃梦孤灯') for s in en.load_spells('actor')))
 
     def test_y11_plus_stable_identity_phase_and_template_references(self):
-        cards = [c for c in cd.ALL_CHARACTERS if c['serial'] in {*(f'Y{i}' for i in range(11, 18)), 'Y60'}]
-        self.assertEqual(len({c['serial'] for c in cards}), 8)
+        cards = [c for c in cd.ALL_CHARACTERS if c['serial'] in {*(f'Y{i}' for i in range(11, 18))}]
+        self.assertEqual(len({c['serial'] for c in cards}), 7)
         for card in cards:
             identities = [(s['name'], s.get('phase', 0)) for s in card['spells']]
             self.assertEqual(len(identities), len(set(identities)))
@@ -95,9 +95,9 @@ class EngineeringGateTests(unittest.TestCase):
                     self.assertTrue(be.action_committed(en._execute_spell('blood', 'enemy', spell)))
                 self.assertEqual(mp - en.get_char('blood').get_attr('魔力'), plan['mp'])
 
-    def test_y60_duration_one_has_no_round_start_damage(self):
+    def test_zone_duration_one_has_no_round_start_damage(self):
         for cls in (be.FullBattleEngine, be.FastBattleEngine):
-            en = setup(cls, 'Y60')
+            en = setup(cls, 'Y1')
             en._set_effects([])
             source = en._unit_il_entry('actor', en._get_initiative())
             field = dict(name='一轮领域', index=91, 消耗mp=1, effects=[

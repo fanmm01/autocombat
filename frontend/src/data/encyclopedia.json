@@ -336,67 +336,6 @@
     ],
     "basic": "普通攻击基础骰：{{character.str_attrs.伤害值}}；斗殴 {{character.attrs.斗殴}}；基础闪避 {{character.attrs.闪避}}。"
   },
-  "Y60": {
-    "emblem": "snowman",
-    "color": "#84a9b2",
-    "role": "领域 · 减伤",
-    "traits": [
-      {
-        "name": "领域",
-        "description": "旧版雪带以固定区域削弱敌人。"
-      },
-      {
-        "name": "减伤",
-        "description": "随身雪幕保护范围内友军。"
-      }
-    ],
-    "skills": [
-      {
-        "id": "[\"Y60\",\"制造雪带\",0]",
-        "name": "制造雪带",
-        "phase": 0,
-        "timing": "主动",
-        "reviewed": true,
-        "cost": "{{spell.消耗mp}} MP",
-        "limits": "固定雪带半径 {{spell.effects.0.作用半径}} 格；同一施法者同时维持 {{spell.effects.0.领域同时上限}} 处",
-        "description": "在自身所在位置创建固定雪带，使范围内敌方单位行动力降低 {{spell.effects.0.属性削减|modifier:行动力|abs}}、斗殴降低 {{spell.effects.0.属性削减|modifier:斗殴|abs}}；同时对敌方单位各发动一次攻击，以技能值 {{spell.effects.1.成功率}} 检定，基础伤害为 {{spell.effects.1.伤害骰}}。目标可闪避或格挡，不可反击。",
-        "facts": [
-          "雪带半径 {{spell.effects.0.作用半径}} 格，第{{spell.effects.0.持续回合|cn}}次轮首消失；前{{spell.effects.0.持续回合|minus:1|cn}}次轮首各造成 {{spell.effects.0.每回合伤害骰}} 持续伤害。",
-          "固定在创建位置，同时限 {{spell.effects.0.领域同时上限}} 处；隔离单位不受影响。"
-        ],
-        "icon": "/ui/icons/Y60-s1.svg"
-      },
-      {
-        "id": "[\"Y60\",\"雪幕\",0]",
-        "name": "雪幕",
-        "phase": 0,
-        "timing": "被动",
-        "reviewed": true,
-        "cost": "战斗开始时消耗 {{spell.消耗mp}} MP",
-        "limits": "随自身移动；半径 {{spell.effects.0.作用半径}} 格；作用于己方全体，包含自身",
-        "description": "战斗开始时生成雪幕，使范围内己方单位受到的伤害降低 {{spell.effects.0.辅助效果值|abs}}%。减伤随单位进出范围即时生效或解除。",
-        "facts": [
-          "范围：自身周围 {{spell.effects.0.作用半径}} 格",
-          "随自身移动；隔离时暂停，来源死亡或离场后消散。"
-        ],
-        "icon": "/ui/icons/Y60-s2.svg"
-      },
-      {
-        "id": "[\"Y60\",\"发送雪球\",0]",
-        "name": "发送雪球",
-        "phase": 0,
-        "timing": "主动",
-        "reviewed": true,
-        "cost": "{{spell.消耗mp}} MP",
-        "limits": "敌方单体",
-        "description": "向一名敌人投出一枚雪球，以技能值 {{spell.effects.0.成功率}} 检定，基础伤害为 {{spell.effects.0.伤害骰}}。目标可闪避或格挡，不可反击。",
-        "facts": [],
-        "icon": "/ui/icons/Y60-s3.svg"
-      }
-    ],
-    "passives": [],
-    "basic": "普通攻击基础骰：{{character.str_attrs.伤害值}}；斗殴 {{character.attrs.斗殴}}；基础闪避 {{character.attrs.闪避}}。"
-  },
   "Y7": {
     "emblem": "flower",
     "color": "#9a80b1",

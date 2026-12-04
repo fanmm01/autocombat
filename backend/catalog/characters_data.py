@@ -574,10 +574,6 @@ X1 = _load_character_definition('x1.py', __file__)
 
 
 
-# ============================================================
-#  Snowman 1.0 (Y60) - preserved from 0.1.6-fixY17+Accel (9bddc17)
-# ============================================================
-XUEREN_V1 = _load_character_definition('y60.py', __file__)
 
 
 
@@ -626,7 +622,7 @@ ZHANGSHIYAO = _load_character_definition('y18.py', __file__)
 
 MULUO_FENQIU = _load_character_definition('y19.py', __file__)
 
-ALL_CHARACTERS = [DANIUSI, LINGNIU, XINGSHAN, XUETIANSHI, XUEREN, XUEREN_V1, HUANHUANUAN, BIHAMI, MULUO, CHUNSHANG, LAN, SIRUITIKA, GELIYA, YANYAN, MAIZHIXIA, LINBAI, YUCHANGFENG, YEZHAOMING, ZHANGSHIYAO, MULUO_FENQIU]
+ALL_CHARACTERS = [DANIUSI, LINGNIU, XINGSHAN, XUETIANSHI, XUEREN, HUANHUANUAN, BIHAMI, MULUO, CHUNSHANG, LAN, SIRUITIKA, GELIYA, YANYAN, MAIZHIXIA, LINBAI, YUCHANGFENG, YEZHAOMING, ZHANGSHIYAO, MULUO_FENQIU]
 
 # ============================================================
 #  加载角色到 CombatEngine

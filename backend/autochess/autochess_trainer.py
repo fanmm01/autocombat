@@ -28,7 +28,7 @@ from catalog.characters_data import ALL_CHARACTERS, load_character_to_engine
 
 _CHAR_BY_SERIAL = {
     c['serial']: c for c in ALL_CHARACTERS
-    if isinstance(c, dict) and c.get('serial') and c.get('serial') != 'Y60'
+    if isinstance(c, dict) and c.get('serial')
 }
 _TRAINING_POOL = list(_CHAR_BY_SERIAL.keys())
 

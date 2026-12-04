@@ -165,7 +165,7 @@ test('resolveAutoChessSkillDetail resolves summon tables and reflects AutoChess 
   assert.ok(moonHhsDetail.ownerLabel.includes('觉醒模式'));
 });
 
-test('resolveClassicSkillDetail resolves all 20 classic characters cleanly with optional mode notes', () => {
+test('resolveClassicSkillDetail resolves all 19 classic characters cleanly with optional mode notes', () => {
   let count = 0;
   for (const ch of classicCatalog) {
     for (const sk of ch.skills) {
@@ -181,7 +181,7 @@ test('resolveClassicSkillDetail resolves all 20 classic characters cleanly with 
       count += 1;
     }
   }
-  assert.equal(count, 114);
+  assert.equal(count, 111);
   assert.ok(parseEncyclopediaBlocks('## 标题\n- 条目1\n- 条目2').some(b => b.kind === 'heading'));
 });
 

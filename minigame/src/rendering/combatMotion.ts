@@ -21,7 +21,7 @@ export interface MotionCue { id: string; step: MotionStep; start: number; durati
 type Center = (coord: string) => Point | null;
 
 export function motionShape(step: MotionStep): SkillVfx {
-  let shape = signatureFor(step.skill_id === 'Y6-S001' ? 'Y60-S001' : step.skill_id, step.form);
+  let shape = signatureFor(step.skill_id, step.form);
   if (step.kind === 'summon' && step.skill_id === 'Y12-S004') {
     const motifs: Record<string, SkillVfx[0]> = { 玄武: 'ward', 朱雀: 'wing', 龙虎: 'flare', 三合一: 'summon' };
     const motif = motifs[step.label ?? ''] ?? motifs[(step.label ?? '').slice(0, 2)];

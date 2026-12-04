@@ -20,10 +20,10 @@ AUTOCHESS_RANGE_OVERRIDES = {
     '月光王座全额率输出': 12,
 }
 
-# Canonical character lookup excluding legacy Y60 (kept only in classic mode).
+# Canonical character lookup across all active characters.
 CHAR_DATA_BY_SERIAL = {
     c['serial']: c for c in ALL_CHARACTERS
-    if isinstance(c, dict) and c.get('serial') and c.get('serial') != 'Y60'
+    if isinstance(c, dict) and c.get('serial')
 }
 
 LOBBY_PLAYER_COUNTS = (4, 6, 8, 10)

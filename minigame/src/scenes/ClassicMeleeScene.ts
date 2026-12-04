@@ -2447,7 +2447,7 @@ export class ClassicMeleeScene {
 
   private skillVisual(skill: Effect): { accent: string; motif: SkillVfx[0]; badge?: string; badgeColor?: string } {
     if (skill.index === 0) return { accent: P.gold, motif: 'slash', badge: '主', badgeColor: P.gold };
-    const sig = signatureFor(skill.skill_id === 'Y6-S001' ? 'Y60-S001' : skill.skill_id);
+    const sig = signatureFor(skill.skill_id);
     let accent = sig ? sig[1] : P.violet;
     let motif: SkillVfx[0] = sig ? sig[0] : 'flare';
     if (!sig) {

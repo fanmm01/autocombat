@@ -81,9 +81,19 @@ class BrowserUITests(unittest.TestCase):
         self.assertIn('小雪人', response_data['summon_templates'])
         self.assertIn('蛋糕HP', response_data['item_templates'])
         by_serial = {card['serial']: card for card in data}
+        self.assertNotIn('Y60', by_serial)
+        self.assertEqual(by_serial['Y6']['name'], '雪人')
         self.assertEqual(by_serial['Y6']['passive_rules'], cd.XUEREN['passive_rules'])
         self.assertEqual(by_serial['Y17']['blood_rules'], cd.YEZHAOMING['blood_rules'])
         self.assertEqual(by_serial['Y17']['初始血液'], cd.YEZHAOMING['初始血液'])
+        chars_api = self.client.get('/api/characters').get_json()
+        self.assertNotIn('Y60', chars_api['serials'])
+        presets_api = self.client.get('/api/ui/presets').get_json()['presets']
+        self.assertFalse(any('Y60' in p['team'] for p in presets_api))
+        for dead_asset in ('/ui/portraits/Y60.webp', '/ui/portraits/Y60-avatar.webp', '/ui/icons/Y60-s1.svg'):
+            res = self.client.get(dead_asset)
+            self.assertEqual(res.status_code, 404, dead_asset)
+            res.close()
         response = self.client.get('/ui/')
         self.assertEqual(response.status_code, 200)
         self.assertIn(b'<!doctype html>', response.data)

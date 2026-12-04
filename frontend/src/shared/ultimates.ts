@@ -53,12 +53,9 @@ export const ULTIMATE_SPECS: readonly UltimateSpec[] = [
   // Y5 血天使（精简技能组 / 6.7/场：5% 小概率触发）
   { skillId: 'Y5-S002', serial: 'Y5', name: '吸血', tagline: '猩红圣咏 · 翼下汲命', accent: '#de5b82', tier: 'signature', triggerChance: 0.05 },
 
-  // Y6 雪人v2（堆雪人 1.1/场 45%；制造雪带实测仅 0.20/场 100%）
+  // Y6 雪人（堆雪人 1.1/场 45%；制造雪带实测仅 0.20/场 100%）
   { skillId: 'Y6-S005', serial: 'Y6', name: '堆雪人', tagline: '霜雪塑形 · 冬日守护', accent: '#6bb8e8', tier: 'ultimate', triggerChance: 0.45 },
   { skillId: 'Y6-S001', serial: 'Y6', name: '制造雪带', tagline: '极寒领域 · 飞雪封疆', accent: '#79d0f2', tier: 'ultimate', triggerChance: 1.0 },
-
-  // Y60 雪人（经典版，制造雪带 0.93/场 45%）
-  { skillId: 'Y60-S001', serial: 'Y60', name: '制造雪带', tagline: '凛冬初雪 · 霜原展开', accent: '#84c5d6', tier: 'ultimate', triggerChance: 0.45 },
 
   // Y7 环花暖（返生之花限次 0.40/场 100%；治愈领域 1.80/场 25%）
   { skillId: 'Y7-S003', serial: 'Y7', name: '返生之花', tagline: '枯木逢春 · 奇迹盛放', accent: '#d87fb8', tier: 'ultimate', triggerChance: 1.0 },

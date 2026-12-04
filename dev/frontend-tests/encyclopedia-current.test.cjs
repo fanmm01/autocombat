@@ -14,7 +14,7 @@ const article = (card, spell) => profiles[card.serial].skills.find(s => s.name =
 const prose = skill => [skill.cost, skill.limits, skill.description, ...skill.facts].join('\n');
 const plain = html => html.replace(/<[^>]*>/g, '');
 
-test('all 114 articles contain current costs, damage, healing and summon quantities', () => {
+test('all 111 articles contain current costs, damage, healing and summon quantities', () => {
   let count = 0;
   for (const card of cards) {
     assert.ok(profiles[card.serial].basic.includes(`普通攻击基础骰：${card.str_attrs?.['伤害值'] ?? '未单独设定，依引擎默认规则'}；`));
@@ -35,7 +35,7 @@ test('all 114 articles contain current costs, damage, healing and summon quantit
       count++;
     }
   }
-  assert.equal(count, 114);
+  assert.equal(count, 111);
   const ember = profiles.Y15.skills.find(s => s.name === '余烬');
   assert.match(ember.description, /连续发动两段/);
   assert.equal(cards.find(c => c.serial === 'Y15').spells.find(s => s.name === '余烬').effects.length, 2);
@@ -46,7 +46,6 @@ test('long-range attack prose does not expose the global override value or a sub
     ['Y1', '火焰附魔'], ['Y2', '火球术'], ['Y4', '星闪攻击'],
     ['Y5', '吸血'], ['Y6', '发送雪球'], ['Y10', '藤蔓术'],
     ['Y14', '光速救援'], ['Y16', '万众瞩目的乌托邦'],
-    ['Y60', '制造雪带'], ['Y60', '发送雪球'],
   ];
   for (const [serial, name] of entries) {
     const skill = profiles[serial].skills.find(item => item.name === name);
@@ -170,7 +169,7 @@ test('every referenced damage, healing, shield and summon quantity reacts to dat
       }
     }
   }
-  assert.equal(checked, 77);
+  assert.equal(checked, 74);
 });
 
 test('summon, cake, passive, cross-skill and blood references follow edits and skill reordering', () => {

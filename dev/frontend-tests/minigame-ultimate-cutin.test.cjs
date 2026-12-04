@@ -72,9 +72,10 @@ function mockCanvasContext() {
   };
 }
 
-test('all 20 enabled characters are covered in ULTIMATE_SPECS and have packaged portraits', () => {
-  const expectedSerials = [...Array.from({ length: 19 }, (_, i) => `Y${i + 1}`), 'Y60'];
+test('all 19 enabled characters are covered in ULTIMATE_SPECS and have packaged portraits', () => {
+  const expectedSerials = Array.from({ length: 19 }, (_, i) => `Y${i + 1}`);
   const covered = new Set(ULTIMATE_SPECS.map(s => s.serial));
+  assert.ok(!covered.has('Y60'), 'Archived Y60 must not appear in ULTIMATE_SPECS');
   for (const serial of expectedSerials) {
     assert.ok(covered.has(serial), `Missing ultimate spec for ${serial}`);
     assert.ok(
